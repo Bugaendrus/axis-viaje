@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { api, type ApiResponse } from "./api";
 
 import heroImg from "./assets/hero.jpg";
@@ -76,6 +76,43 @@ import rioImg from "./assets/rio.jpg";
 import chapadaImg from "./assets/chapada.jpg";
 import manausImg from "./assets/manaus.jpg";
 
+import recMarcoZeroImg from "./assets/rec-marco-zero.jpg";
+import recBoaViagemImg from "./assets/rec-boa-viagem.jpg";
+import recRuaBomJesusImg from "./assets/rec-rua-bom-jesus.jpg";
+import recPonteMauricioImg from "./assets/rec-ponte-mauricio.jpg";
+import recColunaCristalImg from "./assets/rec-coluna-cristal.jpg";
+import recCasteloBrennandImg from "./assets/rec-castelo-brennand.jpg";
+import oliSeImg from "./assets/oli-se.jpg";
+import oliConventoSaoFranciscoImg from "./assets/oli-convento-sao-francisco.jpg";
+import oliSaoBentoImg from "./assets/oli-sao-bento.jpg";
+import oliAniversarioImg from "./assets/oli-aniversario.jpg";
+import pgaPiscinasImg from "./assets/pga-piscinas.jpg";
+import pgaPiscinas2Img from "./assets/pga-piscinas-2.jpg";
+import pgaJangadasImg from "./assets/pga-jangadas.jpg";
+import pgaMuroAltoImg from "./assets/pga-muro-alto.jpg";
+import pgaMaracaipeImg from "./assets/pga-maracaipe.jpg";
+import pgaPontalMaracaipeImg from "./assets/pga-pontal-maracaipe.jpg";
+import pgaCupeImg from "./assets/pga-cupe.jpg";
+import tamCarneirosImg from "./assets/tam-carneiros.jpg";
+import tamCarneiros2Img from "./assets/tam-carneiros-2.jpg";
+import tamCapelaImg from "./assets/tam-capela.jpg";
+import tamCapela2Img from "./assets/tam-capela-2.jpg";
+import tamIgrejinhaImg from "./assets/tam-igrejinha.jpg";
+import norBaiaDosPorcosImg from "./assets/nor-baia-dos-porcos.jpg";
+import norSanchoImg from "./assets/nor-sancho.jpg";
+import norDoisIrmaosImg from "./assets/nor-dois-irmaos.jpg";
+import norMorroDoPicoImg from "./assets/nor-morro-do-pico.jpg";
+import norAtalaiaImg from "./assets/nor-atalaia.jpg";
+import norConceicaoImg from "./assets/nor-conceicao.jpg";
+
+import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
+import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
+import dunasGenipabuImg from "./assets/tours/dunas-genipabu.jpg";
+import baiaGolfinhosImg from "./assets/tours/baia-dos-golfinhos.jpg";
+import porDoSolJacareImg from "./assets/tours/por-do-sol-jacare.jpg";
+import saoMiguelGostosoImg from "./assets/tours/sao-miguel-do-gostoso.jpg";
+import parrachosMaracajauImg from "./assets/tours/parrachos-maracajau.jpg";
+
 export const IMAGES: Record<string, string> = {
   "hero.jpg": heroImg,
   "recife.jpg": recifeImg,
@@ -91,13 +128,224 @@ export const IMAGES: Record<string, string> = {
   "rio.jpg": rioImg,
   "chapada.jpg": chapadaImg,
   "manaus.jpg": manausImg,
+  "rec-marco-zero.jpg": recMarcoZeroImg,
+  "rec-boa-viagem.jpg": recBoaViagemImg,
+  "rec-rua-bom-jesus.jpg": recRuaBomJesusImg,
+  "rec-ponte-mauricio.jpg": recPonteMauricioImg,
+  "rec-coluna-cristal.jpg": recColunaCristalImg,
+  "rec-castelo-brennand.jpg": recCasteloBrennandImg,
+  "oli-se.jpg": oliSeImg,
+  "oli-convento-sao-francisco.jpg": oliConventoSaoFranciscoImg,
+  "oli-sao-bento.jpg": oliSaoBentoImg,
+  "oli-aniversario.jpg": oliAniversarioImg,
+  "pga-piscinas.jpg": pgaPiscinasImg,
+  "pga-piscinas-2.jpg": pgaPiscinas2Img,
+  "pga-jangadas.jpg": pgaJangadasImg,
+  "pga-muro-alto.jpg": pgaMuroAltoImg,
+  "pga-maracaipe.jpg": pgaMaracaipeImg,
+  "pga-pontal-maracaipe.jpg": pgaPontalMaracaipeImg,
+  "pga-cupe.jpg": pgaCupeImg,
+  "tam-carneiros.jpg": tamCarneirosImg,
+  "tam-carneiros-2.jpg": tamCarneiros2Img,
+  "tam-capela.jpg": tamCapelaImg,
+  "tam-capela-2.jpg": tamCapela2Img,
+  "tam-igrejinha.jpg": tamIgrejinhaImg,
+  "nor-baia-dos-porcos.jpg": norBaiaDosPorcosImg,
+  "nor-sancho.jpg": norSanchoImg,
+  "nor-dois-irmaos.jpg": norDoisIrmaosImg,
+  "nor-morro-do-pico.jpg": norMorroDoPicoImg,
+  "nor-atalaia.jpg": norAtalaiaImg,
+  "nor-conceicao.jpg": norConceicaoImg,
+  "forte-reis-magos.jpg": forteReisMagosImg,
+  "forte-reis-magos-2.jpg": forteReisMagos2Img,
+  "dunas-genipabu.jpg": dunasGenipabuImg,
+  "baia-dos-golfinhos.jpg": baiaGolfinhosImg,
+  "por-do-sol-jacare.jpg": porDoSolJacareImg,
+  "sao-miguel-do-gostoso.jpg": saoMiguelGostosoImg,
+  "parrachos-maracajau.jpg": parrachosMaracajauImg,
 };
+
+export interface MediaItem {
+  kind: "foto" | "video";
+  asset: string | null;
+  url: string | null;
+  credito: string;
+  fonte: string;
+  fonteUrl: string | null;
+  alt: string | null;
+}
+
+export function mediaSrc(m: MediaItem): string | null {
+  if (m.asset && IMAGES[m.asset]) return IMAGES[m.asset] ?? null;
+  return m.url;
+}
+
+/**
+ * Gallery of verified real photos/short videos of the place, each with its
+ * credit and source visible. Renders nothing when there is no verified
+ * media — the caller shows the honest "still collecting" note instead of a
+ * generic image.
+ */
+export function MediaGallery({ media, title }: { media: MediaItem[]; title: string }) {
+  const fotos = media.filter((m) => m.kind === "foto" && mediaSrc(m));
+  const videos = media.filter((m) => m.kind === "video" && mediaSrc(m));
+  const [idx, setIdx] = useState(0);
+  if (fotos.length === 0 && videos.length === 0) return null;
+  const current = fotos[Math.min(idx, fotos.length - 1)];
+  return (
+    <div className="mt-3">
+      {current && (
+        <figure>
+          <img
+            src={mediaSrc(current) ?? ""}
+            alt={current.alt ?? `Foto real de ${title}`}
+            className="h-56 w-full rounded-[10px] object-cover sm:h-72"
+            loading="lazy"
+          />
+          <figcaption className="mt-1.5 text-xs text-[var(--dim)]">
+            {current.alt ? `${current.alt}. ` : ""}Foto: {current.credito} · Fonte:{" "}
+            {current.fonteUrl ? (
+              <a className="underline decoration-[var(--accent)] underline-offset-2" href={current.fonteUrl} target="_blank" rel="noopener">
+                {current.fonte}
+              </a>
+            ) : (
+              current.fonte
+            )}
+          </figcaption>
+        </figure>
+      )}
+      {fotos.length > 1 && (
+        <div className="mt-2 flex gap-2">
+          {fotos.map((f, i) => (
+            <button
+              key={`${f.asset ?? f.url}-${i}`}
+              type="button"
+              onClick={() => setIdx(i)}
+              aria-label={`Ver foto ${i + 1} de ${title}`}
+              aria-pressed={i === idx}
+              className={`overflow-hidden rounded-[8px] border-2 ${i === idx ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
+            >
+              <img src={mediaSrc(f) ?? ""} alt="" className="h-14 w-20 object-cover" loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+      {videos.map((v, i) => {
+        const src = mediaSrc(v) ?? "";
+        const isFile = /\.(mp4|webm)(\?|$)/i.test(src);
+        return (
+          <figure key={`${src}-${i}`} className="mt-3">
+            {isFile ? (
+              <video src={src} controls playsInline preload="metadata" className="w-full rounded-[10px]" aria-label={`Vídeo curto de ${title}`} />
+            ) : (
+              <a
+                className="btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-2)]"
+                href={src}
+                target="_blank"
+                rel="noopener"
+              >
+                Ver vídeo curto de {title}
+              </a>
+            )}
+            <figcaption className="mt-1.5 text-xs text-[var(--dim)]">
+              Vídeo: {v.credito} · Fonte:{" "}
+              {v.fonteUrl ? (
+                <a className="underline decoration-[var(--accent)] underline-offset-2" href={v.fonteUrl} target="_blank" rel="noopener">
+                  {v.fonte}
+                </a>
+              ) : (
+                v.fonte
+              )}
+            </figcaption>
+          </figure>
+        );
+      })}
+    </div>
+  );
+}
+
+
+// ---------------------------------------------------------------------------
+// "Chamar Uber / Chamar 99": ride-hailing buttons inside the ecosystem.
+// Uber has an official universal link (developer.uber.com deep linking):
+// pickup=my_location starts from wherever the client is, dropoff carries
+// coordinates + name/address when we have them; without the app it falls
+// back to Uber's mobile web / store. Confirmation and payment happen inside
+// Uber. 99 publishes no destination deep link, so the button copies the
+// destination address and opens the 99 app store page / site — the client
+// pastes it into "Para onde vamos?" (the copy says exactly that).
+
+export function uberUrl(dest: { name: string; address?: string | null; lat?: number | null; lon?: number | null }): string {
+  const params = new URLSearchParams();
+  params.set("action", "setPickup");
+  params.set("pickup", "my_location");
+  if (dest.lat != null && dest.lon != null) {
+    params.set("dropoff[latitude]", String(dest.lat));
+    params.set("dropoff[longitude]", String(dest.lon));
+  }
+  params.set("dropoff[nickname]", dest.name);
+  params.set("dropoff[formatted_address]", dest.address ? `${dest.name}, ${dest.address}` : dest.name);
+  return `https://m.uber.com/ul/?${params.toString()}`;
+}
+
+const NINETY_NINE_ANDROID = "https://play.google.com/store/apps/details?id=com.taxis99&hl=pt_BR&gl=US";
+const NINETY_NINE_IOS = "https://apps.apple.com/us/app/99-rides-food-pay/id553663691?platform=ipad";
+const NINETY_NINE_WEB = "https://99app.com/passageiro/99moto/";
+
+export function RideButtons({
+  destName,
+  address,
+  lat,
+  lon,
+}: {
+  destName: string;
+  address?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+}) {
+  const [copied, setCopied] = useState(false);
+  const destinationText = address ? `${destName}, ${address}` : destName;
+
+  const open99 = async () => {
+    try {
+      await navigator.clipboard.writeText(destinationText);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+    const ua = navigator.userAgent;
+    const url = /android/i.test(ua) ? NINETY_NINE_ANDROID : /iphone|ipad|ipod/i.test(ua) ? NINETY_NINE_IOS : NINETY_NINE_WEB;
+    window.open(url, "_blank", "noopener");
+  };
+
+  const btnCls =
+    "btn-like inline-flex flex-1 items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-2)]";
+  return (
+    <div className="mt-3">
+      <div className="flex gap-2">
+        <a className={btnCls} href={uberUrl({ name: destName, address, lat, lon })} target="_blank" rel="noopener" aria-label={`Chamar Uber para ${destName}`}>
+          Chamar Uber
+        </a>
+        <button type="button" className={btnCls} onClick={open99} aria-label={`Chamar 99 para ${destName}`}>
+          Chamar 99
+        </button>
+      </div>
+      <p className="mt-1.5 text-xs text-[var(--dim)]" role={copied ? "status" : undefined}>
+        {copied
+          ? `Endereço de ${destName} copiado — cole em "Para onde vamos?" no aplicativo da 99.`
+          : "O Uber abre já com o destino preenchido, saindo de onde você estiver. A 99 não aceita destino por link: copiamos o endereço para você colar em \"Para onde vamos?\". Confirmação e pagamento acontecem dentro de cada aplicativo."}
+      </p>
+    </div>
+  );
+}
 
 export type Catalog = ApiResponse<typeof api, "getCatalog">;
 export type Client = NonNullable<ApiResponse<typeof api, "getSession">["client"]>;
 export type TripResult = ApiResponse<typeof api, "searchTrip">["results"][number];
 export type Hotel = ApiResponse<typeof api, "listHotels">["hotels"][number];
 export type Estab = ApiResponse<typeof api, "listEstablishments">["establishments"][number];
+export type NearbyEstab = ApiResponse<typeof api, "nearbyRestaurants">["restaurants"][number];
+export type SearchData = ApiResponse<typeof api, "searchTrip">;
 export type Tour = ApiResponse<typeof api, "listTours">["tours"][number];
 export type Itinerary = ApiResponse<typeof api, "buildItinerary">;
 export type ItineraryItem = Itinerary["items"][number];
@@ -131,6 +379,25 @@ export const TICKET_BANDS: { id: number; label: string }[] = [
   { id: 1, label: "De R$ 60 a R$ 120 por pessoa" },
   { id: 2, label: "Acima de R$ 120 por pessoa" },
 ];
+
+/**
+ * "Onde eu estou" / "minha localização" / "aqui" typed as an origin means
+ * "use my current GPS position" — the client never has to type the full
+ * address of where they are. Accent- and case-insensitive, whole-field match
+ * only, so a real address containing one of these words is never hijacked.
+ */
+export function isHereExpression(text: string): boolean {
+  const t = text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /^(de |da |do |sair )?(onde (eu )?(estou|to)|minha (localizacao|posicao)( atual)?|(localizacao|posicao) atual|aqui( mesmo)?|daqui|estou aqui|eu estou aqui|meu local|local onde (eu )?estou|gps)$/.test(
+    t,
+  );
+}
 
 export function fmtBRL(v: number | null | undefined): string {
   if (v === null || v === undefined) return "a confirmar";
@@ -218,15 +485,18 @@ export function GhostButton({
   children,
   onClick,
   disabled,
+  "aria-expanded": ariaExpanded,
 }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
+  "aria-expanded"?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-expanded={ariaExpanded}
       disabled={disabled}
       className="btn-like inline-flex items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-transparent px-4 py-2.5 font-medium text-[var(--text)] transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
     >
@@ -235,16 +505,78 @@ export function GhostButton({
   );
 }
 
-export function StatusPill({ status }: { status: string }) {
+/**
+ * Verdict pill. ALERTA reads "APROVADO COM RESERVA" everywhere (owner's
+ * language). For the destination/house the client chose (`chosen`), even a
+ * low score is presented as "APROVADO COM RESERVA" with the concrete
+ * motives — the decision is theirs; the app never blocks or swaps it.
+ */
+export function StatusPill({ status, chosen }: { status: string; chosen?: boolean }) {
+  const label =
+    status === "APROVADO"
+      ? "APROVADO"
+      : status === "ALERTA" || chosen
+        ? "APROVADO COM RESERVA"
+        : "REJEITADO";
   const color =
-    status === "APROVADO" ? "var(--ok)" : status === "ALERTA" ? "var(--warn)" : "var(--bad)";
+    label === "APROVADO" ? "var(--ok)" : label === "APROVADO COM RESERVA" ? "var(--warn)" : "var(--bad)";
   return (
     <span
       className="inline-block rounded-full px-3 py-1 text-xs font-bold tracking-wide"
       style={{ color, border: `1.5px solid ${color}` }}
     >
-      {status}
+      {label}
     </span>
+  );
+}
+
+/**
+ * "Como chegar" row: Ir agora (route inside the app), Google Maps and Waze,
+ * side by side, destination prefilled. Coordinates when confirmed; the
+ * name/address text otherwise.
+ */
+export type GoNow = (dest: { text: string; lat: number | null; lon: number | null }) => void;
+
+export function NavButtons({
+  destName,
+  address,
+  lat,
+  lon,
+  onGoNow,
+}: {
+  destName: string;
+  address?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  onGoNow: GoNow;
+}) {
+  const destText = address ? `${destName}, ${address}` : destName;
+  const hasCoords = lat != null && lon != null;
+  const googleUrl = hasCoords
+    ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`
+    : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destText)}`;
+  const wazeUrl = hasCoords
+    ? `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`
+    : `https://waze.com/ul?q=${encodeURIComponent(destText)}&navigate=yes`;
+  const btnCls =
+    "btn-like inline-flex flex-1 items-center justify-center rounded-[10px] border border-[var(--border)] px-3 py-2.5 text-sm font-semibold text-[var(--text)]";
+  return (
+    <div className="mt-3 flex gap-2">
+      <button
+        type="button"
+        className="btn-like inline-flex flex-1 items-center justify-center rounded-[10px] bg-[var(--accent)] px-3 py-2.5 text-sm font-semibold text-[var(--on-accent)]"
+        onClick={() => onGoNow({ text: destText, lat: lat ?? null, lon: lon ?? null })}
+        aria-label={`Ir agora para ${destName} (rota dentro da Axis Viaje)`}
+      >
+        Ir agora
+      </button>
+      <a className={btnCls} href={googleUrl} target="_blank" rel="noopener" aria-label={`Navegar no Google Maps até ${destName}`}>
+        Google Maps
+      </a>
+      <a className={btnCls} href={wazeUrl} target="_blank" rel="noopener" aria-label={`Navegar no Waze até ${destName}`}>
+        Waze
+      </a>
+    </div>
   );
 }
 

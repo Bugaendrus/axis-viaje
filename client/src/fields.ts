@@ -18,6 +18,7 @@ export interface FieldsMap {
   seedCatalog: Record<string, never>;
   loadToursMenus: Record<string, never>;
   loadJpaBase: Record<string, never>;
+  trackAccess: Record<string, never>;
   getCatalog: Record<string, never>;
   registerClient: { name: FieldProps; email: FieldProps; whatsapp: FieldProps; homeCity: FieldProps; motivation: FieldProps; profile: FieldProps; password: FieldProps };
   loginClient: { email: FieldProps; password: FieldProps };
@@ -40,9 +41,13 @@ export interface FieldsMap {
   ownerSetup: { password: FieldProps };
   ownerLogin: { password: FieldProps };
   ownerData: { token: FieldProps };
-  ownerSaveTour: { token: FieldProps; id: FieldProps; destId: FieldProps; name: FieldProps; tipo: FieldProps; descricao: FieldProps; preco: FieldProps; precoTipo: FieldProps; duracao: FieldProps; horarioSaida: FieldProps; inclui: FieldProps; operadora: FieldProps; site: FieldProps; whats: FieldProps; tel: FieldProps; email: FieldProps; voucher: FieldProps; parceiro: FieldProps; rExt: FieldProps; nAval: FieldProps; fonteNota: FieldProps; fluxo: FieldProps; pq: FieldProps; fonte: FieldProps; fonteUrl: FieldProps; ativo: FieldProps };
+  ownerSaveTour: { token: FieldProps; id: FieldProps; destId: FieldProps; name: FieldProps; tipo: FieldProps; descricao: FieldProps; preco: FieldProps; precoTipo: FieldProps; duracao: FieldProps; horarioSaida: FieldProps; inclui: FieldProps; operadora: FieldProps; site: FieldProps; whats: FieldProps; tel: FieldProps; email: FieldProps; voucher: FieldProps; parceiro: FieldProps; rExt: FieldProps; nAval: FieldProps; fonteNota: FieldProps; fluxo: FieldProps; pq: FieldProps; fonte: FieldProps; fonteUrl: FieldProps; mediaText: FieldProps; ativo: FieldProps };
+  ownerSaveMedia: { token: FieldProps; kind: FieldProps; id: FieldProps; mediaText: FieldProps };
   ownerDeleteTour: { token: FieldProps; id: FieldProps };
-  ownerSaveEstablishment: { token: FieldProps; id: FieldProps; destId: FieldProps; name: FieldProps; tipo: FieldProps; rExt: FieldProps; nAval: FieldProps; ticket: FieldProps; parceiro: FieldProps; voucher: FieldProps; fluxo: FieldProps; pq: FieldProps; site: FieldProps; whats: FieldProps; tel: FieldProps; email: FieldProps; endereco: FieldProps; cardapioFonte: FieldProps; cardapioUrl: FieldProps };
+  ownerSaveEstablishment: { token: FieldProps; id: FieldProps; destId: FieldProps; name: FieldProps; tipo: FieldProps; rExt: FieldProps; nAval: FieldProps; fonteNota: FieldProps; ticket: FieldProps; parceiro: FieldProps; voucher: FieldProps; fluxo: FieldProps; pq: FieldProps; site: FieldProps; whats: FieldProps; tel: FieldProps; email: FieldProps; endereco: FieldProps; lat: FieldProps; lon: FieldProps; cardapioFonte: FieldProps; cardapioUrl: FieldProps; mediaText: FieldProps };
+  loadPernambucoBase: Record<string, never>;
+  suggestLocalities: { query: FieldProps };
+  nearbyRestaurants: { lat: FieldProps; lon: FieldProps; placeText: FieldProps; radiusKm: FieldProps; ticketBand: FieldProps };
   ownerDeleteEstablishment: { token: FieldProps; id: FieldProps };
   ownerSaveMenuItem: { token: FieldProps; id: FieldProps; establishmentId: FieldProps; nome: FieldProps; descricao: FieldProps; preco: FieldProps; categoria: FieldProps; ordem: FieldProps };
   ownerDeleteMenuItem: { token: FieldProps; id: FieldProps };
@@ -57,6 +62,18 @@ export const FIELDS: FieldsMap = {
   "seedCatalog": {},
   "loadToursMenus": {},
   "loadJpaBase": {},
+  "loadPernambucoBase": {},
+  "suggestLocalities": {
+    "query": { "name": "query", "minLength": 2, "maxLength": 80, "required": true }
+  },
+  "nearbyRestaurants": {
+    "lat": { "name": "lat", "type": "number", "min": -90, "max": 90 },
+    "lon": { "name": "lon", "type": "number", "min": -180, "max": 180 },
+    "placeText": { "name": "placeText", "maxLength": 160, "required": true },
+    "radiusKm": { "name": "radiusKm", "type": "number", "min": 0.5, "max": 50, "required": true },
+    "ticketBand": { "name": "ticketBand", "type": "number", "min": 0, "max": 2, "step": 1, "required": true }
+  },
+  "trackAccess": {},
   "getCatalog": {},
   "registerClient": {
     "name": {
@@ -722,8 +739,35 @@ export const FIELDS: FieldsMap = {
       "name": "fonteUrl",
       "maxLength": 400
     },
+    "mediaText": {
+      "name": "mediaText",
+      "maxLength": 4000,
+      "required": true
+    },
     "ativo": {
       "name": "ativo",
+      "required": true
+    }
+  },
+  "ownerSaveMedia": {
+    "token": {
+      "name": "token",
+      "maxLength": 200,
+      "required": true
+    },
+    "kind": {
+      "name": "kind",
+      "required": true
+    },
+    "id": {
+      "name": "id",
+      "minLength": 1,
+      "maxLength": 40,
+      "required": true
+    },
+    "mediaText": {
+      "name": "mediaText",
+      "maxLength": 4000,
       "required": true
     }
   },
@@ -782,6 +826,10 @@ export const FIELDS: FieldsMap = {
       "max": 1000000,
       "step": 1
     },
+    "fonteNota": {
+      "name": "fonteNota",
+      "maxLength": 120
+    },
     "ticket": {
       "name": "ticket",
       "type": "number",
@@ -826,6 +874,18 @@ export const FIELDS: FieldsMap = {
       "name": "endereco",
       "maxLength": 240
     },
+    "lat": {
+      "name": "lat",
+      "type": "number",
+      "min": -90,
+      "max": 90
+    },
+    "lon": {
+      "name": "lon",
+      "type": "number",
+      "min": -180,
+      "max": 180
+    },
     "cardapioFonte": {
       "name": "cardapioFonte",
       "maxLength": 300
@@ -833,6 +893,11 @@ export const FIELDS: FieldsMap = {
     "cardapioUrl": {
       "name": "cardapioUrl",
       "maxLength": 400
+    },
+    "mediaText": {
+      "name": "mediaText",
+      "maxLength": 4000,
+      "required": true
     }
   },
   "ownerDeleteEstablishment": {

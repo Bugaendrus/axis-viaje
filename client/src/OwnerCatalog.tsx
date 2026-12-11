@@ -23,8 +23,208 @@ function strOrNull(v: string): string | null {
 export function OwnerCatalog({ token, data }: { token: string; data: OwnerData }) {
   return (
     <div className="space-y-10">
+      <MediaManager token={token} data={data} />
       <ToursManager token={token} data={data} />
       <EstablishmentsManager token={token} data={data} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Fotos e vídeos verificados: pendências de coleta + editor de hotel/destino.
+// Passeios e restaurantes editam a mídia no próprio formulário, abaixo.
+
+const MEDIA_HINT =
+  "Uma foto ou vídeo por linha, no formato: foto | URL https ou arquivo | crédito (autor/licença) | fonte | URL da fonte | texto alternativo. Só foto/vídeo real do lugar: oficial da casa/operadora, próprio da equipe ou de licença livre. Sem crédito e fonte não salva. Em branco = pendência de coleta (o detalhe abre sem galeria).";
+
+function MediaField({
+  value,
+  onChange,
+  label,
+  fields,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  fields: { maxLength?: number };
+}) {
+  return (
+    <div className="sm:col-span-2">
+      <Field label={label} hint={MEDIA_HINT}>
+        <textarea
+          className={inputCls}
+          rows={3}
+          maxLength={fields.maxLength}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={label}
+          placeholder="foto | https://… | Nome do autor, CC BY-SA 4.0 | Wikimedia Commons | https://commons.wikimedia.org/… | Vista da praia ao entardecer"
+        />
+      </Field>
+    </div>
+  );
+}
+
+function MediaManager({ token, data }: { token: string; data: OwnerData }) {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["ownerData"] });
+  const [kind, setKind] = useState<"hotel" | "destino">("hotel");
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [mediaText, setMediaText] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const destName = (id: string) => data.destinations.find((d) => d.id === id)?.name ?? id;
+  const pend = data.mediaPendencias;
+  const totalPend = pend.tours.length + pend.establishments.length + pend.hotels.length + pend.destinations.length;
+
+  const hotelOptions = data.hotelsMedia
+    .filter((h) => !search.trim() || `${h.name} ${destName(h.destId)}`.toLowerCase().includes(search.trim().toLowerCase()))
+    .slice(0, 40);
+
+  const save = useMutation({
+    mutationFn: () => api.ownerSaveMedia({ token, kind, id: selectedId, mediaText }),
+    onSuccess: (res) => {
+      if (!res.ok) {
+        setMsg(res.error ?? "Não foi possível salvar as fotos.");
+        return;
+      }
+      setMsg(mediaText.trim() ? "Fotos salvas — já aparecem no detalhe para o cliente, com crédito e fonte." : "Mídia limpa — o item voltou para as pendências de coleta.");
+    },
+    onError: () => setMsg("Não foi possível salvar as fotos agora. Confira o formato das linhas."),
+    onSettled: invalidate,
+  });
+
+  const pick = (nextKind: "hotel" | "destino", id: string) => {
+    setKind(nextKind);
+    setSelectedId(id);
+    setMsg(null);
+    if (nextKind === "hotel") {
+      setMediaText(data.hotelsMedia.find((h) => String(h.id) === id)?.mediaText ?? "");
+    } else {
+      setMediaText(data.destinations.find((d) => d.id === id)?.mediaText ?? "");
+    }
+  };
+
+  const selectedName =
+    kind === "hotel"
+      ? data.hotelsMedia.find((h) => String(h.id) === selectedId)?.name
+      : data.destinations.find((d) => d.id === selectedId)?.name;
+
+  return (
+    <div>
+      <h3 className="font-display mb-3 text-xl font-semibold">Fotos e vídeos — pendências de coleta ({totalPend})</h3>
+      <p className="mb-3 text-sm text-[var(--dim)]">
+        Cada passeio, restaurante, hotel e destino abre um detalhe clicável para o cliente. Onde ainda não há foto verificada, o detalhe abre sem galeria — nada de imagem genérica — e o item fica nesta lista para a equipe coletar foto real (oficial, própria ou de licença livre), sempre com crédito e fonte.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+          <p className="font-semibold">Sem foto ainda</p>
+          <ul className="mt-2 space-y-1 text-[var(--dim)]">
+            <li>Passeios: {pend.tours.length} de {data.tours.length}</li>
+            <li>Restaurantes: {pend.establishments.length} de {data.establishments.length}</li>
+            <li>Hotéis/pousadas: {pend.hotels.length} de {data.hotelsMedia.length}</li>
+            <li>Destinos: {pend.destinations.length} de {data.destinations.length}</li>
+          </ul>
+          {pend.tours.length > 0 && (
+            <p className="mt-2 text-xs text-[var(--dim)]">
+              Passeios pendentes: {pend.tours.map((t) => `${t.name} (${destName(t.destId)})`).join("; ")}. Edite no formulário do passeio, abaixo.
+            </p>
+          )}
+          {pend.establishments.length > 0 && (
+            <p className="mt-2 text-xs text-[var(--dim)]">
+              Restaurantes pendentes: {pend.establishments.map((e) => `${e.name} (${destName(e.destId)})`).join("; ")}. Edite no formulário da casa, abaixo.
+            </p>
+          )}
+          {pend.destinations.length > 0 && (
+            <p className="mt-2 text-xs text-[var(--dim)]">
+              Destinos pendentes: {pend.destinations.map((d) => d.name).join("; ")}.
+            </p>
+          )}
+        </div>
+        <div className="rounded-[10px] border border-[var(--accent)] p-3">
+          <p className="mb-2 font-semibold">Cadastrar fotos de hotel ou destino</p>
+          <div className="grid gap-3">
+            <Field label="Tipo">
+              <select
+                className={inputCls}
+                value={kind}
+                onChange={(e) => pick(e.target.value as "hotel" | "destino", "")}
+                aria-label="Tipo de item para cadastrar fotos"
+              >
+                <option value="hotel">Hotel / pousada</option>
+                <option value="destino">Destino / cidade</option>
+              </select>
+            </Field>
+            {kind === "hotel" ? (
+              <>
+                <Field label="Buscar a casa pelo nome ou destino">
+                  <input
+                    className={inputCls}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    aria-label="Buscar hotel ou pousada pelo nome"
+                    placeholder="Ex.: Bugaendrus, Tambaú, Pipa…"
+                  />
+                </Field>
+                <Field label={`Casa (${hotelOptions.length} na lista${search.trim() ? " da busca" : ", refine pela busca"})`}>
+                  <select
+                    className={inputCls}
+                    value={selectedId}
+                    onChange={(e) => pick("hotel", e.target.value)}
+                    aria-label="Escolher o hotel ou pousada"
+                  >
+                    <option value="">Escolha a casa…</option>
+                    {hotelOptions.map((h) => (
+                      <option key={h.id} value={String(h.id)}>
+                        {h.name} — {destName(h.destId)}{h.hasFoto ? " · já tem foto" : " · sem foto"}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </>
+            ) : (
+              <Field label="Destino">
+                <select
+                  className={inputCls}
+                  value={selectedId}
+                  onChange={(e) => pick("destino", e.target.value)}
+                  aria-label="Escolher o destino"
+                >
+                  <option value="">Escolha o destino…</option>
+                  {data.destinations.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}{d.hasFoto ? " · já tem foto" : " · sem foto"}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {selectedId && (
+              <form
+                className="grid gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  save.mutate();
+                }}
+              >
+                <MediaField
+                  label={`Fotos e vídeos de ${selectedName ?? "item escolhido"}`}
+                  value={mediaText}
+                  onChange={setMediaText}
+                  fields={FIELDS.ownerSaveMedia.mediaText}
+                />
+                <div>
+                  <GoldButton type="submit" disabled={save.isPending}>
+                    {save.isPending ? "Salvando…" : "Salvar fotos"}
+                  </GoldButton>
+                </div>
+              </form>
+            )}
+            {msg && <p role="status" className="text-sm text-[var(--dim)]">{msg}</p>}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -57,6 +257,7 @@ const emptyTour = {
   pq: "",
   fonte: "",
   fonteUrl: "",
+  mediaText: "",
   ativo: true,
 };
 
@@ -97,6 +298,7 @@ function ToursManager({ token, data }: { token: string; data: OwnerData }) {
         pq: strOrNull(form.pq),
         fonte: strOrNull(form.fonte),
         fonteUrl: strOrNull(form.fonteUrl),
+        mediaText: form.mediaText,
         ativo: form.ativo,
       }),
     onSuccess: (res) => {
@@ -145,6 +347,7 @@ function ToursManager({ token, data }: { token: string; data: OwnerData }) {
       pq: t.pq ?? "",
       fonte: t.fonte ?? "",
       fonteUrl: t.fonteUrl ?? "",
+      mediaText: t.mediaText,
       ativo: t.ativo,
     });
     setOpen(true);
@@ -268,6 +471,7 @@ function ToursManager({ token, data }: { token: string; data: OwnerData }) {
           <Field label="URL da fonte">
             <input {...FIELDS.ownerSaveTour.fonteUrl} className={inputCls} value={form.fonteUrl} onChange={(e) => setForm({ ...form, fonteUrl: e.target.value })} />
           </Field>
+          <MediaField label="Fotos e vídeos do passeio" value={form.mediaText} onChange={(v) => setForm({ ...form, mediaText: v })} fields={FIELDS.ownerSaveTour.mediaText} />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.parceiro} onChange={(e) => setForm({ ...form, parceiro: e.target.checked })} />
             Parceiro Axis Viaje (comissão acordada)
@@ -291,7 +495,7 @@ function ToursManager({ token, data }: { token: string; data: OwnerData }) {
             <li key={t.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong>{t.name}</strong>
-                <span className="text-[var(--dim)]">Nota AXIS {t.notaAxis.toFixed(1)}{t.ativo ? "" : " · inativo"}{t.parceiro ? " · parceiro" : ""}</span>
+                <span className="text-[var(--dim)]">Nota AXIS {t.notaAxis.toFixed(1)}{t.ativo ? "" : " · inativo"}{t.parceiro ? " · parceiro" : ""}{t.media.length > 0 ? " · com foto" : " · sem foto (pendência)"}</span>
               </div>
               <p className="mt-1 text-[var(--dim)]">
                 {destName(t.destId)} · {t.operadora ?? "sem operadora"} ·{" "}
@@ -334,6 +538,7 @@ const emptyEstab = {
   tipo: "",
   rExt: "",
   nAval: "",
+  fonteNota: "",
   ticket: "",
   parceiro: false,
   voucher: "",
@@ -344,8 +549,11 @@ const emptyEstab = {
   tel: "",
   email: "",
   endereco: "",
+  lat: "",
+  lon: "",
   cardapioFonte: "",
   cardapioUrl: "",
+  mediaText: "",
 };
 
 function EstablishmentsManager({ token, data }: { token: string; data: OwnerData }) {
@@ -368,6 +576,7 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
         tipo: strOrNull(form.tipo),
         rExt: numOrNull(form.rExt),
         nAval: numOrNull(form.nAval) === null ? null : Math.round(numOrNull(form.nAval) ?? 0),
+        fonteNota: strOrNull(form.fonteNota),
         ticket: numOrNull(form.ticket),
         parceiro: form.parceiro,
         voucher: strOrNull(form.voucher),
@@ -378,8 +587,11 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
         tel: strOrNull(form.tel),
         email: strOrNull(form.email),
         endereco: strOrNull(form.endereco),
+        lat: numOrNull(form.lat),
+        lon: numOrNull(form.lon),
         cardapioFonte: strOrNull(form.cardapioFonte),
         cardapioUrl: strOrNull(form.cardapioUrl),
+        mediaText: form.mediaText,
       }),
     onSuccess: (res) => {
       if (!res.ok) {
@@ -409,6 +621,7 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
       tipo: e.tipo ?? "",
       rExt: e.rExt === null ? "" : String(e.rExt),
       nAval: e.nAval === null ? "" : String(e.nAval),
+      fonteNota: e.fonteNota ?? "",
       ticket: e.ticket === null ? "" : String(e.ticket),
       parceiro: e.parceiro,
       voucher: e.voucher ?? "",
@@ -419,8 +632,11 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
       tel: e.tel ?? "",
       email: e.email ?? "",
       endereco: e.endereco ?? "",
+      lat: e.lat === null ? "" : String(e.lat),
+      lon: e.lon === null ? "" : String(e.lon),
       cardapioFonte: e.cardapioFonte ?? "",
       cardapioUrl: e.cardapioUrl ?? "",
+      mediaText: e.mediaText,
     });
     setOpen(true);
   };
@@ -494,7 +710,10 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
           <Field label="Nº de avaliações externas">
             <input {...FIELDS.ownerSaveEstablishment.nAval} className={inputCls} type="number" inputMode="numeric" value={form.nAval} onChange={(e) => setForm({ ...form, nAval: e.target.value })} aria-label="Número de avaliações do restaurante" />
           </Field>
-          <Field label="Fluxo/proximidade ao roteiro (0 a 10)">
+          <Field label="Fonte da nota externa (ex.: TripAdvisor, 11/12/2026)">
+            <input {...FIELDS.ownerSaveEstablishment.fonteNota} className={inputCls} value={form.fonteNota} onChange={(e) => setForm({ ...form, fonteNota: e.target.value })} aria-label="Fonte da nota externa do restaurante" />
+          </Field>
+          <Field label="Fluxo/proximidade ao roteiro (0 a 10) — não pesa mais na nota">
             <input {...FIELDS.ownerSaveEstablishment.fluxo} className={inputCls} type="number" inputMode="decimal" value={form.fluxo} onChange={(e) => setForm({ ...form, fluxo: e.target.value })} aria-label="Fluxo do restaurante" />
           </Field>
           <Field label="Site oficial">
@@ -515,12 +734,19 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
           <Field label="Observação / ressalva (pq)">
             <input {...FIELDS.ownerSaveEstablishment.pq} className={inputCls} value={form.pq} onChange={(e) => setForm({ ...form, pq: e.target.value })} />
           </Field>
+          <Field label="Latitude (localização confirmada — entra na busca por raio)">
+            <input {...FIELDS.ownerSaveEstablishment.lat} className={inputCls} type="number" inputMode="decimal" step="any" value={form.lat} onChange={(e) => setForm({ ...form, lat: e.target.value })} aria-label="Latitude do restaurante" />
+          </Field>
+          <Field label="Longitude">
+            <input {...FIELDS.ownerSaveEstablishment.lon} className={inputCls} type="number" inputMode="decimal" step="any" value={form.lon} onChange={(e) => setForm({ ...form, lon: e.target.value })} aria-label="Longitude do restaurante" />
+          </Field>
           <Field label="Fonte do cardápio (com data) ou motivo de não haver">
             <input {...FIELDS.ownerSaveEstablishment.cardapioFonte} className={inputCls} value={form.cardapioFonte} onChange={(e) => setForm({ ...form, cardapioFonte: e.target.value })} />
           </Field>
           <Field label="URL do cardápio">
             <input {...FIELDS.ownerSaveEstablishment.cardapioUrl} className={inputCls} value={form.cardapioUrl} onChange={(e) => setForm({ ...form, cardapioUrl: e.target.value })} />
           </Field>
+          <MediaField label="Fotos e vídeos da casa" value={form.mediaText} onChange={(v) => setForm({ ...form, mediaText: v })} fields={FIELDS.ownerSaveEstablishment.mediaText} />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.parceiro} onChange={(e) => setForm({ ...form, parceiro: e.target.checked })} />
             Parceiro Axis Viaje (comissão acordada)
@@ -542,7 +768,7 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
                 <strong>{e.name}</strong>
                 <span className="text-[var(--dim)]">
                   Nota AXIS {e.notaAxis.toFixed(1)} · cardápio: {e.menu.length} {e.menu.length === 1 ? "prato" : "pratos"}
-                  {e.parceiro ? " · parceiro" : ""}
+                  {e.parceiro ? " · parceiro" : ""}{e.media.length > 0 ? " · com foto" : " · sem foto (pendência)"}
                 </span>
               </div>
               <p className="mt-1 text-[var(--dim)]">
