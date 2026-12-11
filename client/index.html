@@ -6,6 +6,13 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#071626" />
     <meta name="description" content="Axis Viaje — curadoria de viagens com descanso de verdade: destinos avaliados pelo método AXIS, hospedagem com reserva direta, passeios, restaurantes e roteiros." />
+    <!-- PWA: instalável na tela inicial (ícone da bússola, tela cheia).
+         O link do manifest é injetado em tempo de execução (pwa.tsx) porque
+         o bundler de HTML tentaria resolver o arquivo como asset. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Axis Viaje" />
     <link rel="icon" type="image/png" href="./src/assets/logo-symbol-512.png" />
     <link rel="apple-touch-icon" href="./src/assets/logo-symbol-180.png" />
     <title>Axis Viaje</title>

@@ -7,7 +7,7 @@
 // match, exactly like the bundle layout the server serves.
 
 import { basename } from "node:path";
-import { rm } from "node:fs/promises";
+import { cp, rm } from "node:fs/promises";
 import tailwindPlugin from "bun-plugin-tailwind";
 
 const ENTRY = "./client/index.html";
@@ -60,4 +60,8 @@ for (const output of result.outputs) {
   }
 }
 
-console.log(`Cliente compilado em ${OUTDIR} (${result.outputs.length} arquivos).`);
+// PWA files (manifest, service worker, icons) are served from the site root
+// with stable names — copy client/public/ into dist/ as-is.
+await cp("./client/public", OUTDIR, { recursive: true });
+
+console.log(`Cliente compilado em ${OUTDIR} (${result.outputs.length} arquivos + PWA).`);
