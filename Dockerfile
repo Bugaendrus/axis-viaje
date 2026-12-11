@@ -1,4 +1,4 @@
-# AXIS Travel — imagem de produção para o Railway (pacote standalone)
+# Axis Viaje — imagem de produção para o Railway (pacote standalone)
 # Build: instala as dependências públicas (npm), compila o cliente (React)
 # e o servidor (Bun) e sobe o serviço HTTP na porta $PORT do Railway.
 # Nenhuma dependência interna de plataforma: só pacotes públicos do npm.

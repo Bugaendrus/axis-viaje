@@ -166,7 +166,7 @@
       "snap_json": "{\"preco\":1211,\"cia\":\"LATAM\",\"esc\":0,\"dur\":1,\"idaTxt\":\"12/02 14:20 → 15:20\",\"voltaTxt\":\"direta, 1h05\"}",
       "snap_fr": 3.0,
       "snap_hrec": 3.0,
-      "snap_note": "Voo direto até Natal + ~1h32 de transfer terrestre (tempo incluído no porta a porta; custo do transfer não incluído no preço). É aqui que fica a Pousada Bugaendrus, o destino-piloto da AXIS Travel.",
+      "snap_note": "Voo direto até Natal + ~1h32 de transfer terrestre (tempo incluído no porta a porta; custo do transfer não incluído no preço). É aqui que fica a Pousada Bugaendrus, o destino-piloto da Axis Viaje.",
       "transfer_h": 1.55,
       "busca": "Touros",
       "img": "touros.jpg",
@@ -957,13 +957,13 @@
       "reserva": "https://hbook.hsystem.com.br/Booking?companyId=6a0f93db387ab28fb84147d1",
       "tel": "(84) 99457-1001",
       "whats": "5584994571001",
-      "whats_msg": "Olá! Vim pela AXIS Travel e quero reservar na Pousada Bugaendrus Paradise",
+      "whats_msg": "Olá! Vim pela Axis Viaje e quero reservar na Pousada Bugaendrus Paradise",
       "email": null,
       "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=2997768&currency=BRL",
       "endereco": null,
       "lat": null,
       "lon": null,
-      "pq": "A pousada do projeto — caso-piloto da AXIS Travel: nota 9,4 em 117 avaliações e reserva direta pelo site oficial."
+      "pq": "A pousada do projeto — caso-piloto da Axis Viaje: nota 9,4 em 117 avaliações e reserva direta pelo site oficial."
     },
     {
       "id": 32,
@@ -4727,7 +4727,7 @@
       "parceiro": 1,
       "voucher": "AXIS-BUGAENDRUS",
       "fluxo": 9.0,
-      "pq": "A cozinha da pousada-piloto da AXIS em Touros — casa parceira da AXIS."
+      "pq": "A cozinha da pousada-piloto da Axis Viaje em Touros — casa parceira da Axis Viaje."
     },
     {
       "id": 2,
@@ -4740,7 +4740,7 @@
       "parceiro": 1,
       "voucher": "AXIS-JOAIS",
       "fluxo": 7.5,
-      "pq": "Casa da pousada homônima, parceira da AXIS, com ticket mais leve que a média local."
+      "pq": "Casa da pousada homônima, parceira da Axis Viaje, com ticket mais leve que a média local."
     },
     {
       "id": 3,

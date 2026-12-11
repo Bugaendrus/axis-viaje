@@ -1,6 +1,6 @@
-# AXIS Travel — Publicação no Railway (axis-viaje.com.br)
+# Axis Viaje — Publicação no Railway (axis-viaje.com.br)
 
-Pacote de deploy **100% standalone** do app AXIS Travel para o **Railway
+Pacote de deploy **100% standalone** do app Axis Viaje para o **Railway
 (plano Hobby)** com o domínio próprio **axis-viaje.com.br** (registrado no
 Registro.br).
 
