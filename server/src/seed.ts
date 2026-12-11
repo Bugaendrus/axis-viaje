@@ -8,6 +8,8 @@
 // base on an already-seeded database. Afterwards the weekly price refresh and
 // owner edits own the rows.
 
+import { PE_DESTINATIONS, PE_DEST_MEDIA, PE_ESTABLISHMENTS, PE_HOTELS, PE_MENUS, PE_TOURS } from "./seed-pe";
+
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
   id: string; nome: string; micro: string; lat: number; lon: number; busca?: string | null;
@@ -24,10 +26,17 @@ export interface SeedHotel {
   email?: string; agoda?: string | null; endereco?: string; lat?: number; lon?: number; pq?: string;
 }
 export interface SeedEstab {
-  nome: string; tipo?: string; rExt?: number | null; nAval?: number | null; ticket?: number | null;
+  nome: string; tipo?: string; rExt?: number | null; nAval?: number | null;
+  // Where the external rating came from, with scale and consultation date.
+  fonteNota?: string | null; ticket?: number | null;
   parceiro?: boolean; voucher?: string; fluxo?: number | null; pq?: string;
   site?: string | null; whats?: string | null; tel?: string | null; email?: string | null;
   endereco?: string | null; cardapioFonte?: string | null; cardapioUrl?: string | null;
+  // Confirmed location for the "restaurantes perto de você" radius search,
+  // geocoded 11/12/2026 from the house's published address (Nominatim/
+  // OpenStreetMap) and checked against its locality. Absent = location not
+  // confirmed yet; the house never enters the radius search.
+  lat?: number | null; lon?: number | null;
 }
 // Tours and menus collected 11/12/2026 from the operators'/restaurants'
 // published pages (see DATA-PLAN.md). Only published prices/dishes/contacts:
@@ -46,6 +55,23 @@ export interface SeedTour {
 export interface SeedMenuItem {
   nome: string; descricao?: string | null; preco?: number | null; categoria?: string | null;
 }
+// Verified real media of a tour/restaurant: a photo or short video of the
+// actual place, always with credit and source (official operator/house
+// photo with attribution, the team's own photo, or a freely licensed photo
+// such as Wikimedia Commons). `asset` is a build-time file under
+// client/src/assets/tours/ (owned bytes); `url` is for team-registered
+// media. No generic or generated image ever stands in for the place: where
+// nothing verified was collected, the detail simply has no gallery and the
+// Owner Area lists it as a collection pendency.
+export interface SeedMedia {
+  kind: "foto" | "video";
+  asset?: string;
+  url?: string;
+  credito: string;
+  fonte: string;
+  fonteUrl?: string;
+  alt?: string;
+}
 export interface SeedData {
   destinations: SeedDest[];
   hotels: Record<string, SeedHotel[]>;
@@ -57,6 +83,11 @@ export interface SeedData {
   microLabels: Record<string, string>;
   microMacro: Record<string, string>;
   motivations: Record<string, string>;
+  // Verified media keyed by `${destId}|${tour name}` / `${destId}|${name}`.
+  tourMedia: Record<string, SeedMedia[]>;
+  estabMedia: Record<string, SeedMedia[]>;
+  destMedia: Record<string, SeedMedia[]>;
+  hotelMedia: Record<string, SeedMedia[]>;
 }
 
 export const SEED: SeedData = {
@@ -3460,5 +3491,135 @@ export const SEED: SeedData = {
   "aventura": "Natureza e aventura",
   "hotel": "Curtir o hotel / resort",
   "regiao": "Curtir a região"
- }
+ },
+ // Fotos reais verificadas em 11/12/2026 (Wikimedia Commons, licença livre,
+ // autor/licença conferidos na página do arquivo; Parrachos: foto oficial da
+ // operadora). Passeios sem foto verificada ficam sem galeria e entram como
+ // pendência de coleta na Área do Proprietário — nunca imagem genérica.
+ "tourMedia": {
+  "nat|Visita ao Forte dos Reis Magos": [
+   { "kind": "foto", "asset": "forte-reis-magos.jpg", "credito": "Onesimo.santos — CC BY-SA 3.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Forte-reis-magos.jpg", "alt": "Forte dos Reis Magos visto da ponte Newton Navarro, em Natal" },
+   { "kind": "foto", "asset": "forte-reis-magos-2.jpg", "credito": "Jean Paulo de Souza Henrique — CC BY-SA 4.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Forte_dos_Reis_Magos_820.JPG", "alt": "Pátio interno e torre do Forte dos Reis Magos" }
+  ],
+  "nat|Buggy privativo pelo litoral norte (Genipabu)": [
+   { "kind": "foto", "asset": "dunas-genipabu.jpg", "credito": "Jjunoo — CC BY-SA 4.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Dunas_de_Genipabu_3.jpg", "alt": "Dunas de Genipabu com a baía ao fundo" }
+  ],
+  "pip|Passeio de lancha — Baía dos Golfinhos": [
+   { "kind": "foto", "asset": "baia-dos-golfinhos.jpg", "credito": "Helder da Rocha — CC BY-SA 2.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Baia_golfinhos.jpg", "alt": "Falésias e faixa de areia da Baía dos Golfinhos, em Pipa" }
+  ],
+  "gos|Passeio a cavalo pelas praias de Gostoso": [
+   { "kind": "foto", "asset": "sao-miguel-do-gostoso.jpg", "credito": "Otávio Nogueira — CC BY 2.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:S%C3%A3o_Miguel_do_Gostoso,_Rio_Grande_do_Norte.jpg", "alt": "Praia de São Miguel do Gostoso ao entardecer, com kitesurfistas" }
+  ],
+  "jpa|Pôr do sol na Praia do Jacaré (catamarã)": [
+   { "kind": "foto", "asset": "por-do-sol-jacare.jpg", "credito": "Ruy Carvalho — CC BY-SA 3.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:P%C3%B4r_do_Sol_Praia_do_Jacar%C3%A9_-_PB.jpg", "alt": "Pôr do sol na Praia do Jacaré, com o píer e barcos no rio Paraíba" }
+  ],
+  "jpa|Combo Picãozinho + pôr do sol no Jacaré": [
+   { "kind": "foto", "asset": "por-do-sol-jacare.jpg", "credito": "Ruy Carvalho — CC BY-SA 3.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:P%C3%B4r_do_Sol_Praia_do_Jacar%C3%A9_-_PB.jpg", "alt": "Pôr do sol na Praia do Jacaré, com o píer e barcos no rio Paraíba" }
+  ],
+  "mar|Catamarã + mergulho livre nos Parrachos de Maracajaú": [
+   { "kind": "foto", "asset": "parrachos-maracajau.jpg", "credito": "Parrachos Praia Clube (foto oficial da operadora)", "fonte": "Blog oficial Parrachos", "fonteUrl": "https://blog.parrachos.com.br/maracajau/", "alt": "Catamarãs ancorados nos parrachos de Maracajaú, sobre os recifes" }
+  ],
+  "mar|Catamarã + mergulho livre com transfer de Natal": [
+   { "kind": "foto", "asset": "parrachos-maracajau.jpg", "credito": "Parrachos Praia Clube (foto oficial da operadora)", "fonte": "Blog oficial Parrachos", "fonteUrl": "https://blog.parrachos.com.br/maracajau/", "alt": "Catamarãs ancorados nos parrachos de Maracajaú, sobre os recifes" }
+  ],
+  "mar|Catamarã + transfer + batismo com cilindro": [
+   { "kind": "foto", "asset": "parrachos-maracajau.jpg", "credito": "Parrachos Praia Clube (foto oficial da operadora)", "fonte": "Blog oficial Parrachos", "fonteUrl": "https://blog.parrachos.com.br/maracajau/", "alt": "Catamarãs ancorados nos parrachos de Maracajaú, sobre os recifes" }
+  ],
+  "nat|Bate-volta aos Parrachos de Maracajaú (com transfer de Natal)": [
+   { "kind": "foto", "asset": "parrachos-maracajau.jpg", "credito": "Parrachos Praia Clube (foto oficial da operadora)", "fonte": "Blog oficial Parrachos", "fonteUrl": "https://blog.parrachos.com.br/maracajau/", "alt": "Catamarãs ancorados nos parrachos de Maracajaú, sobre os recifes" }
+  ]
+ },
+ "estabMedia": {},
+ "destMedia": {
+  "jpa": [
+   { "kind": "foto", "asset": "hero.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Orla de João Pessoa ao pôr do sol" },
+   { "kind": "foto", "asset": "por-do-sol-jacare.jpg", "credito": "Ruy Carvalho — CC BY-SA 3.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:P%C3%B4r_do_Sol_Praia_do_Jacar%C3%A9_-_PB.jpg", "alt": "Pôr do sol na Praia do Jacaré" },
+  ],
+  "rec": [
+   { "kind": "foto", "asset": "recife.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Marco Zero do Recife ao entardecer" },
+  ],
+  "nat": [
+   { "kind": "foto", "asset": "natal.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Vista aérea de praia do litoral do Rio Grande do Norte" },
+   { "kind": "foto", "asset": "forte-reis-magos.jpg", "credito": "Onesimo.santos — CC BY-SA 3.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Forte-reis-magos.jpg", "alt": "Forte dos Reis Magos, em Natal" },
+   { "kind": "foto", "asset": "dunas-genipabu.jpg", "credito": "Jjunoo — CC BY-SA 4.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Dunas_de_Genipabu_3.jpg", "alt": "Dunas de Genipabu" },
+  ],
+  "pip": [
+   { "kind": "foto", "asset": "pipa.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Falésias e enseada da Praia da Pipa" },
+   { "kind": "foto", "asset": "baia-dos-golfinhos.jpg", "credito": "Helder da Rocha — CC BY-SA 2.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Baia_golfinhos.jpg", "alt": "Baía dos Golfinhos, em Pipa" },
+  ],
+  "gos": [
+   { "kind": "foto", "asset": "gostoso.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Praia de São Miguel do Gostoso" },
+   { "kind": "foto", "asset": "sao-miguel-do-gostoso.jpg", "credito": "Otávio Nogueira — CC BY 2.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:S%C3%A3o_Miguel_do_Gostoso,_Rio_Grande_do_Norte.jpg", "alt": "Praia de São Miguel do Gostoso ao entardecer" },
+  ],
+  "tou": [
+   { "kind": "foto", "asset": "touros.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Farol do Calcanhar, em Touros" },
+  ],
+  "mar": [
+   { "kind": "foto", "asset": "maracajau.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Parrachos de Maracajaú" },
+   { "kind": "foto", "asset": "parrachos-maracajau.jpg", "credito": "Parrachos Praia Clube (foto oficial da operadora)", "fonte": "Blog oficial Parrachos", "fonteUrl": "https://blog.parrachos.com.br/maracajau/", "alt": "Catamarãs nos parrachos de Maracajaú" },
+  ],
+  "nor": [
+   { "kind": "foto", "asset": "noronha.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Baía dos Porcos e Morro Dois Irmãos em Fernando de Noronha" },
+  ],
+  "gra": [
+   { "kind": "foto", "asset": "gramado.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Gramado, na Serra Gaúcha" },
+  ],
+  "bue": [
+   { "kind": "foto", "asset": "buenosaires.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Buenos Aires" },
+  ],
+  "len": [
+   { "kind": "foto", "asset": "lencois.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Lençóis Maranhenses" },
+  ],
+  "rio": [
+   { "kind": "foto", "asset": "rio.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Rio de Janeiro" },
+  ],
+  "cha": [
+   { "kind": "foto", "asset": "chapada.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Chapada dos Veadeiros" },
+  ],
+  "man": [
+   { "kind": "foto", "asset": "manaus.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Manaus e a Amazônia" },
+  ],
+ },
+ "hotelMedia": {}
+};
+
+// Pernambuco base (11/12/2026, see seed-pe.ts): Recife, Olinda, Porto de
+// Galinhas, Tamandaré/Carneiros and Fernando de Noronha replace/extend the
+// rows above on a fresh seed. On an already-seeded database the
+// loadPernambucoBase action applies the same swap.
+for (const dest of PE_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, PE_HOTELS);
+Object.assign(SEED.establishments, PE_ESTABLISHMENTS);
+Object.assign(SEED.tours, PE_TOURS);
+for (const [destId, groups] of Object.entries(PE_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, PE_DEST_MEDIA);
+SEED.microLabels["pe-recife"] = "Pernambuco — Recife";
+SEED.microLabels["pe-olinda"] = "Pernambuco — Olinda";
+SEED.microLabels["pe-porto-galinhas"] = "Pernambuco — Porto de Galinhas";
+SEED.microLabels["pe-tamandare"] = "Pernambuco — Tamandaré e Carneiros";
+SEED.microMacro["pe-olinda"] = "nordeste";
+SEED.microMacro["pe-porto-galinhas"] = "nordeste";
+SEED.microMacro["pe-tamandare"] = "nordeste";
+
+// Confirmed coordinates for restaurants seeded before the radius search
+// existed, geocoded 11/12/2026 from each house's published address
+// (Nominatim/OpenStreetMap) and checked against its locality. Key:
+// `${destId}|${name}`. Houses absent here have no confirmed location yet
+// and never enter the radius search with an invented distance.
+export const ESTAB_COORDS: Record<string, { lat: number; lon: number }> = {
+  "gos|Restaurante da Pousada Ilha do Vento": { lat: -5.124432, lon: -35.6293532 },
+  "mar|Restaurante O Pajé": { lat: -5.410568, lon: -35.3113681 },
+  "nat|Camarões Restaurante": { lat: -5.8725727, lon: -35.1805394 },
+  "nat|Mangai": { lat: -5.8673268, lon: -35.1815154 },
+  "nat|Tábua de Carne": { lat: -5.8535969, lon: -35.2015137 },
+  "jpa|Gulliver Mar": { lat: -7.1459119, lon: -34.8043413 },
+  "jpa|Canoa dos Camarões": { lat: -7.1093207, lon: -34.8247711 },
+  "jpa|Bar do Cuscuz": { lat: -7.1365777, lon: -34.8196946 },
+  "pip|Ponta do Pirambu": { lat: -6.1878564, lon: -35.0853974 },
 };

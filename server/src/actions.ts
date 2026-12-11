@@ -1,7 +1,4 @@
-// Axis Viaje — server actions (standalone version).
-//
-// The same actions the app has always exposed, dispatched over HTTP by
-// server.ts (POST /actions, JSON in, JSON out) against PostgreSQL.
+// Axis Viaje — server actions.
 //
 // Everything the client sees comes from here; everything the owner tracks is
 // written here: client accounts (scrypt-hashed passwords, server sessions),
@@ -9,19 +6,19 @@
 // and are only ever read inside these handlers — never returned to the page.
 
 import {
-  defineAction,
-  finishBackgroundRefresh,
-  refreshStatus,
-  refreshStatusSchema,
-  startBackgroundRefresh,
-  z,
-  type ActionsModule,
-  type Ctx,
-  type Db,
+defineAction,
+finishBackgroundRefresh,
+refreshStatus,
+refreshStatusSchema,
+startBackgroundRefresh,
+z,
+type ActionsModule,
+type Ctx,
 } from "./runtime";
 import { asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
-import { SEED } from "./seed";
+import { ESTAB_COORDS, SEED, type SeedDest, type SeedEstab, type SeedHotel, type SeedTour } from "./seed";
+import { PE_PENDENCIAS } from "./seed-pe";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -52,6 +49,167 @@ function norm(s: string): string {
     .replace(/[^a-z0-9 ]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// ---------------------------------------------------------------------------
+// One destination box, two modes (owner's rule): the client types in a single
+// free-text box either (1) only the state/region they have in mind — "Rio
+// Grande do Norte" — and gets every option of that state ranked by the Nota
+// AXIS with the verdict of the most viable one, or (2) the destination they
+// already chose — "Pipa" — or the hotel/pousada they already have in mind,
+// and the app goes straight there, with that destination/house presented
+// first. Matching is typo-tolerant and accent-insensitive; a typed
+// state/destination/house always wins over the macroregion select, which is
+// only the fallback for an empty or unrecognized box.
+
+/**
+ * "Onde eu estou" / "minha localização" / "aqui" as an origin means the
+ * client's current GPS position. The client resolves it to coordinates; if
+ * an expression reaches the server without coordinates, the answer explains
+ * in plain language instead of geocoding the phrase as an address.
+ */
+function isHereExpression(text: string): boolean {
+  return /^(de |da |do |sair )?(onde (eu )?(estou|to)|minha (localizacao|posicao)( atual)?|(localizacao|posicao) atual|aqui( mesmo)?|daqui|estou aqui|eu estou aqui|meu local|local onde (eu )?estou|gps)$/.test(
+    norm(text),
+  );
+}
+
+const QUERY_STOPWORDS = new Set([
+  "de", "da", "do", "das", "dos", "e", "em", "no", "na", "nos", "nas", "ao", "a", "o",
+  "para", "pra", "quero", "ir", "viajar", "viagem", "conhecer", "visitar",
+]);
+
+function queryTokens(s: string): string[] {
+  return norm(s)
+    .split(" ")
+    .filter((t) => t.length > 0 && !QUERY_STOPWORDS.has(t));
+}
+
+function editDistance(a: string, b: string): number {
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const dist: number[][] = Array.from({ length: rows }, (_, i) =>
+    Array.from({ length: cols }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
+  );
+  for (let i = 1; i < rows; i++) {
+    for (let j = 1; j < cols; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const row = dist[i] ?? [];
+      row[j] = Math.min(
+        (dist[i - 1]?.[j] ?? 0) + 1,
+        (row[j - 1] ?? 0) + 1,
+        (dist[i - 1]?.[j - 1] ?? 0) + cost,
+      );
+      dist[i] = row;
+    }
+  }
+  return dist[a.length]?.[b.length] ?? Math.max(a.length, b.length);
+}
+
+/** Typo-tolerant token equality: exact, shared 4+ letter prefix, or small edit distance. */
+function tokenMatches(typed: string, known: string): boolean {
+  if (typed === known) return true;
+  if (typed.length < 4 || known.length < 4) return false;
+  if (typed.startsWith(known) || known.startsWith(typed)) return true;
+  const allowed = typed.length >= 8 || known.length >= 8 ? 2 : 1;
+  return Math.abs(typed.length - known.length) <= allowed && editDistance(typed, known) <= allowed;
+}
+
+/** True when every token of `alias` is present (typo-tolerant) in the typed tokens. */
+function aliasPresent(alias: string, typed: string[]): boolean {
+  const aliasTokens = queryTokens(alias);
+  return aliasTokens.length > 0 && aliasTokens.every((at) => typed.some((t) => tokenMatches(t, at)));
+}
+
+interface RegionScope {
+  label: string;
+  micros: string[];
+  aliases: string[];
+}
+
+// States/regions the curated base covers, mapped to their microregions.
+// Sub-regions (Litoral Norte/Sul do RN) are narrower scopes of the same state.
+const REGION_SCOPES: RegionScope[] = [
+  {
+    label: "Rio Grande do Norte",
+    micros: ["rn-litoral-norte", "rn-litoral-sul", "rn-natal"],
+    aliases: ["rio grande do norte", "rn"],
+  },
+  {
+    label: "Litoral Norte do Rio Grande do Norte",
+    micros: ["rn-litoral-norte"],
+    aliases: ["litoral norte do rio grande do norte", "litoral norte do rn", "litoral norte"],
+  },
+  {
+    label: "Litoral Sul do Rio Grande do Norte",
+    micros: ["rn-litoral-sul"],
+    aliases: ["litoral sul do rio grande do norte", "litoral sul do rn", "litoral sul"],
+  },
+  { label: "Paraíba", micros: ["pb-joao-pessoa"], aliases: ["paraiba", "pb"] },
+  {
+    label: "Pernambuco",
+    micros: ["pe-recife", "pe-olinda", "pe-porto-galinhas", "pe-tamandare", "pe-noronha"],
+    aliases: ["pernambuco", "pe"],
+  },
+  { label: "Maranhão", micros: ["ma-lencois"], aliases: ["maranhao", "ma"] },
+  { label: "Amazonas", micros: ["am-manaus"], aliases: ["amazonas", "am"] },
+  { label: "Goiás", micros: ["go-chapada"], aliases: ["goias", "go"] },
+  { label: "Rio Grande do Sul", micros: ["rs-gramado"], aliases: ["rio grande do sul", "rs", "serra gaucha"] },
+  { label: "Argentina", micros: ["ar-buenos"], aliases: ["argentina"] },
+];
+
+// How clients name each destination (beyond the catalog name/search term).
+const DEST_ALIASES: Record<string, string[]> = {
+  jpa: ["joao pessoa", "jampa"],
+  rec: ["recife", "boa viagem"],
+  oli: ["olinda"],
+  pga: ["porto de galinhas", "maracaipe", "muro alto"],
+  tam: ["tamandare", "praia dos carneiros", "carneiros"],
+  nat: ["natal"],
+  pip: ["pipa", "praia da pipa", "tibau do sul", "tibau"],
+  gos: ["sao miguel do gostoso", "gostoso"],
+  tou: ["touros"],
+  mar: ["maracajau"],
+  nor: ["fernando de noronha", "noronha"],
+  gra: ["gramado"],
+  bue: ["buenos aires"],
+  len: ["lencois maranhenses", "lencois", "barreirinhas"],
+  rio: ["rio de janeiro", "rio"],
+  cha: ["chapada dos veadeiros", "chapada", "alto paraiso de goias", "alto paraiso"],
+  man: ["manaus", "amazonia"],
+};
+
+/** State/region label that contains a microregion (for "other options" scope). */
+function regionLabelForMicro(micro: string): string {
+  const scope = REGION_SCOPES.find((r) => r.micros.includes(micro) && r.micros.length > 1);
+  return scope?.label ?? SEED.microLabels[micro] ?? micro;
+}
+
+/** Microregions of the state/region that contains `micro` (all its options). */
+function regionMicrosForMicro(micro: string): string[] {
+  const scope = REGION_SCOPES.find((r) => r.micros.includes(micro) && r.micros.length > 1);
+  return scope?.micros ?? [micro];
+}
+
+const GENERIC_LODGING_WORDS = new Set([
+  "hotel", "hoteis", "pousada", "pousadas", "resort", "hostel", "flat", "suite", "suites",
+  "hospedagem", "casa",
+]);
+
+type HotelRow = typeof schema.hotels.$inferSelect;
+
+/** Fuzzy hotel-name score (typos tolerated), shared by searchHotels and the destination box. */
+function hotelNameScore(h: HotelRow, q: string, qTokens: string[]): number {
+  const hay = norm(`${h.name} ${h.apelidos ?? ""} ${h.tipo ?? ""}`);
+  let score = 0;
+  if (q.length >= 3 && hay.includes(q)) score += 10;
+  for (const t of qTokens) if (hay.includes(t)) score += 3;
+  for (const t of qTokens) {
+    for (const w of hay.split(" ")) {
+      if (w.length >= 4 && t.length >= 4 && (w.startsWith(t.slice(0, 4)) || t.startsWith(w.slice(0, 4)))) score += 1;
+    }
+  }
+  return score;
 }
 
 // Password hashing with Web Crypto PBKDF2 (no host modules in action code).
@@ -102,7 +260,7 @@ function newToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// Db (PostgreSQL via Drizzle) comes from ./runtime.
+type Db = ReturnType<Ctx["db"]>;
 
 async function getSetting(db: Db, key: string): Promise<string | null> {
   const rows = await db.select().from(schema.settings).where(eq(schema.settings.key, key));
@@ -190,6 +348,7 @@ interface DestData {
   transferH: number;
   img: string | null;
   alt: string | null;
+  mediaJson: string | null;
 }
 
 function destFromRow(row: typeof schema.destinations.$inferSelect): DestData {
@@ -220,6 +379,7 @@ function destFromRow(row: typeof schema.destinations.$inferSelect): DestData {
     transferH: row.transferH,
     img: row.img,
     alt: row.alt,
+    mediaJson: row.mediaJson,
   };
 }
 
@@ -265,13 +425,16 @@ function autoCalc(
     cx = airKm > 2500 ? 1 : 0;
   }
 
-  const roadEntry = origin.id ? d.road[origin.id] : undefined;
+  // Island destination: no road exists, whatever the straight-line distance
+  // says — Fernando de Noronha is reached by plane only.
+  const island = d.id === "nor";
+  const roadEntry = island ? undefined : origin.id ? d.road[origin.id] : undefined;
   let roadKm: number | null = null;
   let roadH: number | null = null;
   if (roadEntry) {
     roadKm = roadEntry.km;
     roadH = roadEntry.h;
-  } else if (airKm <= 1300) {
+  } else if (!island && airKm <= 1300) {
     roadKm = Math.round(airKm * 1.28);
     roadH = roadKm / 68;
   }
@@ -372,37 +535,47 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
 
   // Plain-language explanation — the market never sees the equations, only
   // what weighed for or against, including when the budget is NOT the problem.
+  // A chosen destination is never just "rejected": every reservation carries
+  // its concrete motive (hours of driving, budget vs. ceiling, recovery).
   const reasons: ScoreResult["reasons"] = [];
-  if (v5 <= 0.25) {
+  const tempoTxt = auto.tempo.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  if (auto.mode !== "voo" && auto.tempo >= 3.5) {
     reasons.push({
       kind: "negativo",
-      text:
-        auto.mode === "voo"
-          ? "O retorno é o maior peso contra: a volta tem fricção alta (escalas longas ou pernoite no caminho), e isso derruba o conjunto mesmo com o resto em ordem."
-          : "O retorno por terra é longo e cansativo, e isso pesa contra o conjunto.",
+      text: `A viagem de carro dura cerca de ${tempoTxt}h porta a porta${auto.roadKm ? ` (${Math.round(auto.roadKm).toLocaleString("pt-BR")} km de estrada)` : ""} — vai causar cansaço, principalmente na volta.`,
     });
-  }
-  if (v1 < 0.45) {
+  } else if (v1 < 0.45) {
     reasons.push({
       kind: "negativo",
-      text: `O deslocamento porta a porta é longo (cerca de ${auto.tempo.toLocaleString("pt-BR")}h), o que consome uma fatia grande de uma viagem curta.`,
+      text: `O deslocamento porta a porta é longo (cerca de ${tempoTxt}h), o que consome uma fatia grande de uma viagem curta.`,
     });
   }
   if (ip > 1) {
     reasons.push({
       kind: "negativo",
-      text: `O orçamento não comporta: o custo estimado (${fmtBRL(auto.custo)}) passa do seu teto (${fmtBRL(teto)}) em ${Math.round((ip - 1) * 100)}%.`,
+      text: `O orçamento informado não atende: o custo estimado é ${fmtBRL(auto.custo)} contra o seu teto de ${fmtBRL(teto)} (${Math.round((ip - 1) * 100)}% acima).`,
     });
-  } else if (ip <= 0.85) {
+  } else if (ip > 0.85) {
+    reasons.push({
+      kind: "neutro",
+      text: `O orçamento atende, mas com pouca folga: estimado ${fmtBRL(auto.custo)} contra teto de ${fmtBRL(teto)} — não é ele que reprova, mas qualquer extra aperta.`,
+    });
+  } else {
     reasons.push({
       kind: "positivo",
       text: `O orçamento não é o problema aqui: o custo estimado (${fmtBRL(auto.custo)}) deixa cerca de ${fmtBRL(teto - auto.custo)} de folga no seu teto.`,
     });
   }
-  if (v6 < 0.5) {
+  if (auto.hrec >= 5) {
     reasons.push({
       kind: "negativo",
-      text: `A recuperação depois da volta pede cerca de ${auto.hrec}h — quem volta para trabalhar no dia seguinte sente esse peso.`,
+      text: `A recuperação depois da volta é curta para o esforço: pede cerca de ${auto.hrec.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h de descanso — quem volta para trabalhar no dia seguinte sente esse peso.`,
+    });
+  }
+  if (v5 <= 0.25 && auto.mode === "voo") {
+    reasons.push({
+      kind: "negativo",
+      text: "O retorno é o maior peso contra: a volta tem fricção alta (escalas longas ou pernoite no caminho), e isso derruba o conjunto mesmo com o resto em ordem.",
     });
   }
   if (v3 < 0.45) {
@@ -423,16 +596,37 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
       text: "A hospedagem da região é muito bem avaliada por quem já foi.",
     });
   }
-  if (reasons.length === 0) {
+  if (d.id === "nor") {
     reasons.push({
       kind: "neutro",
-      text: "Deslocamento, custo, retorno e recuperação se equilibram de forma mediana para o seu perfil — sem um gargalo único.",
+      text: "Taxas obrigatórias de Noronha já entram na conta: ingresso do Parque Nacional Marinho de R$ 196,50 por brasileiro (R$ 393,00 para estrangeiro), válido por 10 dias, mais a Taxa de Preservação Ambiental (TPA) por dia de permanência — a tabela de 2026 começa em R$ 105,79 por 1 dia e está pendente de confirmação oficial. Noronha só se chega de avião.",
     });
+  } else if (d.taxaDia > 0 || d.taxaUnica > 0) {
+    reasons.push({
+      kind: "neutro",
+      text: `Taxas do destino já entram na conta (${fmtBRL(auto.taxas)} no total estimado).`,
+    });
+  }
+  // Never a bare verdict: when the status is not APROVADO there is always at
+  // least one concrete motive against, in plain language with its number.
+  if (status !== "APROVADO" && !reasons.some((r) => r.kind === "negativo")) {
+    const parts: [number, string][] = [
+      [v1, `o deslocamento porta a porta de cerca de ${tempoTxt}h pesa para uma viagem deste tamanho`],
+      [v2, `o custo estimado de ${fmtBRL(auto.custo)} fica perto do seu teto de ${fmtBRL(teto)}`],
+      [v3, "o destino é movimentado e pede deslocamentos todos os dias"],
+      [v4, "a hospedagem da região tem avaliação mediana de quem já foi"],
+      [v5, "o retorno é o trecho mais cansativo do roteiro"],
+      [v6, `a recuperação depois da volta pede cerca de ${auto.hrec.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h`],
+      [v7, "o destino entrega só parte do que você marcou como motivação"],
+    ];
+    parts.sort((a, b) => a[0] - b[0]);
+    const worst = parts[0];
+    if (worst) reasons.push({ kind: "negativo", text: `O que mais pesa contra: ${worst[1]}.` });
   }
   if (status === "APROVADO") {
     reasons.unshift({
       kind: "positivo",
-      text: "No conjunto, deslocamento, custo e retorno se equilibram bem para o seu perfil: é o destino mais viável desta região.",
+      text: "No conjunto, deslocamento, custo e retorno se equilibram bem para o seu perfil nesta viagem.",
     });
   }
   return { v, fn, pd, cr, iamx, status, ip, reasons };
@@ -480,24 +674,88 @@ function notaHotel(
   return { notaAxis: Math.round(notaAxis * 100) / 100, band, ressalvas };
 }
 
-function notaEstab(
-  e: { rExt: number | null; nAval: number | null; ticket: number | null; parceiro: number; fluxo: number | null },
-  ticketBand: number,
-): number {
-  const nAval = e.nAval ?? 0;
-  // No external rating collected yet: reputation enters neutral (C = 0),
-  // never as a zero score.
-  const c = e.rExt === null ? 0 : Math.min(1, nAval / 150);
-  const sExt = ((3.5 * (1 - c) + (e.rExt ?? 0) * c) / 5) * 10;
-  const vParc = e.parceiro ? 10 : 0;
-  const band = e.ticket === null ? null : e.ticket <= 60 ? 0 : e.ticket <= 120 ? 1 : 2;
-  const oPerfil = band === null ? 5 : band === ticketBand ? 10 : Math.abs(band - ticketBand) === 1 ? 6 : 3;
-  const rFluxo = e.fluxo ?? 7;
-  return Math.round(((45 * sExt + 15 * vParc + 20 * oPerfil + 20 * rFluxo) / 100) * 100) / 100;
+// Nota AXIS de restaurantes e passeios — recalibração de 11/12/2026.
+// Para passeio (e restaurante) não conta distância nem cansaço: conta o
+// DESEJO e a AVALIAÇÃO DAS PESSOAS. Equação (visível só ao proprietário):
+//   Nota = (55·Reputação + 20·Desejo + 15·Custo-benefício
+//           + 10·Confiabilidade) / 100
+// - Reputação: nota externa (0–5) encolhida para 3,5 conforme o volume
+//   (confiança total a partir de 100 avaliações) e esticada para 0–10
+//   (2,5→0, 5,0→10), para bem avaliado vender alto e mal avaliado ficar
+//   baixo com motivo. Sem nota coletada: neutro 7, nunca zero.
+// - Desejo: popularidade pelo volume de avaliações (escala log, teto em
+//   3.000) ponderada pela nota — muita procura com nota ruim não infla.
+//   Sem nota coletada: neutro 6.
+// - Custo-benefício: faixa do preço publicado contra a faixa escolhida
+//   (10/6/3); sem preço publicado, 5.
+// - Confiabilidade: contato direto confirmado (WhatsApp 10; site+telefone
+//   9; site ou telefone 8; só e-mail 5; nada coletado 3).
+// Fase 1, sem parceiros: o peso da parceria é redistribuído nestes
+// componentes — ausência de parceria nunca baixa a nota. Quando houver
+// parceiros negociados, a parceria entra como componente e os pesos são
+// revistos pelo proprietário. Antes, parceria zerada (15) + fluxo/distância
+// (20) + reputação comprimida davam teto ~7,9 e típico ~5,5: nota que não
+// vende passeio bem avaliado.
+function reputacaoDesejo(
+  rExt: number | null,
+  nAval: number | null,
+): { reputacao: number; desejo: number } {
+  if (rExt === null) return { reputacao: 7, desejo: 6 };
+  const n = nAval ?? 0;
+  const c = Math.min(1, n / 100);
+  const rAdj = 3.5 * (1 - c) + rExt * c;
+  const reputacao = Math.max(0, Math.min(1, (rAdj - 2.5) / 2.5)) * 10;
+  const popularidade = Math.min(1, Math.log10(1 + n) / Math.log10(1 + 3000)) * 10;
+  const desejo = popularidade * (rExt / 5);
+  return { reputacao, desejo };
 }
 
-// Tours use the same establishment formula; only the price bands change,
-// because a published price can be per person, per vehicle or an entrance.
+function confiabilidade(c: {
+  site: string | null;
+  whats: string | null;
+  tel: string | null;
+  email?: string | null;
+}): number {
+  if (c.whats) return 10;
+  if (c.site && c.tel) return 9;
+  if (c.site || c.tel) return 8;
+  if (c.email) return 5;
+  return 3;
+}
+
+function notaDesejo(args: {
+  rExt: number | null;
+  nAval: number | null;
+  band: number | null;
+  wantedBand: number;
+  contato: { site: string | null; whats: string | null; tel: string | null; email?: string | null };
+}): number {
+  const { reputacao, desejo } = reputacaoDesejo(args.rExt, args.nAval);
+  const custoBeneficio =
+    args.band === null ? 5 : args.band === args.wantedBand ? 10 : Math.abs(args.band - args.wantedBand) === 1 ? 6 : 3;
+  const nota =
+    (55 * reputacao + 20 * desejo + 15 * custoBeneficio + 10 * confiabilidade(args.contato)) / 100;
+  return Math.round(nota * 100) / 100;
+}
+
+function notaEstab(
+  e: {
+    rExt: number | null;
+    nAval: number | null;
+    ticket: number | null;
+    site: string | null;
+    whats: string | null;
+    tel: string | null;
+    email: string | null;
+  },
+  ticketBand: number,
+): number {
+  const band = e.ticket === null ? null : e.ticket <= 60 ? 0 : e.ticket <= 120 ? 1 : 2;
+  return notaDesejo({ rExt: e.rExt, nAval: e.nAval, band, wantedBand: ticketBand, contato: e });
+}
+
+// Tours use the same desire equation; only the price bands change, because a
+// published price can be per person, per vehicle or an entrance.
 function tourPriceBand(preco: number | null, precoTipo: string): number | null {
   if (preco === null) return null;
   if (precoTipo === "veiculo") return preco <= 400 ? 0 : preco <= 800 ? 1 : 2;
@@ -509,20 +767,23 @@ type TourRow = typeof schema.tours.$inferSelect;
 
 function notaTour(t: TourRow, ticketBand: number): { notaAxis: number; ressalvas: string[] } {
   const nAval = t.nAval ?? 0;
-  const c = t.rExt === null ? 0 : Math.min(1, nAval / 150);
-  const sExt = ((3.5 * (1 - c) + (t.rExt ?? 0) * c) / 5) * 10;
-  const vParc = t.parceiro ? 10 : 0;
-  const band = tourPriceBand(t.preco, t.precoTipo);
-  const oPerfil = band === null ? 5 : band === ticketBand ? 10 : Math.abs(band - ticketBand) === 1 ? 6 : 3;
-  const rFluxo = t.fluxo ?? 7;
-  const notaAxis = Math.round(((45 * sExt + 15 * vParc + 20 * oPerfil + 20 * rFluxo) / 100) * 100) / 100;
+  const notaAxis = notaDesejo({
+    rExt: t.rExt,
+    nAval: t.nAval,
+    band: tourPriceBand(t.preco, t.precoTipo),
+    wantedBand: ticketBand,
+    contato: t,
+  });
   const ressalvas: string[] = [];
   if (t.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
+  else if (t.rExt < 4 && nAval >= 50)
+    ressalvas.push(
+      `Quem já foi avaliou com ${t.rExt.toLocaleString("pt-BR")}/5 em ${nAval.toLocaleString("pt-BR")} avaliações — é isso que segura a nota.`,
+    );
   else if (nAval < 50) ressalvas.push(`Poucas avaliações externas (${nAval}) — reputação tratada com cautela.`);
   if (t.preco === null) ressalvas.push("Preço não publicado pela operadora — cotação no contato direto.");
   if (t.precoTipo === "veiculo") ressalvas.push("Preço publicado por veículo, não por pessoa.");
   if (!t.site && !t.whats && !t.tel) ressalvas.push("Contato direto ainda não coletado para esta operadora.");
-  if (t.fluxo === null) ressalvas.push("Distância ao seu roteiro ainda não medida.");
   return { notaAxis, ressalvas };
 }
 
@@ -619,6 +880,18 @@ const authResponse = z.object({
 
 const okResponse = z.object({ ok: z.boolean(), error: z.string().nullable() });
 
+const mediaSchema = z.array(
+  z.object({
+    kind: z.enum(["foto", "video"]),
+    asset: z.string().nullable(),
+    url: z.string().nullable(),
+    credito: z.string(),
+    fonte: z.string(),
+    fonteUrl: z.string().nullable(),
+    alt: z.string().nullable(),
+  }),
+);
+
 const tripResultSchema = z.object({
   destId: z.string(),
   name: z.string(),
@@ -626,6 +899,9 @@ const tripResultSchema = z.object({
   microLabel: z.string(),
   img: z.string().nullable(),
   alt: z.string().nullable(),
+  media: mediaSchema,
+  lat: z.number(),
+  lon: z.number(),
   inScope: z.boolean(),
   mode: z.string(),
   carImpossible: z.boolean(),
@@ -664,7 +940,10 @@ const hotelSchema = z.object({
   email: z.string().nullable(),
   agoda: z.string().nullable(),
   endereco: z.string().nullable(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
   pq: z.string().nullable(),
+  media: mediaSchema,
   notaAxis: z.number(),
   band: z.number().nullable(),
   ressalvas: z.array(z.string()),
@@ -692,6 +971,7 @@ const tourSchema = z.object({
   pq: z.string().nullable(),
   fonte: z.string().nullable(),
   fonteUrl: z.string().nullable(),
+  media: mediaSchema,
   notaAxis: z.number(),
   ressalvas: z.array(z.string()),
 });
@@ -709,19 +989,153 @@ const establishmentSchema = z.object({
   destId: z.string(),
   name: z.string(),
   tipo: z.string().nullable(),
+  rExt: z.number().nullable(),
+  nAval: z.number().nullable(),
+  fonteNota: z.string().nullable(),
   ticket: z.number().nullable(),
   site: z.string().nullable(),
   whats: z.string().nullable(),
   tel: z.string().nullable(),
   email: z.string().nullable(),
   endereco: z.string().nullable(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
   cardapioFonte: z.string().nullable(),
   cardapioUrl: z.string().nullable(),
   notaAxis: z.number(),
   pq: z.string().nullable(),
   ressalvas: z.array(z.string()),
+  media: mediaSchema,
   menu: z.array(menuItemSchema),
 });
+
+// A restaurant found by the "perto de você" radius search: the public
+// establishment payload plus how far it is from the person and which
+// destination/locality it belongs to.
+const nearbyEstablishmentSchema = establishmentSchema.extend({
+  distanceKm: z.number(),
+  destName: z.string(),
+});
+
+// Verified media (real photos/short videos of the place, with credit and
+// source) stored as JSON on tours/establishments. Parsing is defensive:
+// entries without credit/source or without an asset/URL never reach clients.
+interface MediaItem {
+  kind: "foto" | "video";
+  asset: string | null;
+  url: string | null;
+  credito: string;
+  fonte: string;
+  fonteUrl: string | null;
+  alt: string | null;
+}
+
+function parseMedia(mediaJson: string | null): MediaItem[] {
+  if (!mediaJson) return [];
+  try {
+    const raw = JSON.parse(mediaJson) as unknown;
+    if (!Array.isArray(raw)) return [];
+    const out: MediaItem[] = [];
+    for (const item of raw) {
+      if (typeof item !== "object" || item === null) continue;
+      const m = item as Record<string, unknown>;
+      const kind = m["kind"] === "video" ? "video" : "foto";
+      const asset = typeof m["asset"] === "string" && m["asset"] ? m["asset"] : null;
+      const url = typeof m["url"] === "string" && /^https:\/\//.test(m["url"]) ? m["url"] : null;
+      const credito = typeof m["credito"] === "string" ? m["credito"].trim() : "";
+      const fonte = typeof m["fonte"] === "string" ? m["fonte"].trim() : "";
+      if ((!asset && !url) || !credito || !fonte) continue;
+      out.push({
+        kind,
+        asset,
+        url,
+        credito,
+        fonte,
+        fonteUrl: typeof m["fonteUrl"] === "string" && /^https:\/\//.test(m["fonteUrl"]) ? m["fonteUrl"] : null,
+        alt: typeof m["alt"] === "string" && m["alt"] ? m["alt"] : null,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Owner form format, one item per line: foto|video | URL ou arquivo | crédito | fonte | URL da fonte (opcional) | texto alternativo (opcional). */
+function parseMediaText(text: string): { media: MediaItem[]; error: string | null } {
+  const media: MediaItem[] = [];
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const parts = line.split("|").map((x) => x.trim());
+    const [kindRaw, locator, credito, fonte, fonteUrl, alt] = parts;
+    const kind = kindRaw?.toLowerCase();
+    if (kind !== "foto" && kind !== "video") {
+      return { media: [], error: `Linha de mídia inválida: "${line}". Comece com "foto" ou "video".` };
+    }
+    if (!locator || !credito || !fonte) {
+      return {
+        media: [],
+        error: `Mídia sem crédito/fonte: "${line}". Use: foto | URL ou arquivo | crédito (autor/licença) | fonte. Só foto/vídeo real do lugar, oficial ou da equipe.`,
+      };
+    }
+    const isUrl = /^https:\/\//.test(locator);
+    if (!isUrl && !/^[a-z0-9._-]+\.(jpg|jpeg|png|webp|mp4|webm)$/i.test(locator)) {
+      return { media: [], error: `Mídia inválida: "${locator}". Informe uma URL https ou o nome do arquivo da galeria.` };
+    }
+    media.push({
+      kind,
+      asset: isUrl ? null : locator,
+      url: isUrl ? locator : null,
+      credito,
+      fonte,
+      fonteUrl: fonteUrl && /^https:\/\//.test(fonteUrl) ? fonteUrl : null,
+      alt: alt || null,
+    });
+  }
+  return { media, error: null };
+}
+
+function mediaToText(mediaJson: string | null): string {
+  return parseMedia(mediaJson)
+    .map((m) => [m.kind, m.url ?? m.asset ?? "", m.credito, m.fonte, m.fonteUrl ?? "", m.alt ?? ""].join(" | "))
+    .join("\n");
+}
+
+// One-time application of the verified seed media to an already-seeded
+// database: fills only rows that have no media yet, guarded by a marker so
+// owner edits (including clearing a gallery) are never overwritten.
+async function applySeedMedia(db: Db): Promise<void> {
+  const marker = await getSetting(db, "media_seed_v1");
+  if (marker) return;
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const seedMedia = SEED.tourMedia[`${t.destId}|${t.name}`];
+    if (seedMedia && seedMedia.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(seedMedia) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const seedMedia = SEED.estabMedia[`${e.destId}|${e.name}`];
+    if (seedMedia && seedMedia.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(seedMedia) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  const destRows = await db.select().from(schema.destinations);
+  for (const d of destRows) {
+    const seedMedia = SEED.destMedia[d.id];
+    if (seedMedia && seedMedia.length > 0 && parseMedia(d.mediaJson).length === 0) {
+      await db.update(schema.destinations).set({ mediaJson: JSON.stringify(seedMedia) }).where(eq(schema.destinations.id, d.id));
+    }
+  }
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const seedMedia = SEED.hotelMedia[`${h.destId}|${h.name}`];
+    if (seedMedia && seedMedia.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(seedMedia) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  await setSetting(db, "media_seed_v1", new Date().toISOString());
+}
 
 function publicTour(t: TourRow, ticketBand: number) {
   const s = notaTour(t, ticketBand);
@@ -747,9 +1161,94 @@ function publicTour(t: TourRow, ticketBand: number) {
     pq: cleanPublicText(t.pq),
     fonte: t.fonte,
     fonteUrl: t.fonteUrl,
+    media: parseMedia(t.mediaJson),
     notaAxis: s.notaAxis,
     ressalvas: s.ressalvas,
   };
+}
+
+type EstabRow = typeof schema.establishments.$inferSelect;
+type MenuRow = typeof schema.menuItems.$inferSelect;
+
+// Public restaurant payload, shared by the destination list and the
+// "perto de você" radius search. Ressalvas are client-facing reasons only —
+// partnership/commission never appear here (owner rule, 11/12/2026).
+function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
+  const menu = menuRows.map((m) => ({
+    id: m.id,
+    nome: m.nome,
+    descricao: m.descricao,
+    preco: m.preco,
+    categoria: m.categoria,
+  }));
+  const ressalvas: string[] = [];
+  if (e.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
+  else if (e.rExt < 4 && (e.nAval ?? 0) >= 50)
+    ressalvas.push(
+      `Quem já foi avaliou com ${e.rExt.toLocaleString("pt-BR")}/5 em ${(e.nAval ?? 0).toLocaleString("pt-BR")} avaliações — é isso que segura a nota.`,
+    );
+  else if ((e.nAval ?? 0) < 50) ressalvas.push(`Poucas avaliações externas (${e.nAval ?? 0}) — reputação tratada com cautela.`);
+  if (menu.length === 0) ressalvas.push("Cardápio a confirmar com a casa — nenhum prato/preço publicado foi coletado para esta casa.");
+  else if (menu.every((m) => m.preco === null)) ressalvas.push("Pratos publicados sem preços — valores sob consulta com a casa.");
+  if (!e.site && !e.whats && !e.tel) ressalvas.push("Contato direto ainda não coletado para esta casa.");
+  return {
+    id: e.id,
+    destId: e.destId,
+    name: e.name,
+    tipo: e.tipo,
+    rExt: e.rExt,
+    nAval: e.nAval,
+    fonteNota: e.fonteNota,
+    ticket: e.ticket,
+    site: e.site,
+    whats: e.whats,
+    tel: e.tel,
+    email: e.email,
+    endereco: e.endereco,
+    lat: e.lat,
+    lon: e.lon,
+    cardapioFonte: e.cardapioFonte,
+    cardapioUrl: e.cardapioUrl,
+    notaAxis: notaEstab(e, ticketBand),
+    pq: cleanPublicText(e.pq),
+    ressalvas,
+    media: parseMedia(e.mediaJson),
+    menu,
+  };
+}
+
+// Straight-line distance between two GPS points, in km. The radius search
+// says "a X km de você" in a straight line — the route itself (with streets)
+// is the Ir agora / Google Maps / Waze buttons on the card.
+function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const R = 6371;
+  const dla = ((b.lat - a.lat) * Math.PI) / 180;
+  const dlo = ((b.lon - a.lon) * Math.PI) / 180;
+  const h =
+    Math.sin(dla / 2) ** 2 +
+    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dlo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// Fill only the missing restaurant coordinates from the seed (geocoded from
+// each house's published address, 11/12/2026). Runs on every seedCatalog so
+// an already-seeded database gains locations without overwriting owner
+// edits; a house the team located by hand keeps its coordinates.
+async function applyEstabCoords(db: Db): Promise<number> {
+  let filled = 0;
+  for (const e of await db.select().from(schema.establishments)) {
+    if (e.lat !== null && e.lon !== null) continue;
+    const seed = (SEED.establishments[e.destId] ?? []).find((s) => s.nome === e.name);
+    const coords =
+      seed?.lat != null && seed?.lon != null ? { lat: seed.lat, lon: seed.lon } : ESTAB_COORDS[`${e.destId}|${e.name}`];
+    if (!coords) continue;
+    await db
+      .update(schema.establishments)
+      .set({ lat: coords.lat, lon: coords.lon })
+      .where(eq(schema.establishments.id, e.id));
+    filled += 1;
+  }
+  return filled;
 }
 
 // One-time load of the tours/menus dataset (collected 11/12/2026) into a
@@ -810,6 +1309,7 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
             tipo: e.tipo ?? null,
             rExt: e.rExt ?? null,
             nAval: e.nAval ?? null,
+            fonteNota: e.fonteNota ?? null,
             ticket: e.ticket ?? null,
             parceiro: e.parceiro ? 1 : 0,
             voucher: e.voucher ?? null,
@@ -820,6 +1320,8 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
             tel: e.tel ?? null,
             email: e.email ?? null,
             endereco: e.endereco ?? null,
+            lat: e.lat ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lat ?? null,
+            lon: e.lon ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lon ?? null,
             cardapioFonte: e.cardapioFonte ?? null,
             cardapioUrl: e.cardapioUrl ?? null,
           })
@@ -877,6 +1379,9 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
         pq: t.pq ?? null,
         fonte: t.fonte ?? null,
         fonteUrl: t.fonteUrl ?? null,
+        mediaJson: SEED.tourMedia[`${destId}|${t.nome}`]
+          ? JSON.stringify(SEED.tourMedia[`${destId}|${t.nome}`])
+          : null,
         ativo: 1,
       })),
     );
@@ -1010,6 +1515,213 @@ async function applyBrandRename(db: Db): Promise<number> {
   return updated;
 }
 
+
+// ---------------------------------------------------------------------------
+// Pernambuco base load (three collections of 11/12/2026: Recife/Olinda,
+// Porto de Galinhas/Tamandaré-Carneiros, Fernando de Noronha — see
+// seed-pe.ts). On an already-seeded database it upserts the five PE
+// destinations and swaps their hotels/restaurants/tours/menus for the
+// collected base. Guarded by a settings marker: runs once, so later owner
+// edits in the Owner Area are never overwritten on boot. Reservation records
+// keep their name snapshots, so swapping catalog rows loses no tracking.
+
+const PE_DEST_IDS = ["rec", "oli", "pga", "tam", "nor"] as const;
+
+function seedDestRow(d: SeedDest) {
+  return {
+    id: d.id,
+    name: d.nome,
+    micro: d.micro,
+    lat: d.lat,
+    lon: d.lon,
+    hotelDia: d.hotelDia ?? null,
+    alimDia: d.alimDia ?? null,
+    taxaFixa: d.taxaFixa ?? 0,
+    taxaDia: d.taxaDia ?? 0,
+    taxaUnica: d.taxaUnica ?? 0,
+    vooBase: d.vooBase ?? null,
+    vooKm: d.vooKm ?? null,
+    roadJson: d.road ? JSON.stringify(d.road) : null,
+    pop: d.pop ?? null,
+    desloc: d.desloc ?? null,
+    nota: d.nota ?? null,
+    fitJson: d.fit ? JSON.stringify(d.fit) : null,
+    snapJson: d.snap ? JSON.stringify(d.snap) : null,
+    snapFr: d.snapFr ?? null,
+    snapHrec: d.snapHrec ?? null,
+    snapNote: d.snapNote ?? null,
+    transferH: d.transferH ?? 0,
+    busca: d.busca ?? null,
+    img: d.img ?? null,
+    alt: d.alt ?? null,
+    mediaJson: SEED.destMedia[d.id] ? JSON.stringify(SEED.destMedia[d.id]) : null,
+  };
+}
+
+function seedHotelRow(destId: string, h: SeedHotel) {
+  return {
+    destId,
+    name: h.nome,
+    tipo: h.tipo ?? null,
+    diaria: h.diaria ?? null,
+    nota: h.nota ?? null,
+    aval: h.aval ?? null,
+    fonteNota: h.fonteNota ?? null,
+    voucher: h.voucher ?? null,
+    apelidos: h.apelidos ?? null,
+    site: h.site ?? null,
+    reserva: h.reserva ?? null,
+    tel: h.tel ?? null,
+    whats: h.whats ?? null,
+    whatsMsg: h.whatsMsg ?? null,
+    email: h.email ?? null,
+    agoda: h.agoda ?? null,
+    endereco: h.endereco ?? null,
+    lat: h.lat ?? null,
+    lon: h.lon ?? null,
+    pq: h.pq ?? null,
+    mediaJson: SEED.hotelMedia[`${destId}|${h.nome}`]
+      ? JSON.stringify(SEED.hotelMedia[`${destId}|${h.nome}`])
+      : null,
+  };
+}
+
+function seedEstabRow(destId: string, e: SeedEstab) {
+  return {
+    destId,
+    name: e.nome,
+    tipo: e.tipo ?? null,
+    rExt: e.rExt ?? null,
+    nAval: e.nAval ?? null,
+    fonteNota: e.fonteNota ?? null,
+    ticket: e.ticket ?? null,
+    parceiro: e.parceiro ? 1 : 0,
+    voucher: e.voucher ?? null,
+    fluxo: e.fluxo ?? null,
+    pq: e.pq ?? null,
+    site: e.site ?? null,
+    whats: e.whats ?? null,
+    tel: e.tel ?? null,
+    email: e.email ?? null,
+    endereco: e.endereco ?? null,
+    lat: e.lat ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lat ?? null,
+    lon: e.lon ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lon ?? null,
+    cardapioFonte: e.cardapioFonte ?? null,
+    cardapioUrl: e.cardapioUrl ?? null,
+    mediaJson: SEED.estabMedia[`${destId}|${e.nome}`]
+      ? JSON.stringify(SEED.estabMedia[`${destId}|${e.nome}`])
+      : null,
+  };
+}
+
+function seedTourRow(destId: string, t: SeedTour) {
+  return {
+    destId,
+    name: t.nome,
+    tipo: t.tipo ?? null,
+    descricao: t.descricao ?? null,
+    preco: t.preco ?? null,
+    precoTipo: t.precoTipo ?? ("pessoa" as const),
+    duracao: t.duracao ?? null,
+    horarioSaida: t.horarioSaida ?? null,
+    inclui: t.inclui ?? null,
+    operadora: t.operadora ?? null,
+    site: t.site ?? null,
+    whats: t.whats ?? null,
+    tel: t.tel ?? null,
+    email: t.email ?? null,
+    voucher: t.voucher ?? null,
+    parceiro: t.parceiro ? 1 : 0,
+    rExt: t.rExt ?? null,
+    nAval: t.nAval ?? null,
+    fonteNota: t.fonteNota ?? null,
+    fluxo: t.fluxo ?? null,
+    pq: t.pq ?? null,
+    fonte: t.fonte ?? null,
+    fonteUrl: t.fonteUrl ?? null,
+    mediaJson: SEED.tourMedia[`${destId}|${t.nome}`]
+      ? JSON.stringify(SEED.tourMedia[`${destId}|${t.nome}`])
+      : null,
+    ativo: 1,
+  };
+}
+
+async function loadPernambuco(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "pernambuco_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of PE_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (!seedDest) continue;
+    const row = seedDestRow(seedDest);
+    const existingDest = await db
+      .select()
+      .from(schema.destinations)
+      .where(eq(schema.destinations.id, destId));
+    if (existingDest.length > 0) {
+      await db.update(schema.destinations).set(row).where(eq(schema.destinations.id, destId));
+    } else {
+      await db.insert(schema.destinations).values(row);
+    }
+    // Swap the catalog rows of this destination for the collected base.
+    const oldEstabs = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    for (const e of oldEstabs) {
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, e.id));
+    }
+    await db.delete(schema.establishments).where(eq(schema.establishments.destId, destId));
+    await db.delete(schema.hotels).where(eq(schema.hotels.destId, destId));
+    await db.delete(schema.tours).where(eq(schema.tours.destId, destId));
+
+    const hotelRows = (SEED.hotels[destId] ?? []).map((h) => seedHotelRow(destId, h));
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const estabRows = (SEED.establishments[destId] ?? []).map((e) => seedEstabRow(destId, e));
+    const insertedEstabs =
+      estabRows.length > 0 ? await db.insert(schema.establishments).values(estabRows).returning() : [];
+    establishments += insertedEstabs.length;
+    const estabByName = new Map(insertedEstabs.map((e) => [e.name, e]));
+    for (const [key, items] of Object.entries(SEED.menus)) {
+      const [menuDest, estabName] = key.split("|");
+      if (menuDest !== destId || !estabName) continue;
+      const estab = estabByName.get(estabName);
+      if (!estab || items.length === 0) continue;
+      await db.insert(schema.menuItems).values(
+        items.map((m, i) => ({
+          establishmentId: estab.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += items.length;
+    }
+
+    const tourRows = (SEED.tours[destId] ?? []).map((t) => seedTourRow(destId, t));
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "pernambuco_v1", new Date().toISOString());
+  return { loaded: true, destinations: PE_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -1028,7 +1740,10 @@ export const Actions = {
       const existing = await db.select().from(schema.destinations);
       if (existing.length > 0) {
         await applyBrandRename(db);
+        await loadPernambuco(db);
         const loaded = await seedToursMenus(db);
+        await applySeedMedia(db);
+        await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
         return {
@@ -1066,6 +1781,7 @@ export const Actions = {
         busca: d.busca ?? null,
         img: d.img ?? null,
         alt: d.alt ?? null,
+        mediaJson: SEED.destMedia[d.id] ? JSON.stringify(SEED.destMedia[d.id]) : null,
       }));
       const hotelRows = Object.entries(SEED.hotels).flatMap(([destId, list]) =>
         list.map((h) => ({
@@ -1089,6 +1805,9 @@ export const Actions = {
           lat: h.lat ?? null,
           lon: h.lon ?? null,
           pq: h.pq ?? null,
+          mediaJson: SEED.hotelMedia[`${destId}|${h.nome}`]
+            ? JSON.stringify(SEED.hotelMedia[`${destId}|${h.nome}`])
+            : null,
         })),
       );
       const estabRows = Object.entries(SEED.establishments).flatMap(([destId, list]) =>
@@ -1098,6 +1817,7 @@ export const Actions = {
           tipo: e.tipo ?? null,
           rExt: e.rExt ?? null,
           nAval: e.nAval ?? null,
+          fonteNota: e.fonteNota ?? null,
           ticket: e.ticket ?? null,
           parceiro: e.parceiro ? 1 : 0,
           voucher: e.voucher ?? null,
@@ -1108,10 +1828,16 @@ export const Actions = {
           tel: e.tel ?? null,
           email: e.email ?? null,
           endereco: e.endereco ?? null,
+          lat: e.lat ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lat ?? null,
+          lon: e.lon ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lon ?? null,
           cardapioFonte: e.cardapioFonte ?? null,
           cardapioUrl: e.cardapioUrl ?? null,
+          mediaJson: SEED.estabMedia[`${destId}|${e.nome}`]
+            ? JSON.stringify(SEED.estabMedia[`${destId}|${e.nome}`])
+            : null,
         })),
       );
+      await setSetting(db, "pernambuco_v1", new Date().toISOString());
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
@@ -1181,6 +1907,48 @@ export const Actions = {
       if (rows.length > 0) await db.insert(schema.hotels).values(rows);
       ctx.invalidateQueries();
       return { ok: true, removed: existing.length, inserted: rows.length };
+    },
+  }),
+
+  loadPernambucoBase: defineAction({
+    description:
+      "One-time load of the Pernambuco base collected on 11/12/2026 (Recife, Olinda, Porto de Galinhas, Tamandaré/Praia dos Carneiros and Fernando de Noronha: destinations, lodging, restaurants, tours and published menus, with Noronha's mandatory park/TPA fees). Guarded by a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadPernambuco(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  trackAccess: defineAction({
+    description:
+      "Counts one opening of the Axis Viaje app/site for the owner's aggregate statistics (accesses and conversion to signups). Stores only the timestamp — no personal data and no visitor identification.",
+    request: z.object({}),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      await db.insert(schema.accesses).values({});
+      return { ok: true };
     },
   }),
 
@@ -1335,7 +2103,7 @@ export const Actions = {
 
   searchTrip: defineAction({
     description:
-      "Runs a trip search: computes the AXIS score (IAM-X) and verdict for every destination in the chosen macroregion, resolves the typed microregion, and records the search on the server for the owner.",
+      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the chosen macroregion. Records the search on the server for the owner.",
     request: z.object({
       token: z.string().max(200).nullable(),
       originId: z.string().max(20).nullable(),
@@ -1358,6 +2126,28 @@ export const Actions = {
       originUsed: z.string(),
       microMatched: z.boolean(),
       microNote: z.string().nullable(),
+      // How the destination box was understood: "regiao" (only the
+      // state/region — every option of it, ranked), "destino" (a chosen
+      // destination, presented first), "hotel" (a chosen house, presented
+      // first in its destination) or "geral" (empty/unrecognized box —
+      // macroregion fallback).
+      mode: z.enum(["regiao", "destino", "hotel", "localidade", "geral"]),
+      scopeLabel: z.string().nullable(),
+      // A typed locality outside the curated base ("Fortaleza", "Maceió"):
+      // accepted as the chosen destination, presented first, with the
+      // nearest catalog destinations ranked below and the demand recorded
+      // as a team pendency (pedidoCode). Never a dead end.
+      focusPlace: z
+        .object({
+          label: z.string(),
+          lat: z.number().nullable(),
+          lon: z.number().nullable(),
+          pedidoCode: z.string().nullable(),
+        })
+        .nullable(),
+      focusDestId: z.string().nullable(),
+      focusHotelId: z.number().nullable(),
+      focusLabel: z.string().nullable(),
       bestId: z.string().nullable(),
       results: z.array(tripResultSchema),
     }),
@@ -1372,7 +2162,7 @@ export const Actions = {
         originUsed = listedOrigin.nome;
       } else if (args.originLat !== null && args.originLon !== null) {
         origin = { id: null, lat: args.originLat, lon: args.originLon };
-      } else {
+      } else if (!isHereExpression(args.originLabel)) {
         const found = await nominatimSearch(args.originLabel).catch(() => null);
         if (found) {
           origin = { id: null, lat: found.lat, lon: found.lon };
@@ -1382,10 +2172,18 @@ export const Actions = {
       if (!origin) {
         return {
           ok: false,
-          error: `Não consegui localizar a origem "${args.originLabel}". Confira o nome da cidade ou ative a sua localização.`,
+          error: isHereExpression(args.originLabel)
+            ? "Para sair de onde você está, preciso da sua localização: permita o acesso quando o aparelho perguntar. Se preferir não compartilhar, escolha ou digite a cidade de origem."
+            : `Não consegui localizar a origem "${args.originLabel}". Confira o nome da cidade ou ative a sua localização.`,
           originUsed: args.originLabel,
           microMatched: false,
           microNote: null,
+          mode: "geral" as const,
+          scopeLabel: null,
+          focusPlace: null,
+          focusDestId: null,
+          focusHotelId: null,
+          focusLabel: null,
           bestId: null,
           results: [],
         };
@@ -1393,31 +2191,256 @@ export const Actions = {
 
       const rows = await db.select().from(schema.destinations);
       const dests = rows.map(destFromRow);
-      const inMacro = dests.filter((d) => (SEED.microMacro[d.micro] ?? "nordeste") === args.macro);
 
-      // Microregion resolution: token match against the known microregion labels.
-      const microTokens = norm(args.microText).split(" ").filter((t) => t.length > 2);
-      const matchedMicros = new Set<string>();
-      if (microTokens.length > 0) {
-        for (const [microId, label] of Object.entries(SEED.microLabels)) {
-          if ((SEED.microMacro[microId] ?? "") !== args.macro) continue;
-          const labelNorm = norm(label);
-          const hits = microTokens.filter((t) => labelNorm.includes(t)).length;
-          if (hits >= Math.min(2, microTokens.length)) matchedMicros.add(microId);
+      // --- Resolve the single destination box -------------------------------
+      // Typed tokens, stopwords removed ("quero ir para Pipa" -> ["pipa"]).
+      const typed = queryTokens(args.microText);
+
+      // Destination candidate: the most specific alias fully present in the
+      // box ("praia da pipa" beats "pipa"; "pipa rn" still resolves to Pipa).
+      let destMatch: { dest: DestData; aliasTokens: string[]; specificity: number; exact: boolean } | null = null;
+      if (typed.length > 0) {
+        for (const d of dests) {
+          const seedDest = SEED.destinations.find((s) => s.id === d.id);
+          const aliases = [
+            ...(DEST_ALIASES[d.id] ?? []),
+            ...(seedDest?.busca ? [seedDest.busca] : []),
+            d.nome.replace(/\s*\([^)]*\)\s*/g, " "),
+          ];
+          for (const alias of aliases) {
+            if (!aliasPresent(alias, typed)) continue;
+            const aliasTokens = queryTokens(alias);
+            const specificity = aliasTokens.join(" ").length;
+            const exact = aliasTokens.every((at) => typed.includes(at));
+            if (!destMatch || specificity > destMatch.specificity) {
+              destMatch = { dest: d, aliasTokens, specificity, exact };
+            }
+          }
         }
       }
-      const microMatched = matchedMicros.size > 0;
-      const scope = microMatched ? inMacro.filter((d) => matchedMicros.has(d.micro)) : inMacro;
 
-      const scored = inMacro
+      // State/region candidate: narrowest scope whose alias is fully present
+      // ("Rio Grande do Norte – Litoral Norte" -> Litoral Norte; plain
+      // "Rio Grande do Norte" -> the whole state, every option).
+      let regionMatch: { scope: RegionScope; aliasTokens: string[]; specificity: number; exact: boolean } | null = null;
+      if (typed.length > 0) {
+        for (const scope of REGION_SCOPES) {
+          for (const alias of scope.aliases) {
+            if (!aliasPresent(alias, typed)) continue;
+            const aliasTokens = queryTokens(alias);
+            // Narrower scope wins ties; longer alias wins otherwise.
+            const specificity = aliasTokens.join(" ").length * 10 - scope.micros.length;
+            const exact = aliasTokens.every((at) => typed.includes(at));
+            if (!regionMatch || specificity > regionMatch.specificity) {
+              regionMatch = { scope, aliasTokens, specificity, exact };
+            }
+          }
+        }
+        // Legacy microregion labels ("RN — Litoral Norte", "Serra Gaúcha —
+        // Gramado") also resolve as a region scope.
+        for (const [microId, label] of Object.entries(SEED.microLabels)) {
+          if (!aliasPresent(label, typed)) continue;
+          const aliasTokens = queryTokens(label);
+          const specificity = aliasTokens.join(" ").length * 10 - 1;
+          if (!regionMatch || specificity > regionMatch.specificity) {
+            regionMatch = {
+              scope: { label, micros: [microId], aliases: [label] },
+              aliasTokens,
+              specificity,
+              exact: aliasTokens.every((at) => typed.includes(at)),
+            };
+          }
+        }
+      }
+
+      // Hotel/pousada candidate: whatever distinctive words remain after the
+      // destination/region words and generic lodging words are removed
+      // ("Pousada Bugaendrus em Touros" -> "bugaendrus"; "hotel em Pipa" ->
+      // nothing left, so Pipa itself is the answer, not a random house).
+      const consumed = new Set<string>([
+        ...(destMatch?.aliasTokens ?? []),
+        ...(regionMatch?.aliasTokens ?? []),
+      ]);
+      const hotelTokens = typed.filter(
+        (t) =>
+          !GENERIC_LODGING_WORDS.has(t) &&
+          ![...consumed].some((c) => tokenMatches(t, c)),
+      );
+      let hotelMatch: { hotel: HotelRow; score: number } | null = null;
+      if (hotelTokens.length > 0 && hotelTokens.some((t) => t.length >= 3)) {
+        const hotelRows = await db.select().from(schema.hotels);
+        const q = hotelTokens.join(" ");
+        const ranked = hotelRows
+          .map((h) => ({ h, score: hotelNameScore(h, q, hotelTokens) }))
+          .filter((s) => s.score >= 4)
+          .sort((a, b) => b.score - a.score);
+        const top = ranked[0];
+        // A tie at a weak score is ambiguous — don't pin a random house.
+        if (top && !(ranked[1] && ranked[1].score === top.score && top.score < 10)) {
+          hotelMatch = { hotel: top.h, score: top.score };
+        }
+      }
+
+      // Decide the mode. A named house wins when distinctive words point to
+      // it; then a chosen destination; then the state/region alone; the
+      // macroregion select is only the empty/unrecognized fallback. A typed
+      // state/destination/house overrides the macroregion select.
+      let mode: "regiao" | "destino" | "hotel" | "localidade" | "geral" = "geral";
+      let focusPlace: { label: string; lat: number | null; lon: number | null; pedidoCode: string | null } | null =
+        null;
+      let scopeDests: DestData[] = dests.filter(
+        (d) => (SEED.microMacro[d.micro] ?? "nordeste") === args.macro,
+      );
+      let scopeLabel: string | null = null;
+      let focusDest: DestData | null = null;
+      let focusHotelId: number | null = null;
+      let focusLabel: string | null = null;
+
+      if (hotelMatch) {
+        const dest = dests.find((d) => d.id === hotelMatch.hotel.destId) ?? null;
+        if (dest) {
+          mode = "hotel";
+          focusDest = dest;
+          focusHotelId = hotelMatch.hotel.id;
+          focusLabel = hotelMatch.hotel.name;
+          const micros = regionMicrosForMicro(dest.micro);
+          scopeDests = dests.filter((d) => micros.includes(d.micro));
+          scopeLabel = regionLabelForMicro(dest.micro);
+        }
+      }
+      // A state/region name that covers the whole box beats a destination
+      // alias that is only a word inside it ("Rio Grande do Norte" is the
+      // state, not Rio de Janeiro; "Amazonas" exact beats "Amazônia" fuzzy).
+      const coversAll = (aliasTokens: string[] | undefined) =>
+        aliasTokens !== undefined &&
+        typed.length > 0 &&
+        typed.every((t) => aliasTokens.some((at) => tokenMatches(t, at)));
+      const regionCoversAll = coversAll(regionMatch?.aliasTokens);
+      const destCoversAll = coversAll(destMatch?.aliasTokens);
+      if (
+        mode === "geral" &&
+        regionMatch &&
+        regionCoversAll &&
+        (!destMatch || !destCoversAll || (regionMatch.exact && !destMatch.exact))
+      ) {
+        mode = "regiao";
+        scopeDests = dests.filter((d) => regionMatch.scope.micros.includes(d.micro));
+        scopeLabel = regionMatch.scope.label;
+      }
+      if (mode === "geral" && destMatch) {
+        mode = "destino";
+        focusDest = destMatch.dest;
+        focusLabel = destMatch.dest.nome;
+        const micros = regionMicrosForMicro(destMatch.dest.micro);
+        scopeDests = dests.filter((d) => micros.includes(d.micro));
+        scopeLabel = regionLabelForMicro(destMatch.dest.micro);
+      }
+      if (mode === "geral" && regionMatch) {
+        mode = "regiao";
+        scopeDests = dests.filter((d) => regionMatch.scope.micros.includes(d.micro));
+        scopeLabel = regionMatch.scope.label;
+      }
+      // Any other typed locality is accepted immediately — never rejected.
+      // "Fortaleza", "Maceió", "Canela": geocode it (Brazil bias), present
+      // it first as the chosen destination, rank the nearest catalog
+      // destinations below, and record the demand as a team pendency so the
+      // base grows where people actually search. Even if geocoding finds
+      // nothing, the typed name is accepted and registered.
+      if (mode === "geral" && typed.length > 0 && args.microText.trim()) {
+        const typedLabel = args.microText.trim();
+        const query = /brasil|\b[A-Z]{2}\b/.test(typedLabel) ? typedLabel : `${typedLabel}, Brasil`;
+        const found = await nominatimSearch(query).catch(() => null);
+        const label = found ? found.label.split(",").slice(0, 2).join(",") : typedLabel;
+        mode = "localidade";
+        focusLabel = label;
+        scopeLabel = label;
+        if (found) {
+          scopeDests = [...dests]
+            .sort(
+              (a, b) =>
+                havKm({ lat: found.lat, lon: found.lon }, a) - havKm({ lat: found.lat, lon: found.lon }, b),
+            )
+            .slice(0, 6);
+        }
+        const client0 = await clientFromToken(ctx, args.token);
+        const recent = await db
+          .select()
+          .from(schema.optionRequests)
+          .where(eq(schema.optionRequests.destId, "fora-da-base"))
+          .orderBy(desc(schema.optionRequests.id));
+        const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+        const dupe = recent.find(
+          (r) => norm(r.destName) === norm(label) && r.createdAt.getTime() > weekAgo,
+        );
+        let pedidoCode: string | null = dupe?.code ?? null;
+        if (!dupe) {
+          const all = await db.select().from(schema.optionRequests);
+          pedidoCode = `PED-AXIS-${String(all.length + 1).padStart(4, "0")}`;
+          await db.insert(schema.optionRequests).values({
+            code: pedidoCode,
+            clientId: client0?.id ?? null,
+            clientName: client0?.name ?? null,
+            destId: "fora-da-base",
+            destName: label,
+            profile: args.profile,
+            note: `Localidade pesquisada fora da base curada: "${typedLabel}" (origem: ${originUsed}). Equipe: ampliar a base para esta localidade.`,
+          });
+        }
+        focusPlace = { label, lat: found?.lat ?? null, lon: found?.lon ?? null, pedidoCode };
+      }
+      if (scopeDests.length === 0) {
+        // Recognized scope with no catalog destination (should not happen
+        // with the current base): fall back honestly to the macroregion.
+        mode = "geral";
+        focusDest = null;
+        focusHotelId = null;
+        focusLabel = null;
+        scopeLabel = null;
+        scopeDests = dests.filter((d) => (SEED.microMacro[d.micro] ?? "nordeste") === args.macro);
+      }
+      const microMatched = mode !== "geral";
+
+      const ranked = scopeDests
         .map((d) => {
           const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption);
           const score = calcScore(d, auto, args.teto, args.motivation);
-          return { d, auto, score, inScope: scope.includes(d) };
+          return { d, auto, score, inScope: true };
         })
         .sort((a, b) => b.score.iamx - a.score.iamx);
 
-      const best = scored.filter((s) => s.inScope).sort((a, b) => b.score.iamx - a.score.iamx)[0] ?? null;
+      const best = ranked[0] ?? null;
+      // Presentation order: the destination/house the client asked for comes
+      // first; the rest stays ranked by the Nota AXIS.
+      const scored =
+        focusDest && ranked.some((s) => s.d.id === focusDest.id)
+          ? [
+              ...ranked.filter((s) => s.d.id === focusDest.id),
+              ...ranked.filter((s) => s.d.id !== focusDest.id),
+            ]
+          : ranked;
+
+      // Other states of the same macroregion ride along marked out of scope:
+      // the client keeps the first screen clean (searched destination +
+      // highlights) and only reveals them, grouped by state, under
+      // "Ver todas as opções" — Recife (PE) never mixes into a Pipa (RN)
+      // search unless the client opens Pernambuco.
+      const scopeMacro =
+        (focusDest ? SEED.microMacro[focusDest.micro] : undefined) ??
+        (scopeDests[0] ? SEED.microMacro[scopeDests[0].micro] : undefined) ??
+        args.macro;
+      const extraScored = dests
+        .filter(
+          (d) =>
+            !scopeDests.some((s) => s.id === d.id) &&
+            (SEED.microMacro[d.micro] ?? "nordeste") === scopeMacro,
+        )
+        .map((d) => {
+          const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption);
+          const score = calcScore(d, auto, args.teto, args.motivation);
+          return { d, auto, score, inScope: false };
+        })
+        .sort((a, b) => b.score.iamx - a.score.iamx);
+      const allScored = [...scored, ...extraScored];
 
       const client = await clientFromToken(ctx, args.token);
       await db.insert(schema.searches).values({
@@ -1442,19 +2465,24 @@ export const Actions = {
         error: null,
         originUsed,
         microMatched,
-        microNote: microMatched
-          ? null
-          : args.microText.trim()
-            ? `Não reconheci a microrregião "${args.microText}" na base — mostrei todos os destinos da macrorregião e o veredito vale para o conjunto.`
-            : null,
+        microNote: null,
+        mode,
+        scopeLabel,
+        focusPlace,
+        focusDestId: focusDest?.id ?? null,
+        focusHotelId,
+        focusLabel,
         bestId: best?.d.id ?? null,
-        results: scored.map(({ d, auto, score, inScope }) => ({
+        results: allScored.map(({ d, auto, score, inScope }) => ({
           destId: d.id,
           name: d.nome,
           micro: d.micro,
           microLabel: SEED.microLabels[d.micro] ?? d.micro,
           img: d.img,
           alt: d.alt,
+          media: parseMedia(d.mediaJson),
+          lat: d.lat,
+          lon: d.lon,
           inScope,
           mode: auto.mode,
           carImpossible: auto.carImpossible,
@@ -1501,19 +2529,7 @@ export const Actions = {
       const q = norm(args.query);
       const qTokens = q.split(" ").filter((t) => t.length > 2);
       const scored = hotels
-        .map((h) => {
-          const hay = norm(`${h.name} ${h.apelidos ?? ""} ${h.tipo ?? ""}`);
-          let score = 0;
-          if (hay.includes(q)) score += 10;
-          for (const t of qTokens) if (hay.includes(t)) score += 3;
-          // Typo tolerance: shared prefix of at least 4 letters counts.
-          for (const t of qTokens) {
-            for (const w of hay.split(" ")) {
-              if (w.length >= 4 && t.length >= 4 && (w.startsWith(t.slice(0, 4)) || t.startsWith(w.slice(0, 4)))) score += 1;
-            }
-          }
-          return { h, score };
-        })
+        .map((h) => ({ h, score: hotelNameScore(h, q, qTokens) }))
         .filter((s) => s.score >= 3)
         .sort((a, b) => b.score - a.score)
         .slice(0, 5);
@@ -1526,6 +2542,57 @@ export const Actions = {
           tipo: h.tipo,
         })),
       };
+    },
+  }),
+
+  suggestLocalities: defineAction({
+    description:
+      "Autocomplete suggestions for the destination box while the client types. When the Google Places key is configured in the Owner Area it returns Places Autocomplete results for Brazilian localities; otherwise it returns an empty list and the page suggests from its embedded base of Brazilian cities. The typed locality is always accepted either way.",
+    request: z.object({ query: z.string().trim().min(2).max(80) }),
+    response: z.object({
+      source: z.enum(["google-places", "embutida"]),
+      suggestions: z.array(z.object({ label: z.string(), detail: z.string().nullable() })),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await getSetting(db, "apikey_google_places");
+      if (!key) return { source: "embutida" as const, suggestions: [] };
+      try {
+        const url =
+          "https://places.googleapis.com/v1/places:autocomplete";
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
+          body: JSON.stringify({
+            input: args.query,
+            languageCode: "pt-BR",
+            regionCode: "BR",
+            includedRegionCodes: ["br"],
+            includedPrimaryTypes: ["locality", "administrative_area_level_2", "administrative_area_level_1"],
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) return { source: "embutida" as const, suggestions: [] };
+        const data = (await res.json()) as {
+          suggestions?: {
+            placePrediction?: {
+              text?: { text?: string };
+              structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
+            };
+          }[];
+        };
+        const suggestions = (data.suggestions ?? [])
+          .map((sg) => {
+            const pred = sg.placePrediction;
+            const label = pred?.structuredFormat?.mainText?.text ?? pred?.text?.text ?? "";
+            return { label, detail: pred?.structuredFormat?.secondaryText?.text ?? null };
+          })
+          .filter((sg) => sg.label)
+          .slice(0, 8);
+        return { source: "google-places" as const, suggestions };
+      } catch {
+        return { source: "embutida" as const, suggestions: [] };
+      }
     },
   }),
 
@@ -1561,7 +2628,10 @@ export const Actions = {
             email: h.email,
             agoda: h.agoda,
             endereco: h.endereco,
+            lat: h.lat,
+            lon: h.lon,
             pq: cleanPublicText(h.pq),
+            media: parseMedia(h.mediaJson),
             notaAxis: s.notaAxis,
             band: s.band,
             ressalvas: s.ressalvas,
@@ -1633,42 +2703,94 @@ export const Actions = {
         menuByEstab.set(m.establishmentId, list);
       }
       const list = rows
-        .map((e) => {
-          const menu = (menuByEstab.get(e.id) ?? []).map((m) => ({
-            id: m.id,
-            nome: m.nome,
-            descricao: m.descricao,
-            preco: m.preco,
-            categoria: m.categoria,
-          }));
-          const ressalvas: string[] = [];
-          if (e.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
-          else if ((e.nAval ?? 0) < 50) ressalvas.push(`Poucas avaliações externas (${e.nAval ?? 0}) — reputação tratada com cautela.`);
-          if (e.fluxo === null) ressalvas.push("Distância ao seu roteiro ainda não medida.");
-          if (menu.length === 0) ressalvas.push("Cardápio a confirmar com a casa — nenhum prato/preço publicado foi coletado para esta casa.");
-          else if (menu.every((m) => m.preco === null)) ressalvas.push("Pratos publicados sem preços — valores a confirmar com a casa.");
-          if (!e.site && !e.whats && !e.tel) ressalvas.push("Contato direto ainda não coletado para esta casa.");
-          return {
-            id: e.id,
-            destId: e.destId,
-            name: e.name,
-            tipo: e.tipo,
-            ticket: e.ticket,
-            site: e.site,
-            whats: e.whats,
-            tel: e.tel,
-            email: e.email,
-            endereco: e.endereco,
-            cardapioFonte: e.cardapioFonte,
-            cardapioUrl: e.cardapioUrl,
-            notaAxis: notaEstab(e, args.ticketBand),
-            pq: cleanPublicText(e.pq),
-            ressalvas,
-            menu,
-          };
-        })
+        .map((e) => publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? []))
         .sort((a, b) => b.notaAxis - a.notaAxis);
       return { establishments: list };
+    },
+  }),
+
+  nearbyRestaurants: defineAction({
+    description:
+      "Finds catalog restaurants around where the person is — GPS coordinates ('onde eu estou') or a typed place/address geocoded server-side — within the chosen radius (2, 5 or 10 km), nearest first with the Nota AXIS on each card, its distance, published menu and direct contacts; also returns the nearest catalog houses beyond the radius so an empty result still says how far the closest registered house is.",
+    request: z.object({
+      lat: z.number().min(-90).max(90).nullable(),
+      lon: z.number().min(-180).max(180).nullable(),
+      placeText: z.string().trim().max(160),
+      radiusKm: z.number().min(0.5).max(50),
+      ticketBand: z.number().int().min(0).max(2),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      center: z.object({ lat: z.number(), lon: z.number(), label: z.string() }).nullable(),
+      radiusKm: z.number(),
+      restaurants: z.array(nearbyEstablishmentSchema),
+      nearest: z.array(nearbyEstablishmentSchema),
+      semLocalizacao: z.number(),
+      totalCatalogo: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const fail = (error: string) => ({
+        ok: false,
+        error,
+        center: null,
+        radiusKm: args.radiusKm,
+        restaurants: [],
+        nearest: [],
+        semLocalizacao: 0,
+        totalCatalogo: 0,
+      });
+      let center: { lat: number; lon: number; label: string } | null = null;
+      if (args.lat !== null && args.lon !== null) {
+        const label =
+          (await nominatimReverse(args.lat, args.lon).catch(() => null)) ?? "Onde você está";
+        center = { lat: args.lat, lon: args.lon, label };
+      } else if (args.placeText && !isHereExpression(args.placeText)) {
+        const found = await nominatimSearch(args.placeText).catch(() => null);
+        if (!found)
+          return fail(
+            `Não encontrei "${args.placeText}". Confira o nome do bairro, da cidade ou do endereço — ou toque em "Usar minha localização" para procurar onde você está.`,
+          );
+        center = found;
+      } else {
+        return fail(
+          "Para procurar perto de você, preciso da sua localização: permita o acesso quando o aparelho perguntar. Se preferir não compartilhar, digite o bairro, a cidade ou o endereço no campo.",
+        );
+      }
+      const [rows, menuRows, destinations] = await Promise.all([
+        db.select().from(schema.establishments),
+        db.select().from(schema.menuItems).orderBy(asc(schema.menuItems.ordem)),
+        db.select().from(schema.destinations),
+      ]);
+      const menuByEstab = new Map<number, typeof menuRows>();
+      for (const m of menuRows) {
+        const list = menuByEstab.get(m.establishmentId) ?? [];
+        list.push(m);
+        menuByEstab.set(m.establishmentId, list);
+      }
+      const destName = new Map(destinations.map((d) => [d.id, d.name]));
+      const located = rows.filter(
+        (e): e is EstabRow & { lat: number; lon: number } => e.lat !== null && e.lon !== null,
+      );
+      const withDistance = located
+        .map((e) => ({
+          ...publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? []),
+          distanceKm: Math.round(haversineKm(center, e) * 10) / 10,
+          destName: destName.get(e.destId) ?? e.destId,
+        }))
+        // Nearest first; the Nota AXIS breaks ties and helps choose.
+        .sort((a, b) => a.distanceKm - b.distanceKm || b.notaAxis - a.notaAxis);
+      return {
+        ok: true,
+        error: null,
+        center,
+        radiusKm: args.radiusKm,
+        restaurants: withDistance.filter((r) => r.distanceKm <= args.radiusKm),
+        nearest: withDistance.slice(0, 3),
+        semLocalizacao: rows.length - located.length,
+        totalCatalogo: rows.length,
+      };
     },
   }),
 
@@ -1973,17 +3095,23 @@ export const Actions = {
           destId: e.destId,
           name: e.name,
           tipo: e.tipo,
+          rExt: e.rExt,
+          nAval: e.nAval,
+          fonteNota: e.fonteNota,
           ticket: e.ticket,
           site: e.site,
           whats: e.whats,
           tel: e.tel,
           email: e.email,
           endereco: e.endereco,
+          lat: e.lat,
+          lon: e.lon,
           cardapioFonte: e.cardapioFonte,
           cardapioUrl: e.cardapioUrl,
           notaAxis: notaEstab(e, band),
           pq: cleanPublicText(e.pq),
           ressalvas: [] as string[],
+          media: parseMedia(e.mediaJson),
           menu: (menuByEstab.get(e.id) ?? []).map((m) => ({
             id: m.id,
             nome: m.nome,
@@ -2234,7 +3362,7 @@ export const Actions = {
 
   planRoute: defineAction({
     description:
-      "Plans a route for 'Ir agora': geocodes the typed origin/destination server-side (or uses GPS coordinates), routes with OSRM and returns distance, duration, the path geometry and turn-by-turn steps in Portuguese.",
+      "Plans a route for 'Ir agora': geocodes the typed origin/destination server-side (or uses GPS coordinates when the origin is 'onde eu estou'), routes with OSRM and returns distance, duration, the path geometry and turn-by-turn steps in Portuguese (each step with its maneuver point and duration, so the client can navigate live), plus Google Maps and Waze links as alternatives.",
     request: z.object({
       originText: z.string().trim().max(160),
       originLat: z.number().min(-90).max(90).nullable(),
@@ -2253,12 +3381,25 @@ export const Actions = {
       dest: z.object({ lat: z.number(), lon: z.number() }).nullable(),
       distanceKm: z.number().nullable(),
       durationMin: z.number().nullable(),
-      steps: z.array(z.object({ text: z.string(), distanceM: z.number() })),
+      steps: z.array(
+        z.object({
+          text: z.string(),
+          distanceM: z.number(),
+          durationSec: z.number(),
+          lat: z.number().nullable(),
+          lon: z.number().nullable(),
+        }),
+      ),
       path: z.array(z.array(z.number())),
       mapsUrl: z.string(),
+      wazeUrl: z.string(),
     }),
     async handler(_ctx, args) {
-      const mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(args.originText || "Minha localização")}&destination=${encodeURIComponent(args.destText)}&travelmode=${args.mode}`;
+      let mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(args.originText || "Minha localização")}&destination=${encodeURIComponent(args.destText)}&travelmode=${args.mode}&dir_action=navigate`;
+      // Waze deep link (developers.google.com/waze/deeplinks): ll + navigate.
+      const wazeFor = (lat: number, lon: number) =>
+        `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`;
+      let wazeUrl = `https://waze.com/ul?q=${encodeURIComponent(args.destText)}&navigate=yes`;
       const fail = (error: string) => ({
         ok: false,
         error,
@@ -2271,6 +3412,7 @@ export const Actions = {
         steps: [],
         path: [],
         mapsUrl,
+        wazeUrl,
       });
       try {
         let origin =
@@ -2279,6 +3421,10 @@ export const Actions = {
             : null;
         if (!origin) {
           if (!args.originText) return fail("Informe a origem ou ative a sua localização para traçar a rota.");
+          if (isHereExpression(args.originText))
+            return fail(
+              "Para sair de onde você está, preciso da sua localização: permita o acesso quando o aparelho perguntar. Se preferir não compartilhar, digite o endereço de origem no campo.",
+            );
           const found = await nominatimSearch(args.originText);
           if (!found) return fail(`Não encontrei a origem "${args.originText}". Confira o nome do lugar e tente de novo.`);
           origin = found;
@@ -2302,7 +3448,14 @@ export const Actions = {
             distance: number;
             duration: number;
             geometry: { coordinates: [number, number][] };
-            legs: { steps: { distance: number; name: string; maneuver: { type: string; modifier?: string } }[] }[];
+            legs: {
+              steps: {
+                distance: number;
+                duration: number;
+                name: string;
+                maneuver: { type: string; modifier?: string; location?: [number, number] };
+              }[];
+            }[];
           }[];
         };
         const route = data.routes?.[0];
@@ -2312,7 +3465,15 @@ export const Actions = {
         const steps = (route.legs[0]?.steps ?? []).map((s) => ({
           text: maneuverText(s.maneuver, s.name),
           distanceM: Math.round(s.distance),
+          durationSec: Math.round(s.duration),
+          lat: s.maneuver.location ? s.maneuver.location[1] : null,
+          lon: s.maneuver.location ? s.maneuver.location[0] : null,
         }));
+        wazeUrl = wazeFor(dest.lat, dest.lon);
+        // Exact coordinates both ends (origin may be the GPS position), so
+        // Google Maps opens already navigating; Waze navigates to the
+        // destination from wherever the client is when it opens.
+        mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lon}&destination=${dest.lat},${dest.lon}&travelmode=${args.mode}&dir_action=navigate`;
         const coords = route.geometry.coordinates;
         const stride = Math.max(1, Math.floor(coords.length / 300));
         const path: number[][] = [];
@@ -2334,6 +3495,7 @@ export const Actions = {
           steps,
           path,
           mapsUrl,
+          wazeUrl,
         };
       } catch {
         return fail("A busca da rota falhou (conexão ou serviço indisponível). Tente de novo ou abra a rota no Google Maps pelo botão abaixo.");
@@ -2456,13 +3618,16 @@ export const Actions = {
           createdAt: z.string(),
         }),
       ),
-      destinations: z.array(z.object({ id: z.string(), name: z.string() })),
+      destinations: z.array(
+        z.object({ id: z.string(), name: z.string(), mediaText: z.string(), hasFoto: z.boolean() }),
+      ),
       tours: z.array(
         tourSchema.extend({
           voucher: z.string().nullable(),
           parceiro: z.boolean(),
           fluxo: z.number().nullable(),
           ativo: z.boolean(),
+          mediaText: z.string(),
         }),
       ),
       establishments: z.array(
@@ -2472,8 +3637,26 @@ export const Actions = {
           rExt: z.number().nullable(),
           nAval: z.number().nullable(),
           fluxo: z.number().nullable(),
+          mediaText: z.string(),
         }),
       ),
+      hotelsMedia: z.array(
+        z.object({
+          id: z.number(),
+          destId: z.string(),
+          name: z.string(),
+          mediaText: z.string(),
+          hasFoto: z.boolean(),
+        }),
+      ),
+      // Collection pendencies: items with no verified photo yet (the detail
+      // opens without a gallery until the team registers real media).
+      mediaPendencias: z.object({
+        tours: z.array(z.object({ id: z.number(), destId: z.string(), name: z.string() })),
+        establishments: z.array(z.object({ id: z.number(), destId: z.string(), name: z.string() })),
+        hotels: z.array(z.object({ id: z.number(), destId: z.string(), name: z.string() })),
+        destinations: z.array(z.object({ id: z.string(), name: z.string() })),
+      }),
       stats: z.object({
         clientCount: z.number(),
         recordCount: z.number(),
@@ -2484,6 +3667,30 @@ export const Actions = {
         commissionIndicated: z.number(),
         commissionConfirmed: z.number(),
       }),
+      funnel: z.object({
+        periods: z.array(
+          z.object({
+            label: z.string(),
+            acessos: z.number(),
+            cadastros: z.number(),
+            pesquisas: z.number(),
+            contatos: z.number(),
+            conversaoCadastro: z.number().nullable(),
+          }),
+        ),
+        total: z.object({
+          acessos: z.number(),
+          cadastrados: z.number(),
+          pesquisas: z.number(),
+          contatos: z.number(),
+          conversaoCadastro: z.number().nullable(),
+          conversaoPesquisa: z.number().nullable(),
+          conversaoContato: z.number().nullable(),
+        }),
+      }),
+      // Verification pendencies for the team (Pernambuco collection notes,
+      // localities searched outside the base, houses missing data).
+      pendencias: z.array(z.string()),
       apiKeys: z.object({ mapbox: z.boolean(), googlePlaces: z.boolean(), duffel: z.boolean() }),
       priceStatus: refreshStatusSchema,
     }),
@@ -2499,7 +3706,14 @@ export const Actions = {
         destinations: [],
         tours: [],
         establishments: [],
+        hotelsMedia: [],
+        mediaPendencias: { tours: [], establishments: [], hotels: [], destinations: [] },
         stats: { clientCount: 0, recordCount: 0, searchCount: 0, optionRequestCount: 0, itineraryCount: 0, tourCount: 0, commissionIndicated: 0, commissionConfirmed: 0 },
+        funnel: {
+          periods: [],
+          total: { acessos: 0, cadastrados: 0, pesquisas: 0, contatos: 0, conversaoCadastro: null, conversaoPesquisa: null, conversaoContato: null },
+        },
+        pendencias: [],
         apiKeys: { mapbox: false, googlePlaces: false, duffel: false },
         priceStatus: await refreshStatus(ctx, PRICE_REFRESH),
       };
@@ -2528,6 +3742,7 @@ export const Actions = {
         .select()
         .from(schema.establishments)
         .orderBy(asc(schema.establishments.destId), asc(schema.establishments.name));
+      const hotelRows = await db.select().from(schema.hotels).orderBy(asc(schema.hotels.destId), asc(schema.hotels.name));
       const menuRows = await db.select().from(schema.menuItems).orderBy(asc(schema.menuItems.ordem));
       const menuByEstab = new Map<number, typeof menuRows>();
       for (const m of menuRows) {
@@ -2535,10 +3750,55 @@ export const Actions = {
         list.push(m);
         menuByEstab.set(m.establishmentId, list);
       }
+      const hasFoto = (mediaJson: string | null) => parseMedia(mediaJson).some((m) => m.kind === "foto");
       const sumBy = (status: string) =>
         Math.round(
           records.filter((r) => r.status === status).reduce((a, r) => a + (r.commissionValue ?? 0), 0) * 100,
         ) / 100;
+      // Funnel: acessos -> cadastrados -> pesquisas -> contatos/reservas.
+      // Full counts (not the limited lists above), by period. "Hoje" starts
+      // at midnight America/Fortaleza (UTC-3, no DST); 7/30 days are rolling.
+      const accessRows = await db.select().from(schema.accesses);
+      const allSearches = await db.select().from(schema.searches);
+      const allRecords = await db.select().from(schema.reservationRecords);
+      const nowMs = Date.now();
+      const fortalezaMidnight = (() => {
+        const shifted = new Date(nowMs - 3 * 3600_000);
+        shifted.setUTCHours(0, 0, 0, 0);
+        return shifted.getTime() + 3 * 3600_000;
+      })();
+      const pct = (num: number, den: number) => (den > 0 ? Math.round((num / den) * 1000) / 10 : null);
+      const countSince = (rows: { createdAt: Date }[], since: number) =>
+        rows.filter((r) => r.createdAt.getTime() >= since).length;
+      const periodDefs: Array<[string, number]> = [
+        ["Hoje", fortalezaMidnight],
+        ["Últimos 7 dias", nowMs - 7 * 24 * 3600_000],
+        ["Últimos 30 dias", nowMs - 30 * 24 * 3600_000],
+        ["Desde o início", 0],
+      ];
+      const funnel = {
+        periods: periodDefs.map(([label, since]) => {
+          const acessos = countSince(accessRows, since);
+          const cadastros = countSince(clients, since);
+          return {
+            label,
+            acessos,
+            cadastros,
+            pesquisas: countSince(allSearches, since),
+            contatos: countSince(allRecords, since),
+            conversaoCadastro: pct(cadastros, acessos),
+          };
+        }),
+        total: {
+          acessos: accessRows.length,
+          cadastrados: clients.length,
+          pesquisas: allSearches.length,
+          contatos: allRecords.length,
+          conversaoCadastro: pct(clients.length, accessRows.length),
+          conversaoPesquisa: pct(allSearches.length, clients.length),
+          conversaoContato: pct(allRecords.length, allSearches.length),
+        },
+      };
       return {
         ok: true,
         error: null,
@@ -2596,13 +3856,26 @@ export const Actions = {
           totalEstimado: i.totalEstimado,
           createdAt: i.createdAt.toISOString(),
         })),
-        destinations: destinations.map((d) => ({ id: d.id, name: d.name })),
-        tours: tourRows.map((t) => ({ ...publicTour(t, 1), voucher: t.voucher, parceiro: t.parceiro === 1, fluxo: t.fluxo, ativo: t.ativo === 1 })),
+        destinations: destinations.map((d) => ({
+          id: d.id,
+          name: d.name,
+          mediaText: mediaToText(d.mediaJson),
+          hasFoto: hasFoto(d.mediaJson),
+        })),
+        tours: tourRows.map((t) => ({
+          ...publicTour(t, 1),
+          voucher: t.voucher,
+          parceiro: t.parceiro === 1,
+          fluxo: t.fluxo,
+          ativo: t.ativo === 1,
+          mediaText: mediaToText(t.mediaJson),
+        })),
         establishments: estabRows.map((e) => ({
           id: e.id,
           destId: e.destId,
           name: e.name,
           tipo: e.tipo,
+          fonteNota: e.fonteNota,
           ticket: e.ticket,
           parceiro: e.parceiro === 1,
           voucher: e.voucher,
@@ -2611,6 +3884,8 @@ export const Actions = {
           tel: e.tel,
           email: e.email,
           endereco: e.endereco,
+          lat: e.lat,
+          lon: e.lon,
           cardapioFonte: e.cardapioFonte,
           cardapioUrl: e.cardapioUrl,
           notaAxis: notaEstab(e, 1),
@@ -2626,7 +3901,22 @@ export const Actions = {
           rExt: e.rExt,
           nAval: e.nAval,
           fluxo: e.fluxo,
+          media: parseMedia(e.mediaJson),
+          mediaText: mediaToText(e.mediaJson),
         })),
+        hotelsMedia: hotelRows.map((h) => ({
+          id: h.id,
+          destId: h.destId,
+          name: h.name,
+          mediaText: mediaToText(h.mediaJson),
+          hasFoto: hasFoto(h.mediaJson),
+        })),
+        mediaPendencias: {
+          tours: tourRows.filter((t) => !hasFoto(t.mediaJson)).map((t) => ({ id: t.id, destId: t.destId, name: t.name })),
+          establishments: estabRows.filter((e) => !hasFoto(e.mediaJson)).map((e) => ({ id: e.id, destId: e.destId, name: e.name })),
+          hotels: hotelRows.filter((h) => !hasFoto(h.mediaJson)).map((h) => ({ id: h.id, destId: h.destId, name: h.name })),
+          destinations: destinations.filter((d) => !hasFoto(d.mediaJson)).map((d) => ({ id: d.id, name: d.name })),
+        },
         stats: {
           clientCount: clients.length,
           recordCount: records.length,
@@ -2637,6 +3927,37 @@ export const Actions = {
           commissionIndicated: sumBy("indicado"),
           commissionConfirmed: sumBy("confirmado"),
         },
+        funnel,
+        pendencias: [
+          ...PE_PENDENCIAS,
+          ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
+            (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
+          ),
+          ...(estabRows.some((e) => e.lat === null || e.lon === null)
+            ? [
+                `Restaurantes sem localização confirmada (fora da busca por raio): ${estabRows
+                  .filter((e) => e.lat === null || e.lon === null)
+                  .map((e) => `${e.name} (${e.destId})`)
+                  .join("; ")}.`,
+              ]
+            : []),
+          ...(estabRows.some((e) => !e.site && !e.whats && !e.tel)
+            ? [
+                `Restaurantes sem contato direto coletado: ${estabRows
+                  .filter((e) => !e.site && !e.whats && !e.tel)
+                  .map((e) => `${e.name} (${e.destId})`)
+                  .join("; ")}.`,
+              ]
+            : []),
+          ...(hotelRows.some((h) => !h.site && !h.whats && !h.tel)
+            ? [
+                `Hospedagens sem contato direto coletado: ${hotelRows
+                  .filter((h) => !h.site && !h.whats && !h.tel)
+                  .map((h) => `${h.name} (${h.destId})`)
+                  .join("; ")}.`,
+              ]
+            : []),
+        ],
         apiKeys: {
           mapbox: (await getSetting(db, "apikey_mapbox")) !== null,
           googlePlaces: (await getSetting(db, "apikey_google_places")) !== null,
@@ -2676,11 +3997,14 @@ export const Actions = {
       pq: z.string().trim().max(600).nullable(),
       fonte: z.string().trim().max(200).nullable(),
       fonteUrl: z.string().trim().max(400).nullable(),
+      mediaText: z.string().max(4000),
       ativo: z.boolean(),
     }),
     response: z.object({ ok: z.boolean(), error: z.string().nullable(), id: z.number().nullable() }),
     async handler(ctx, args) {
       if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida.", id: null };
+      const parsedMedia = parseMediaText(args.mediaText);
+      if (parsedMedia.error) return { ok: false, error: parsedMedia.error, id: null };
       const db = ctx.db<typeof schema>();
       const values = {
         destId: args.destId,
@@ -2706,6 +4030,7 @@ export const Actions = {
         pq: args.pq,
         fonte: args.fonte,
         fonteUrl: args.fonteUrl,
+        mediaJson: parsedMedia.media.length > 0 ? JSON.stringify(parsedMedia.media) : null,
         ativo: args.ativo ? 1 : 0,
       };
       if (args.id !== null) {
@@ -2716,6 +4041,34 @@ export const Actions = {
       const [inserted] = await db.insert(schema.tours).values(values).returning();
       ctx.invalidateQueries();
       return { ok: true, error: null, id: inserted?.id ?? null };
+    },
+  }),
+
+  ownerSaveMedia: defineAction({
+    description:
+      "Owner-only: registers the verified photos/short videos (with credit and source, one per line) of a hotel or destination, so its detail opens with a real gallery; empty text clears it back to a collection pendency.",
+    request: z.object({
+      token: z.string().max(200),
+      kind: z.enum(["hotel", "destino"]),
+      id: z.string().min(1).max(40),
+      mediaText: z.string().max(4000),
+    }),
+    response: okResponse,
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida." };
+      const parsedMedia = parseMediaText(args.mediaText);
+      if (parsedMedia.error) return { ok: false, error: parsedMedia.error };
+      const db = ctx.db<typeof schema>();
+      const mediaJson = parsedMedia.media.length > 0 ? JSON.stringify(parsedMedia.media) : null;
+      if (args.kind === "hotel") {
+        const hotelId = Number(args.id);
+        if (!Number.isInteger(hotelId)) return { ok: false, error: "Hotel inválido." };
+        await db.update(schema.hotels).set({ mediaJson }).where(eq(schema.hotels.id, hotelId));
+      } else {
+        await db.update(schema.destinations).set({ mediaJson }).where(eq(schema.destinations.id, args.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true, error: null };
     },
   }),
 
@@ -2743,6 +4096,7 @@ export const Actions = {
       tipo: z.string().trim().max(100).nullable(),
       rExt: z.number().min(0).max(5).nullable(),
       nAval: z.number().int().min(0).max(1000000).nullable(),
+      fonteNota: z.string().trim().max(120).nullable(),
       ticket: z.number().min(0).max(10000).nullable(),
       parceiro: z.boolean(),
       voucher: z.string().trim().max(60).nullable(),
@@ -2753,12 +4107,17 @@ export const Actions = {
       tel: z.string().trim().max(30).nullable(),
       email: z.string().trim().max(160).nullable(),
       endereco: z.string().trim().max(240).nullable(),
+      lat: z.number().min(-90).max(90).nullable(),
+      lon: z.number().min(-180).max(180).nullable(),
       cardapioFonte: z.string().trim().max(300).nullable(),
       cardapioUrl: z.string().trim().max(400).nullable(),
+      mediaText: z.string().max(4000),
     }),
     response: z.object({ ok: z.boolean(), error: z.string().nullable(), id: z.number().nullable() }),
     async handler(ctx, args) {
       if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida.", id: null };
+      const parsedMedia = parseMediaText(args.mediaText);
+      if (parsedMedia.error) return { ok: false, error: parsedMedia.error, id: null };
       const db = ctx.db<typeof schema>();
       const values = {
         destId: args.destId,
@@ -2766,6 +4125,7 @@ export const Actions = {
         tipo: args.tipo,
         rExt: args.rExt,
         nAval: args.nAval,
+        fonteNota: args.fonteNota,
         ticket: args.ticket,
         parceiro: args.parceiro ? 1 : 0,
         voucher: args.voucher,
@@ -2776,8 +4136,11 @@ export const Actions = {
         tel: args.tel,
         email: args.email,
         endereco: args.endereco,
+        lat: args.lat,
+        lon: args.lon,
         cardapioFonte: args.cardapioFonte,
         cardapioUrl: args.cardapioUrl,
+        mediaJson: parsedMedia.media.length > 0 ? JSON.stringify(parsedMedia.media) : null,
       };
       if (args.id !== null) {
         await db.update(schema.establishments).set(values).where(eq(schema.establishments.id, args.id));
@@ -2999,6 +4362,7 @@ export const Actions = {
         tours: z.number(),
         menuItems: z.number(),
         itineraries: z.number(),
+        accesses: z.number(),
       }),
       postgresSql: z.string(),
       dataJson: z.string(),
@@ -3008,13 +4372,13 @@ export const Actions = {
         ok: false,
         error: "Sessão do proprietário inválida. Entre de novo.",
         exportedAt: null,
-        counts: { destinations: 0, hotels: 0, establishments: 0, clients: 0, searches: 0, optionRequests: 0, reservationRecords: 0, tours: 0, menuItems: 0, itineraries: 0 },
+        counts: { destinations: 0, hotels: 0, establishments: 0, clients: 0, searches: 0, optionRequests: 0, reservationRecords: 0, tours: 0, menuItems: 0, itineraries: 0, accesses: 0 },
         postgresSql: "",
         dataJson: "",
       };
       if (!(await isOwner(ctx, args.token))) return empty;
       const db = ctx.db<typeof schema>();
-      const [destinations, hotels, establishments, clients, searches, optionRequests, reservationRecords, tours, menuItems, itineraries, ownerHash] =
+      const [destinations, hotels, establishments, clients, searches, optionRequests, reservationRecords, tours, menuItems, itineraries, accesses, ownerHash] =
         await Promise.all([
           db.select().from(schema.destinations),
           db.select().from(schema.hotels),
@@ -3026,6 +4390,7 @@ export const Actions = {
           db.select().from(schema.tours),
           db.select().from(schema.menuItems),
           db.select().from(schema.itineraries),
+          db.select().from(schema.accesses),
           getSetting(db, "owner_hash"),
         ]);
 
@@ -3047,14 +4412,15 @@ export const Actions = {
         "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         "CREATE TABLE IF NOT EXISTS clients (id SERIAL PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, whatsapp TEXT NOT NULL, home_city TEXT NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, client_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
-        "CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT);",
-        "CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, voucher TEXT, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT);",
-        "CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, ticket DOUBLE PRECISION, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, endereco TEXT, cardapio_fonte TEXT, cardapio_url TEXT);",
-        "CREATE TABLE IF NOT EXISTS tours (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, descricao TEXT, preco DOUBLE PRECISION, preco_tipo TEXT NOT NULL DEFAULT 'pessoa', duracao TEXT, horario_saida TEXT, inclui TEXT, operadora TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, voucher TEXT, parceiro INTEGER NOT NULL DEFAULT 0, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, fluxo DOUBLE PRECISION, pq TEXT, fonte TEXT, fonte_url TEXT, ativo INTEGER NOT NULL DEFAULT 1);",
+        "CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT, media_json TEXT);",
+        "CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, voucher TEXT, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT, media_json TEXT);",
+        "CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, ticket DOUBLE PRECISION, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, cardapio_fonte TEXT, cardapio_url TEXT, media_json TEXT);",
+        "CREATE TABLE IF NOT EXISTS tours (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, descricao TEXT, preco DOUBLE PRECISION, preco_tipo TEXT NOT NULL DEFAULT 'pessoa', duracao TEXT, horario_saida TEXT, inclui TEXT, operadora TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, voucher TEXT, parceiro INTEGER NOT NULL DEFAULT 0, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, fluxo DOUBLE PRECISION, pq TEXT, fonte TEXT, fonte_url TEXT, media_json TEXT, ativo INTEGER NOT NULL DEFAULT 1);",
         "CREATE TABLE IF NOT EXISTS menu_items (id SERIAL PRIMARY KEY, establishment_id INTEGER NOT NULL, nome TEXT NOT NULL, descricao TEXT, preco DOUBLE PRECISION, categoria TEXT, ordem INTEGER NOT NULL DEFAULT 0);",
         "CREATE TABLE IF NOT EXISTS itineraries (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, dest_id TEXT NOT NULL, dest_name TEXT NOT NULL, nights INTEGER NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, teto DOUBLE PRECISION NOT NULL, total_estimado DOUBLE PRECISION, items_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS searches (id SERIAL PRIMARY KEY, client_id INTEGER, client_name TEXT, origin_label TEXT NOT NULL, macro TEXT NOT NULL, micro_text TEXT, teto DOUBLE PRECISION NOT NULL, diarias INTEGER NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, transport TEXT NOT NULL, best_dest_id TEXT, best_score DOUBLE PRECISION, best_verdict TEXT, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS option_requests (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, dest_id TEXT NOT NULL, dest_name TEXT NOT NULL, profile TEXT NOT NULL, note TEXT, created_at TIMESTAMPTZ NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS accesses (id SERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, kind TEXT NOT NULL DEFAULT 'hospedagem', hotel_id INTEGER, tour_id INTEGER, establishment_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, event_date TEXT, event_time TEXT, people INTEGER, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL);",
         "",
       ];
@@ -3065,17 +4431,17 @@ export const Actions = {
       }
       for (const d of destinations) {
         lines.push(
-          `INSERT INTO destinations (id, name, micro, lat, lon, hotel_dia, alim_dia, taxa_fixa, taxa_dia, taxa_unica, voo_base, voo_km, road_json, pop, desloc, nota, fit_json, snap_json, snap_fr, snap_hrec, snap_note, transfer_h, busca, img, alt) VALUES (${s(d.id)}, ${s(d.name)}, ${s(d.micro)}, ${n(d.lat)}, ${n(d.lon)}, ${n(d.hotelDia)}, ${n(d.alimDia)}, ${n(d.taxaFixa)}, ${n(d.taxaDia)}, ${n(d.taxaUnica)}, ${n(d.vooBase)}, ${n(d.vooKm)}, ${s(d.roadJson)}, ${n(d.pop)}, ${n(d.desloc)}, ${n(d.nota)}, ${s(d.fitJson)}, ${s(d.snapJson)}, ${n(d.snapFr)}, ${n(d.snapHrec)}, ${s(d.snapNote)}, ${n(d.transferH)}, ${s(d.busca)}, ${s(d.img)}, ${s(d.alt)}) ON CONFLICT (id) DO NOTHING;`,
+          `INSERT INTO destinations (id, name, micro, lat, lon, hotel_dia, alim_dia, taxa_fixa, taxa_dia, taxa_unica, voo_base, voo_km, road_json, pop, desloc, nota, fit_json, snap_json, snap_fr, snap_hrec, snap_note, transfer_h, busca, img, alt, media_json) VALUES (${s(d.id)}, ${s(d.name)}, ${s(d.micro)}, ${n(d.lat)}, ${n(d.lon)}, ${n(d.hotelDia)}, ${n(d.alimDia)}, ${n(d.taxaFixa)}, ${n(d.taxaDia)}, ${n(d.taxaUnica)}, ${n(d.vooBase)}, ${n(d.vooKm)}, ${s(d.roadJson)}, ${n(d.pop)}, ${n(d.desloc)}, ${n(d.nota)}, ${s(d.fitJson)}, ${s(d.snapJson)}, ${n(d.snapFr)}, ${n(d.snapHrec)}, ${s(d.snapNote)}, ${n(d.transferH)}, ${s(d.busca)}, ${s(d.img)}, ${s(d.alt)}, ${s(d.mediaJson)}) ON CONFLICT (id) DO NOTHING;`,
         );
       }
       for (const h of hotels) {
         lines.push(
-          `INSERT INTO hotels (id, dest_id, name, tipo, diaria, nota, aval, fonte_nota, voucher, apelidos, site, reserva, tel, whats, whats_msg, email, agoda, endereco, lat, lon, pq) VALUES (${n(h.id)}, ${s(h.destId)}, ${s(h.name)}, ${s(h.tipo)}, ${n(h.diaria)}, ${n(h.nota)}, ${n(h.aval)}, ${s(h.fonteNota)}, ${s(h.voucher)}, ${s(h.apelidos)}, ${s(h.site)}, ${s(h.reserva)}, ${s(h.tel)}, ${s(h.whats)}, ${s(h.whatsMsg)}, ${s(h.email)}, ${s(h.agoda)}, ${s(h.endereco)}, ${n(h.lat)}, ${n(h.lon)}, ${s(h.pq)});`,
+          `INSERT INTO hotels (id, dest_id, name, tipo, diaria, nota, aval, fonte_nota, voucher, apelidos, site, reserva, tel, whats, whats_msg, email, agoda, endereco, lat, lon, pq, media_json) VALUES (${n(h.id)}, ${s(h.destId)}, ${s(h.name)}, ${s(h.tipo)}, ${n(h.diaria)}, ${n(h.nota)}, ${n(h.aval)}, ${s(h.fonteNota)}, ${s(h.voucher)}, ${s(h.apelidos)}, ${s(h.site)}, ${s(h.reserva)}, ${s(h.tel)}, ${s(h.whats)}, ${s(h.whatsMsg)}, ${s(h.email)}, ${s(h.agoda)}, ${s(h.endereco)}, ${n(h.lat)}, ${n(h.lon)}, ${s(h.pq)}, ${s(h.mediaJson)});`,
         );
       }
       for (const e of establishments) {
         lines.push(
-          `INSERT INTO establishments (id, dest_id, name, tipo, r_ext, n_aval, ticket, parceiro, voucher, fluxo, pq, site, whats, tel, email, endereco, cardapio_fonte, cardapio_url) VALUES (${n(e.id)}, ${s(e.destId)}, ${s(e.name)}, ${s(e.tipo)}, ${n(e.rExt)}, ${n(e.nAval)}, ${n(e.ticket)}, ${n(e.parceiro)}, ${s(e.voucher)}, ${n(e.fluxo)}, ${s(e.pq)}, ${s(e.site)}, ${s(e.whats)}, ${s(e.tel)}, ${s(e.email)}, ${s(e.endereco)}, ${s(e.cardapioFonte)}, ${s(e.cardapioUrl)});`,
+          `INSERT INTO establishments (id, dest_id, name, tipo, r_ext, n_aval, fonte_nota, ticket, parceiro, voucher, fluxo, pq, site, whats, tel, email, endereco, lat, lon, cardapio_fonte, cardapio_url, media_json) VALUES (${n(e.id)}, ${s(e.destId)}, ${s(e.name)}, ${s(e.tipo)}, ${n(e.rExt)}, ${n(e.nAval)}, ${s(e.fonteNota)}, ${n(e.ticket)}, ${n(e.parceiro)}, ${s(e.voucher)}, ${n(e.fluxo)}, ${s(e.pq)}, ${s(e.site)}, ${s(e.whats)}, ${s(e.tel)}, ${s(e.email)}, ${s(e.endereco)}, ${n(e.lat)}, ${n(e.lon)}, ${s(e.cardapioFonte)}, ${s(e.cardapioUrl)}, ${s(e.mediaJson)});`,
         );
       }
       for (const c of clients) {
@@ -3100,7 +4466,7 @@ export const Actions = {
       }
       for (const x of tours) {
         lines.push(
-          `INSERT INTO tours (id, dest_id, name, tipo, descricao, preco, preco_tipo, duracao, horario_saida, inclui, operadora, site, whats, tel, email, voucher, parceiro, r_ext, n_aval, fonte_nota, fluxo, pq, fonte, fonte_url, ativo) VALUES (${n(x.id)}, ${s(x.destId)}, ${s(x.name)}, ${s(x.tipo)}, ${s(x.descricao)}, ${n(x.preco)}, ${s(x.precoTipo)}, ${s(x.duracao)}, ${s(x.horarioSaida)}, ${s(x.inclui)}, ${s(x.operadora)}, ${s(x.site)}, ${s(x.whats)}, ${s(x.tel)}, ${s(x.email)}, ${s(x.voucher)}, ${n(x.parceiro)}, ${n(x.rExt)}, ${n(x.nAval)}, ${s(x.fonteNota)}, ${n(x.fluxo)}, ${s(x.pq)}, ${s(x.fonte)}, ${s(x.fonteUrl)}, ${n(x.ativo)});`,
+          `INSERT INTO tours (id, dest_id, name, tipo, descricao, preco, preco_tipo, duracao, horario_saida, inclui, operadora, site, whats, tel, email, voucher, parceiro, r_ext, n_aval, fonte_nota, fluxo, pq, fonte, fonte_url, media_json, ativo) VALUES (${n(x.id)}, ${s(x.destId)}, ${s(x.name)}, ${s(x.tipo)}, ${s(x.descricao)}, ${n(x.preco)}, ${s(x.precoTipo)}, ${s(x.duracao)}, ${s(x.horarioSaida)}, ${s(x.inclui)}, ${s(x.operadora)}, ${s(x.site)}, ${s(x.whats)}, ${s(x.tel)}, ${s(x.email)}, ${s(x.voucher)}, ${n(x.parceiro)}, ${n(x.rExt)}, ${n(x.nAval)}, ${s(x.fonteNota)}, ${n(x.fluxo)}, ${s(x.pq)}, ${s(x.fonte)}, ${s(x.fonteUrl)}, ${s(x.mediaJson)}, ${n(x.ativo)});`,
         );
       }
       for (const m of menuItems) {
@@ -3113,8 +4479,12 @@ export const Actions = {
           `INSERT INTO itineraries (id, code, client_id, client_name, dest_id, dest_name, nights, motivation, profile, teto, total_estimado, items_json, created_at) VALUES (${n(i.id)}, ${s(i.code)}, ${n(i.clientId)}, ${s(i.clientName)}, ${s(i.destId)}, ${s(i.destName)}, ${n(i.nights)}, ${s(i.motivation)}, ${s(i.profile)}, ${n(i.teto)}, ${n(i.totalEstimado)}, ${s(i.itemsJson)}, ${t(i.createdAt)});`,
         );
       }
+      for (const a of accesses) {
+        lines.push(`INSERT INTO accesses (id, created_at) VALUES (${n(a.id)}, ${t(a.createdAt)});`);
+      }
       lines.push(
         "",
+        "SELECT setval(pg_get_serial_sequence('accesses','id'), COALESCE((SELECT MAX(id) FROM accesses), 1));",
         "SELECT setval(pg_get_serial_sequence('clients','id'), COALESCE((SELECT MAX(id) FROM clients), 1));",
         "SELECT setval(pg_get_serial_sequence('hotels','id'), COALESCE((SELECT MAX(id) FROM hotels), 1));",
         "SELECT setval(pg_get_serial_sequence('establishments','id'), COALESCE((SELECT MAX(id) FROM establishments), 1));",
@@ -3142,6 +4512,7 @@ export const Actions = {
           tours,
           menuItems,
           itineraries: itineraries.map((i) => ({ ...i, createdAt: i.createdAt.toISOString() })),
+          accesses: accesses.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
         },
         null,
         2,
@@ -3162,6 +4533,7 @@ export const Actions = {
           tours: tours.length,
           menuItems: menuItems.length,
           itineraries: itineraries.length,
+          accesses: accesses.length,
         },
         postgresSql: lines.join("\n"),
         dataJson,

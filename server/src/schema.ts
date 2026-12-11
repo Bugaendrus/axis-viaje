@@ -60,6 +60,7 @@ export const destinations = pgTable("destinations", {
   busca: text("busca"),
   img: text("img"),
   alt: text("alt"),
+  mediaJson: text("media_json"),
 });
 
 export const hotels = pgTable("hotels", {
@@ -84,6 +85,7 @@ export const hotels = pgTable("hotels", {
   lat: doublePrecision("lat"),
   lon: doublePrecision("lon"),
   pq: text("pq"),
+  mediaJson: text("media_json"),
 });
 
 export const establishments = pgTable("establishments", {
@@ -93,6 +95,7 @@ export const establishments = pgTable("establishments", {
   tipo: text("tipo"),
   rExt: doublePrecision("r_ext"),
   nAval: integer("n_aval"),
+  fonteNota: text("fonte_nota"),
   ticket: doublePrecision("ticket"),
   parceiro: integer("parceiro").notNull().default(0),
   voucher: text("voucher"),
@@ -103,8 +106,11 @@ export const establishments = pgTable("establishments", {
   tel: text("tel"),
   email: text("email"),
   endereco: text("endereco"),
+  lat: doublePrecision("lat"),
+  lon: doublePrecision("lon"),
   cardapioFonte: text("cardapio_fonte"),
   cardapioUrl: text("cardapio_url"),
+  mediaJson: text("media_json"),
 });
 
 // Tours catalog per destination, registered by the Axis Viaje team (never by the
@@ -138,6 +144,7 @@ export const tours = pgTable("tours", {
   pq: text("pq"),
   fonte: text("fonte"),
   fonteUrl: text("fonte_url"),
+  mediaJson: text("media_json"),
   ativo: integer("ativo").notNull().default(1),
 });
 
@@ -232,5 +239,13 @@ export const reservationRecords = pgTable("reservation_records", {
   status: text("status", { enum: ["indicado", "confirmado", "cancelado"] })
     .notNull()
     .default("indicado"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+// Aggregate access counter for owner statistics (acessos -> cadastrados ->
+// pesquisas -> contatos). One row per app opening, timestamp only: no
+// personal data, no visitor identification (LGPD-friendly by design).
+export const accesses = pgTable("accesses", {
+  id: serial("id").primaryKey(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
