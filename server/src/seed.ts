@@ -24,13 +24,35 @@ export interface SeedHotel {
   email?: string; agoda?: string | null; endereco?: string; lat?: number; lon?: number; pq?: string;
 }
 export interface SeedEstab {
-  nome: string; tipo?: string; rExt?: number; nAval?: number; ticket?: number;
-  parceiro?: boolean; voucher?: string; fluxo?: number; pq?: string;
+  nome: string; tipo?: string; rExt?: number | null; nAval?: number | null; ticket?: number | null;
+  parceiro?: boolean; voucher?: string; fluxo?: number | null; pq?: string;
+  site?: string | null; whats?: string | null; tel?: string | null; email?: string | null;
+  endereco?: string | null; cardapioFonte?: string | null; cardapioUrl?: string | null;
+}
+// Tours and menus collected 11/12/2026 from the operators'/restaurants'
+// published pages (see DATA-PLAN.md). Only published prices/dishes/contacts:
+// preco null = not published / sob consulta; whats only when the source
+// itself calls the number WhatsApp.
+export interface SeedTour {
+  nome: string; tipo?: string; descricao?: string;
+  preco?: number | null; precoTipo?: "pessoa" | "veiculo" | "entrada";
+  duracao?: string | null; horarioSaida?: string | null; inclui?: string | null;
+  operadora?: string | null; site?: string | null; whats?: string | null;
+  tel?: string | null; email?: string | null; voucher?: string | null;
+  parceiro?: boolean; rExt?: number | null; nAval?: number | null;
+  fonteNota?: string | null; fluxo?: number | null; pq?: string | null;
+  fonte?: string | null; fonteUrl?: string | null;
+}
+export interface SeedMenuItem {
+  nome: string; descricao?: string | null; preco?: number | null; categoria?: string | null;
 }
 export interface SeedData {
   destinations: SeedDest[];
   hotels: Record<string, SeedHotel[]>;
   establishments: Record<string, SeedEstab[]>;
+  tours: Record<string, SeedTour[]>;
+  // Menu items keyed by `${destId}|${establishment name}`.
+  menus: Record<string, SeedMenuItem[]>;
   origins: Record<string, { nome: string; lat: number; lon: number }>;
   microLabels: Record<string, string>;
   microMacro: Record<string, string>;
@@ -2642,7 +2664,11 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-BUGAENDRUS",
     "fluxo": 9,
-    "pq": "A cozinha da pousada-piloto da AXIS em Touros — casa parceira da AXIS."
+    "pq": "A cozinha da pousada-piloto da AXIS em Touros — casa parceira da AXIS.",
+    "site": "https://bugaendrus.com.br/",
+    "whats": "5584994571001",
+    "tel": "(84) 99457-1001",
+    "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026 no site oficial) — a confirmar com a casa."
    },
    {
     "nome": "Restaurante Joais do Nordeste",
@@ -2653,7 +2679,7 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-JOAIS",
     "fluxo": 7.5,
-    "pq": "Casa da pousada homônima, parceira da AXIS, com ticket mais leve que a média local."
+    "pq": "Casa da pousada homônima, parceira da AXIS, com ticket mais leve que a média local. Ressalva: na verificação de 11/12/2026, o Joais do Nordeste consta online como hospedagem (Rua Potengi, 06, Touros) e não foi localizado restaurante/cardápio próprio — confirmar com a casa antes de divulgar."
    },
    {
     "nome": "Restaurante Recanto do Farol",
@@ -2663,7 +2689,7 @@ export const SEED: SeedData = {
     "ticket": 70,
     "parceiro": false,
     "fluxo": 8,
-    "pq": "Clássico no caminho do Farol do Calcanhar — ainda não parceiro."
+    "pq": "Clássico no caminho do Farol do Calcanhar — ainda não parceiro. Ressalva: na verificação de 11/12/2026 não foi localizado restaurante com esse nome em Touros/RN (só homônimo em Itapoá/SC) — confirmar existência, endereço e contato antes de divulgar."
    }
   ],
   "gos": [
@@ -2675,17 +2701,21 @@ export const SEED: SeedData = {
     "ticket": 110,
     "parceiro": false,
     "fluxo": 9.5,
-    "pq": "Pé na areia na praia principal de Gostoso — o fluxo mais forte do destino, ainda sem parceria."
+    "pq": "Pé na areia na praia principal de Gostoso — o fluxo mais forte do destino, ainda sem parceria. Ressalva: telefones divergentes nas fontes consultadas em 11/12/2026 — contato direto a confirmar.",
+    "endereco": "Monte Alegre Beach, Rodovia RN-221, São Miguel do Gostoso/RN",
+    "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
    },
    {
-    "nome": "Restaurante Luz de Candeeiro",
+    "nome": "Candieiro Restaurante",
     "tipo": "Restaurante · São Miguel do Gostoso",
-    "rExt": 4.7,
-    "nAval": 480,
-    "ticket": 95,
+    "rExt": null,
+    "nAval": null,
+    "ticket": null,
     "parceiro": false,
     "fluxo": 8.5,
-    "pq": "Um dos nomes mais citados da vila para jantar — ainda não parceiro."
+    "pq": "Restaurante na Rua dos Arrecifes, em Gostoso. Ressalva: substitui o antigo cadastro “Luz de Candeeiro”, que na verificação de 11/12/2026 foi localizado em Baía Formosa/RN e consta fechado; nota, ticket e contato do Candieiro ainda não coletados.",
+    "endereco": "Rua dos Arrecifes, 1786, São Miguel do Gostoso/RN",
+    "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
    },
    {
     "nome": "Restaurante da Pousada Ilha do Vento",
@@ -2696,7 +2726,55 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-ILHADOVENTO",
     "fluxo": 8,
-    "pq": "Restaurante da pousada parceira Ilha do Vento."
+    "pq": "Restaurante da pousada parceira Ilha do Vento. Ressalva: o site oficial destaca o café da manhã e indica restaurantes próximos; cardápio próprio não publicado (verificação em 11/12/2026).",
+    "site": "https://ilhadovento.com.br/",
+    "whats": "5584994289909",
+    "tel": "(84) 99428-9909",
+    "endereco": "Rua das Caraunas, 70, São Miguel do Gostoso/RN",
+    "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026 no site oficial) — a confirmar com a casa."
+   }
+  ],
+  "mar": [
+   {
+    "nome": "Restaurante O Pajé",
+    "tipo": "Restaurante brasileiro e frutos do mar · Maracajaú",
+    "rExt": 4.9,
+    "nAval": 314,
+    "ticket": null,
+    "parceiro": false,
+    "fluxo": null,
+    "pq": "Um dos mais bem avaliados de Maracajaú no TripAdvisor (consulta em 11/12/2026) — ainda não parceiro.",
+    "tel": "(84) 99983-1299",
+    "endereco": "Rua Projetada, s/n, Maracajaú, Maxaranguape/RN",
+    "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
+   },
+   {
+    "nome": "Buji Bar da Praia",
+    "tipo": "Bar e restaurante · Maracajaú",
+    "rExt": 4.9,
+    "nAval": 138,
+    "ticket": null,
+    "parceiro": false,
+    "fluxo": null,
+    "pq": "Bar de praia bem avaliado no TripAdvisor (consulta em 11/12/2026), dos mesmos proprietários do O Pajé — ainda não parceiro. Atenção ao horário: consta fechando cedo (não é opção de jantar).",
+    "tel": "(84) 99983-1299",
+    "endereco": "Av. Beira Mar, s/n, Maracajaú, Maxaranguape/RN",
+    "cardapioFonte": "Pratos e preços exibidos no TripAdvisor, consultados em 11/12/2026 — não é o cardápio oficial da casa; confirmar ao reservar.",
+    "cardapioUrl": "https://www.tripadvisor.pt/Restaurant_Review-g3198934-d28704643-Reviews-Buji_Bar_Da_Praia-Maracajau_Maxaranguape_State_of_Rio_Grande_do_Norte.html"
+   },
+   {
+    "nome": "Parrachos Praia Clube",
+    "tipo": "Restaurante do clube de praia · Maracajaú",
+    "rExt": 4.7,
+    "nAval": 1448,
+    "ticket": null,
+    "parceiro": false,
+    "fluxo": null,
+    "pq": "Restaurante do clube de onde saem os catamarãs para os Parrachos — volume de avaliações alto no TripAdvisor (consulta em 11/12/2026), ainda não parceiro.",
+    "site": "https://reservasrn.parrachos.com.br/passeio/catamara-mergulho-livre-em-maracajau",
+    "whats": "5584981882828",
+    "tel": "(84) 98188-2828",
+    "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
    }
   ],
   "nat": [
@@ -2708,7 +2786,12 @@ export const SEED: SeedData = {
     "ticket": 120,
     "parceiro": false,
     "fluxo": 9,
-    "pq": "O endereço de frutos do mar mais famoso de Natal — volume de avaliações enorme, ainda sem parceria."
+    "pq": "O endereço de frutos do mar mais famoso de Natal — volume de avaliações enorme, ainda sem parceria.",
+    "site": "https://www.camaroes.com.br/",
+    "tel": "(84) 3209-2424",
+    "endereco": "Av. Engenheiro Roberto Freire, 3980, Ponta Negra, Natal/RN",
+    "cardapioFonte": "Cardápio oficial da unidade Ponta Negra (PDF no site da casa), consultado em 11/12/2026.",
+    "cardapioUrl": "https://camaroes.com.br/wp-content/uploads/2026/05/camaroes-cardapio-pontanegra.pdf"
    },
    {
     "nome": "Mangai",
@@ -2718,7 +2801,12 @@ export const SEED: SeedData = {
     "ticket": 75,
     "parceiro": false,
     "fluxo": 9,
-    "pq": "Buffet de comida regional em Ponta Negra, com ticket intermediário e reputação consolidada."
+    "pq": "Buffet de comida regional em Ponta Negra, com ticket intermediário e reputação consolidada.",
+    "site": "https://www.mangai.com.br/",
+    "tel": "(84) 3026-6335",
+    "endereco": "Rua Des. João Vicente da Costa, 8861, Ponta Negra, Natal/RN (unidade Lagoa Nova: Av. Amintas Barros, 3300, tel. (84) 3206-3344)",
+    "cardapioFonte": "Cardápio digital oficial (Tagme, unidade Lagoa Nova), consultado em 11/12/2026 — nomes dos pratos como publicados pela casa.",
+    "cardapioUrl": "https://tagme.com.br/menu/mangainovalagoa"
    },
    {
     "nome": "Tábua de Carne",
@@ -2728,7 +2816,12 @@ export const SEED: SeedData = {
     "ticket": 130,
     "parceiro": false,
     "fluxo": 7.5,
-    "pq": "Churrascaria tradicional da cidade — ticket de ocasião especial."
+    "pq": "Churrascaria tradicional da cidade — ticket de ocasião especial.",
+    "site": "https://www.tabuadecarne.com.br/",
+    "tel": "(84) 3642-1236",
+    "endereco": "Av. Engenheiro Roberto Freire, 2396, Ponta Negra, Natal/RN",
+    "cardapioFonte": "Pratos citados no site oficial, sem preços publicados (verificação em 11/12/2026) — preços a confirmar com a casa.",
+    "cardapioUrl": "https://tabuadecarne.com.br/almoco-de-natal/"
    }
   ],
   "jpa": [
@@ -2740,7 +2833,12 @@ export const SEED: SeedData = {
     "ticket": 110,
     "parceiro": false,
     "fluxo": 9,
-    "pq": "Frutos do mar de frente para a orla do Cabo Branco — o jantar clássico de João Pessoa, ainda sem parceria."
+    "pq": "Frutos do mar de frente para a orla do Cabo Branco — o jantar clássico de João Pessoa, ainda sem parceria.",
+    "site": "https://gullivermar.com.br/",
+    "tel": "(83) 3578-6108",
+    "endereco": "Av. Cabo Branco, 5160, Cabo Branco, João Pessoa/PB",
+    "cardapioFonte": "Cardápio oficial da casa (PDF de agosto/2025 no site oficial), consultado em 11/12/2026.",
+    "cardapioUrl": "https://gullivermar.com.br/wp-content/uploads/2025/08/CARDAPIO-GULLIVER-MAR-AGOSTO-2025-ATT-Digital.pdf"
    },
    {
     "nome": "Canoa dos Camarões",
@@ -2750,7 +2848,10 @@ export const SEED: SeedData = {
     "ticket": 95,
     "parceiro": false,
     "fluxo": 8,
-    "pq": "Casa de camarões em Manaíra, nome tradicional da cidade — ainda não parceira."
+    "pq": "Casa de camarões em Manaíra, nome tradicional da cidade — ainda não parceira.",
+    "tel": "(83) 3247-2055",
+    "endereco": "Av. João Maurício, 121, Manaíra, João Pessoa/PB",
+    "cardapioFonte": "Cardápio oficial não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
    },
    {
     "nome": "Bar do Cuscuz",
@@ -2760,7 +2861,10 @@ export const SEED: SeedData = {
     "ticket": 55,
     "parceiro": false,
     "fluxo": 8.5,
-    "pq": "Comida regional farta com ticket econômico — o volume de avaliações é o maior do destino."
+    "pq": "Comida regional farta com ticket econômico — o volume de avaliações é o maior do destino. Ressalva: telefones divergentes nas fontes consultadas em 11/12/2026.",
+    "tel": "(83) 3247-5396",
+    "endereco": "Av. Cabo Branco, 3056, Cabo Branco, João Pessoa/PB",
+    "cardapioFonte": "Cardápio oficial não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
    }
   ],
   "rec": [
@@ -2804,7 +2908,12 @@ export const SEED: SeedData = {
     "ticket": 105,
     "parceiro": false,
     "fluxo": 8.5,
-    "pq": "Day use e restaurante sobre a falésia em Tibau do Sul — o almoço com vista do destino, ainda sem parceria."
+    "pq": "Day use e restaurante sobre a falésia em Tibau do Sul — o almoço com vista do destino, ainda sem parceria.",
+    "site": "https://pontadopirambu.com.br/cardapio-clientes/",
+    "tel": "(84) 99924-2146",
+    "endereco": "Rua Sem Pescoço, 250, Tibau do Sul/RN",
+    "cardapioFonte": "Cardápio oficial no site da casa, consultado em 11/12/2026.",
+    "cardapioUrl": "https://pontadopirambu.com.br/cardapio-clientes/"
    },
    {
     "nome": "Amô Restaurante",
@@ -2814,7 +2923,11 @@ export const SEED: SeedData = {
     "ticket": 90,
     "parceiro": false,
     "fluxo": 9,
-    "pq": "Na rua principal de Pipa, cozinha contemporânea com ingredientes locais — fluxo alto na vila."
+    "pq": "Na rua principal de Pipa, cozinha contemporânea com ingredientes locais — fluxo alto na vila.",
+    "tel": "(84) 99408-2858",
+    "endereco": "Rua das Acácias, 1100, Praia da Pipa, Tibau do Sul/RN",
+    "cardapioFonte": "Pratos citados em guia local (Vive Pipa), sem preços publicados (verificação em 11/12/2026) — preços a confirmar com a casa.",
+    "cardapioUrl": "https://www.vivepipa.com/br/gastronomia/46-am-restaurante-e-tapiocaria"
    },
    {
     "nome": "Restaurante Caxangá",
@@ -2824,8 +2937,399 @@ export const SEED: SeedData = {
     "ticket": 65,
     "parceiro": false,
     "fluxo": 7.5,
-    "pq": "Comida regional com ticket intermediário no centro de Pipa — ainda não parceiro."
+    "pq": "Comida regional com ticket intermediário no centro de Pipa — ainda não parceiro. Ressalva: contatos divergentes nas fontes consultadas em 11/12/2026 — contato direto a confirmar.",
+    "endereco": "Largo São Sebastião, 12, Praia da Pipa, Tibau do Sul/RN",
+    "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
    }
+  ]
+ },
+ "tours": {
+  "tou": [
+   {
+    "nome": "Passeio de buggy pelo litoral norte (Farol do Calcanhar a Tourinhos)",
+    "tipo": "Buggy · Touros",
+    "descricao": "Roteiro pelo Farol do Calcanhar, dunas, Urca do Tubarão e São Miguel do Gostoso, com parada na Praia de Tourinhos. Saída de Touros.",
+    "preco": 600,
+    "precoTipo": "veiculo",
+    "duracao": "3 a 4 horas",
+    "horarioSaida": "Não publicado — combinado no atendimento",
+    "inclui": "Buggy com motorista (capacidade a confirmar no atendimento)",
+    "operadora": "Júlio César — Passeios e Transfer (Touros Transfer)",
+    "site": "https://tourostransfer.com.br/",
+    "whats": "5584988830835",
+    "tel": "(84) 98883-0835",
+    "voucher": "AXIS-TOUROS-TRANSFER",
+    "pq": "Preço publicado por veículo, não por pessoa.",
+    "fonte": "Site oficial da operadora, consultado em 11/12/2026",
+    "fonteUrl": "https://tourostransfer.com.br/"
+   },
+   {
+    "nome": "Mergulho nos parrachos de Perobas (saída de Touros)",
+    "tipo": "Barco e mergulho · Perobas",
+    "descricao": "Passeio de barco para os parrachos de Perobas, com opções para 2 pessoas e grupos a partir de 4.",
+    "preco": null,
+    "precoTipo": "pessoa",
+    "duracao": null,
+    "horarioSaida": "Depende da maré — a confirmar com a operadora",
+    "inclui": "Barco incluso, conforme a página da operadora",
+    "operadora": "Júlio César — Passeios e Transfer (Touros Transfer)",
+    "site": "https://tourostransfer.com.br/",
+    "whats": "5584988830835",
+    "tel": "(84) 98883-0835",
+    "voucher": "AXIS-TOUROS-TRANSFER",
+    "pq": "A operadora publica “valor sob consulta” — preço, duração e horário são confirmados no contato direto.",
+    "fonte": "Site oficial da operadora, consultado em 11/12/2026",
+    "fonteUrl": "https://tourostransfer.com.br/"
+   }
+  ],
+  "gos": [
+   {
+    "nome": "Buggy pôr do sol em Tourinhos",
+    "tipo": "Buggy · São Miguel do Gostoso",
+    "descricao": "Praia do Maceió, Reduto, Rapadura e Tourinhos no fim da tarde.",
+    "preco": 350,
+    "precoTipo": "veiculo",
+    "duracao": "3 horas",
+    "horarioSaida": "Fim da tarde — horário exato combinado no atendimento",
+    "inclui": "Busca na pousada, motorista/guia credenciado, combustível, água mineral e fotos",
+    "operadora": "Gostoso Buggy",
+    "site": "https://gostosobuggy.com.br/?passeio=buggy-galinhos&pessoas=2",
+    "whats": "5584987508558",
+    "tel": "(84) 98750-8558",
+    "voucher": "AXIS-GOSTOSO-BUGGY",
+    "rExt": 5.0,
+    "nAval": null,
+    "fonteNota": "Nota 5,0 no Google exibida na página da operadora (nº de avaliações não publicado)",
+    "pq": "Preço publicado por buggy, para até 4 pessoas — não é por pessoa.",
+    "fonte": "Site oficial da operadora, consultado em 11/12/2026",
+    "fonteUrl": "https://gostosobuggy.com.br/?passeio=buggy-galinhos&pessoas=2"
+   },
+   {
+    "nome": "Buggy exclusivo para a Praia de Galinhos",
+    "tipo": "Buggy · São Miguel do Gostoso",
+    "descricao": "Passeio exclusivo de buggy até Galinhos, para até 4 pessoas.",
+    "preco": 900,
+    "precoTipo": "veiculo",
+    "duracao": null,
+    "horarioSaida": "A confirmar com a operadora",
+    "inclui": "Busca na pousada, motorista/guia credenciado, combustível, água mineral e fotos",
+    "operadora": "Gostoso Buggy",
+    "site": "https://gostosobuggy.com.br/?passeio=buggy-galinhos&pessoas=2",
+    "whats": "5584987508558",
+    "tel": "(84) 98750-8558",
+    "voucher": "AXIS-GOSTOSO-BUGGY",
+    "rExt": 5.0,
+    "nAval": null,
+    "fonteNota": "Nota 5,0 no Google exibida na página da operadora (nº de avaliações não publicado)",
+    "pq": "Preço publicado por buggy exclusivo, para até 4 pessoas. Duração e horário não publicados na página — confirmar no contato.",
+    "fonte": "Site oficial da operadora, consultado em 11/12/2026",
+    "fonteUrl": "https://gostosobuggy.com.br/?passeio=buggy-galinhos&pessoas=2"
+   },
+   {
+    "nome": "Passeio a cavalo pelas praias de Gostoso",
+    "tipo": "Cavalo · São Miguel do Gostoso",
+    "descricao": "Cavalgada pelas praias do Maceió, Xepa e Cardeiro.",
+    "preco": 130,
+    "precoTipo": "pessoa",
+    "duracao": "1 hora",
+    "horarioSaida": "Flexível — combinado no atendimento",
+    "inclui": "Cavalo e acompanhamento, conforme a página da operadora",
+    "operadora": "Gostoso Buggy",
+    "site": "https://gostosobuggy.com.br/passeios/cavalo-praias-de-gostoso?pessoas=2",
+    "whats": "5584987508558",
+    "tel": "(84) 98750-8558",
+    "voucher": "AXIS-GOSTOSO-BUGGY",
+    "rExt": 5.0,
+    "nAval": null,
+    "fonteNota": "Nota 5,0 no Google exibida na página da operadora (nº de avaliações não publicado)",
+    "fonte": "Site oficial da operadora, consultado em 11/12/2026",
+    "fonteUrl": "https://gostosobuggy.com.br/passeios/cavalo-praias-de-gostoso?pessoas=2"
+   }
+  ],
+  "mar": [
+   {
+    "nome": "Catamarã + mergulho livre nos Parrachos de Maracajaú",
+    "tipo": "Catamarã e mergulho · Maracajaú",
+    "descricao": "Piscinas naturais de água cristalina, plataforma flutuante com toboágua e day use do Parrachos Praia Clube incluso.",
+    "preco": 160,
+    "precoTipo": "pessoa",
+    "duracao": "2h30 (30 min de ida, 1h30 nos corais, 30 min de volta)",
+    "horarioSaida": "Conforme a maré baixa — horário informado no voucher da operadora",
+    "inclui": "Máscara, snorkel, colete flutuador, taxa ambiental e day use do clube (10h–16h). Alimentos, bebidas e mergulho com cilindro à parte",
+    "operadora": "Parrachos Praia Clube",
+    "site": "https://reservasrn.parrachos.com.br/passeio/catamara-mergulho-livre-em-maracajau",
+    "whats": "5584981882828",
+    "tel": "(84) 98188-2828",
+    "voucher": "AXIS-PARRACHOS",
+    "fonte": "Página oficial de reservas da operadora, consultada em 11/12/2026",
+    "fonteUrl": "https://reservasrn.parrachos.com.br/passeio/catamara-mergulho-livre-em-maracajau"
+   },
+   {
+    "nome": "Catamarã + mergulho livre com transfer de Natal",
+    "tipo": "Catamarã e mergulho · Maracajaú (saída de Natal)",
+    "descricao": "O mesmo mergulho nos Parrachos, com transporte de ida e volta de Natal e permanência de cerca de 7h30 no clube.",
+    "preco": 210,
+    "precoTipo": "pessoa",
+    "duracao": "Catamarã 2h30; permanência aproximada de 7h30 no clube",
+    "horarioSaida": "Conforme o local de embarque e a maré — confirmado no voucher",
+    "inclui": "Transporte Natal ↔ Maracajaú, guia credenciado, seguro passageiro e day use",
+    "operadora": "Parrachos Praia Clube",
+    "site": "https://reservasrn.parrachos.com.br/passeio/catamara-mergulho-livre-transfer-maracajau",
+    "whats": "5584981882828",
+    "tel": "(84) 98188-2828",
+    "voucher": "AXIS-PARRACHOS",
+    "fonte": "Página oficial de reservas da operadora, consultada em 11/12/2026",
+    "fonteUrl": "https://reservasrn.parrachos.com.br/passeio/catamara-mergulho-livre-transfer-maracajau"
+   },
+   {
+    "nome": "Catamarã + transfer + batismo com cilindro",
+    "tipo": "Mergulho com cilindro · Maracajaú",
+    "descricao": "Mergulho com cilindro acompanhado de instrutor, mais snorkel nos corais e day use.",
+    "preco": 380,
+    "precoTipo": "pessoa",
+    "duracao": "2h30 no total (30 min de cilindro com instrutor + 1h de snorkel)",
+    "horarioSaida": "Conforme a maré baixa — horário informado no voucher",
+    "inclui": "Transfer, cilindro com instrutor, equipamento de snorkel e day use",
+    "operadora": "Parrachos Praia Clube",
+    "site": "https://reservasrn.parrachos.com.br/combo/catamara-mergulho-livre-transfer-cilindro-em-maracajau",
+    "whats": "5584981882828",
+    "tel": "(84) 98188-2828",
+    "voucher": "AXIS-PARRACHOS",
+    "fonte": "Página oficial de reservas da operadora, consultada em 11/12/2026",
+    "fonteUrl": "https://reservasrn.parrachos.com.br/combo/catamara-mergulho-livre-transfer-cilindro-em-maracajau"
+   }
+  ],
+  "nat": [
+   {
+    "nome": "Buggy privativo pelo litoral norte (Genipabu)",
+    "tipo": "Buggy · Natal",
+    "descricao": "Ponte Newton Navarro, Redinha, Santa Rita, Genipabu, Barra do Rio, Graçandu, Pitangui e Jacumã, com lagoas de Genipabu, Pitangui e Jacumã.",
+    "preco": null,
+    "precoTipo": "veiculo",
+    "duracao": "Cerca de 7 horas, saída diária, até 4 passageiros por buggy",
+    "horarioSaida": "Não publicado na página — a confirmar com a operadora",
+    "inclui": "Buggy privativo com motorista. Não inclui refeições, Aquário Natal, taxas do parque das dunas, balsas nem atividades adicionais",
+    "operadora": "Luck Receptivo",
+    "site": "https://luckreceptivo.com.br/passeio/natal/buggy-privativo-em-natal-litoral-norte",
+    "voucher": "AXIS-LUCK",
+    "rExt": 4.9,
+    "nAval": 15000,
+    "fonteNota": "Nota publicada na página oficial da operadora (4,9/5, 15.000 avaliações)",
+    "pq": "A página oficial não publica o preço nem o número de WhatsApp (só o link) — cotação no contato pelo site.",
+    "fonte": "Site oficial da operadora, consultado em 11/12/2026",
+    "fonteUrl": "https://luckreceptivo.com.br/passeio/natal/buggy-privativo-em-natal-litoral-norte"
+   },
+   {
+    "nome": "Bate-volta aos Parrachos de Maracajaú (com transfer de Natal)",
+    "tipo": "Catamarã e mergulho · saída de Natal",
+    "descricao": "Mergulho livre nos Parrachos de Maracajaú com transporte de Natal e day use do clube.",
+    "preco": 210,
+    "precoTipo": "pessoa",
+    "duracao": "Catamarã 2h30; permanência aproximada de 7h30 no clube",
+    "horarioSaida": "Conforme o local de embarque e a maré — confirmado no voucher",
+    "inclui": "Transporte Natal ↔ Maracajaú, guia credenciado, seguro passageiro e day use",
+    "operadora": "Parrachos Praia Clube",
+    "site": "https://reservasrn.parrachos.com.br/passeio/catamara-mergulho-livre-transfer-maracajau",
+    "whats": "5584981882828",
+    "tel": "(84) 98188-2828",
+    "voucher": "AXIS-PARRACHOS",
+    "fonte": "Página oficial de reservas da operadora, consultada em 11/12/2026",
+    "fonteUrl": "https://reservasrn.parrachos.com.br/passeio/catamara-mergulho-livre-transfer-maracajau"
+   },
+   {
+    "nome": "Visita ao Forte dos Reis Magos",
+    "tipo": "Visita histórica · Natal",
+    "descricao": "A fortaleza de 1598 na foz do rio Potengi, marco da fundação de Natal.",
+    "preco": 10,
+    "precoTipo": "entrada",
+    "duracao": null,
+    "horarioSaida": "Terça a domingo, das 8h às 16h",
+    "inclui": "Entrada inteira R$ 10, meia R$ 5; gratuidade para crianças até 12 anos incompletos, idosos acima de 65 e residentes em Natal com comprovante (regras na página oficial)",
+    "operadora": "Fundação José Augusto / Cultura RN",
+    "site": "https://www.cultura.rn.gov.br/postagem/forte-dos-reis-magos/",
+    "voucher": "AXIS-FORTE-REIS-MAGOS",
+    "pq": "Atração pública: a indicação é registrada, mas não há reserva antecipada pelo app — a entrada é comprada no local.",
+    "fonte": "Página oficial da Cultura RN, consultada em 11/12/2026",
+    "fonteUrl": "https://www.cultura.rn.gov.br/postagem/forte-dos-reis-magos/"
+   }
+  ],
+  "pip": [
+   {
+    "nome": "Passeio de lancha — Baía dos Golfinhos",
+    "tipo": "Lancha · Praia da Pipa",
+    "descricao": "Praia do Centro, Baía dos Golfinhos, Praia do Madeiro com parada para banho, vista das dunas, falésias e Praia do Amor.",
+    "preco": 90,
+    "precoTipo": "pessoa",
+    "duracao": "45 a 60 minutos (lancha para 16 pessoas)",
+    "horarioSaida": "Saídas a cada 1 hora: 9h–12h nos fins de semana, 10h–12h em dias de semana (verificar a tábua de maré)",
+    "inclui": "Passeio de lancha. Taxa ambiental de R$ 10 por pessoa paga no dia; crianças de 2 a 8 anos pagam meia; não busca na hospedagem",
+    "operadora": "Pipando",
+    "site": "https://www.pipando.com.br/passeiodelanchaempipa",
+    "whats": "5584981662637",
+    "tel": "(84) 98166-2637",
+    "email": "pipandopasseio@gmail.com",
+    "voucher": "AXIS-PIPANDO",
+    "pq": "Preço “a partir de”: varia de R$ 90 a R$ 110 por pessoa conforme a temporada e feriados, segundo a operadora.",
+    "fonte": "Site oficial da operadora, consultado em 11/12/2026",
+    "fonteUrl": "https://www.pipando.com.br/passeiodelanchaempipa"
+   },
+   {
+    "nome": "Santuário Ecológico de Pipa",
+    "tipo": "Trilhas e mirantes · Praia da Pipa",
+    "descricao": "Reserva de Mata Atlântica com trilhas e mirantes sobre as falésias e a Baía dos Golfinhos.",
+    "preco": 30,
+    "precoTipo": "entrada",
+    "duracao": null,
+    "horarioSaida": "Todos os dias, das 7h às 17h",
+    "inclui": "Entrada adulto R$ 30; crianças de 6 a 11 anos R$ 15; até 5 anos grátis (publicação oficial de fev/2026)",
+    "operadora": "Santuário Ecológico de Pipa",
+    "site": "https://www.instagram.com/p/DUqxaY1EV7j/",
+    "voucher": "AXIS-SANTUARIO-PIPA",
+    "pq": "Entrada comprada no local. Guias secundários citam valores diferentes — vale o preço da publicação oficial, a confirmar na portaria.",
+    "fonte": "Publicação oficial do santuário (fev/2026), consultada em 11/12/2026",
+    "fonteUrl": "https://www.instagram.com/p/DUqxaY1EV7j/"
+   },
+   {
+    "nome": "Buggy litoral sul — rota Sibaúma",
+    "tipo": "Buggy · Praia da Pipa",
+    "descricao": "Rota de buggy pelo litoral sul de Pipa até Sibaúma, para até 4 pessoas.",
+    "preco": 500,
+    "precoTipo": "veiculo",
+    "duracao": "Cerca de 3 horas",
+    "horarioSaida": "9h ou 14h",
+    "inclui": "Buggy com motorista. Opcionais à parte (ex.: fazendinha, média de R$ 40 por pessoa)",
+    "operadora": "Nossa Agência Pipa (intermediadora; execução pelo fornecedor)",
+    "site": "https://www.nossaagenciapipa.com.br/passeio-de-buggy-em-pipa/",
+    "voucher": "AXIS-NOSSA-AGENCIA-PIPA",
+    "pq": "Preço por buggy/rota, até 4 pessoas. Contato direto não localizado na página consultada — reserva pelo site da agência.",
+    "fonte": "Site da agência, consultado em 11/12/2026",
+    "fonteUrl": "https://www.nossaagenciapipa.com.br/passeio-de-buggy-em-pipa/"
+   }
+  ],
+  "jpa": [
+   {
+    "nome": "Piscinas naturais do Seixas (saída de Tambaú)",
+    "tipo": "Catamarã e mergulho · João Pessoa",
+    "descricao": "Navegação de cerca de 30 minutos até as piscinas do Seixas, com cerca de 2 horas de banho.",
+    "preco": 90,
+    "precoTipo": "pessoa",
+    "duracao": "Retorno cerca de 3 horas após a saída",
+    "horarioSaida": "Conforme a maré baixa — saída da areia da Praia de Tambaú, Av. Almirante Tamandaré, em frente ao nº 512",
+    "inclui": "Tobogã e trampolim (cortesia), coletes, flutuadores, WC e som. Bar, aluguel de máscara e fotos subaquáticas à parte",
+    "operadora": "Paraíba Travel / embarcação 100% Lazer",
+    "site": "https://passeiosemjoaopessoa.com.br/passeio/piscinas-do-seixas-em-joao-pessoapb-saindo-da-praia-de-tambau",
+    "tel": "(83) 99830-0007",
+    "voucher": "AXIS-PARAIBA-TRAVEL",
+    "fonte": "Página oficial de vendas da operadora, consultada em 11/12/2026",
+    "fonteUrl": "https://passeiosemjoaopessoa.com.br/passeio/piscinas-do-seixas-em-joao-pessoapb-saindo-da-praia-de-tambau"
+   },
+   {
+    "nome": "Combo Picãozinho + pôr do sol no Jacaré",
+    "tipo": "Catamarã · João Pessoa",
+    "descricao": "Os dois passeios clássicos no mesmo dia: piscinas de Picãozinho (maré baixa) e o pôr do sol na Praia do Jacaré.",
+    "preco": 150,
+    "precoTipo": "pessoa",
+    "duracao": "Cada passeio com retorno cerca de 3 horas após a saída (Picãozinho conforme a maré)",
+    "horarioSaida": "Picãozinho conforme a maré baixa, saída de Tambaú; Jacaré no fim da tarde",
+    "inclui": "Tobogã, trampolim, tapete flutuante, mirante e coletes. Máscara, fotos e bar à parte",
+    "operadora": "Paraíba Travel / Capitão Gancho I",
+    "site": "https://passeiosemjoaopessoa.com.br/combo/desconto-na-compra-de-2-passeios-de-catamara-picaozinho-e-por-do-sol-no-jacare",
+    "tel": "(83) 99830-0007",
+    "voucher": "AXIS-PARAIBA-TRAVEL",
+    "pq": "Preço do combo publicado pela operadora; o preço individual de Picãozinho não estava publicado na página oficial.",
+    "fonte": "Página oficial de vendas da operadora, consultada em 11/12/2026",
+    "fonteUrl": "https://passeiosemjoaopessoa.com.br/combo/desconto-na-compra-de-2-passeios-de-catamara-picaozinho-e-por-do-sol-no-jacare"
+   },
+   {
+    "nome": "Pôr do sol na Praia do Jacaré (catamarã)",
+    "tipo": "Catamarã · Cabedelo / João Pessoa",
+    "descricao": "Navegação no rio Paraíba ao entardecer, com música ao vivo e o Bolero de Ravel ao pôr do sol.",
+    "preco": 90,
+    "precoTipo": "pessoa",
+    "duracao": "1h30",
+    "horarioSaida": "Saída às 16h30 (chegar às 16h); embarque na Praia do Jacaré, Cabedelo",
+    "inclui": "Passeio de catamarã com música ao vivo. Crianças até 5 anos cortesia; de 6 a 10 anos, R$ 55. Transporte até o embarque não incluso",
+    "operadora": "Caribe Mar Azul",
+    "site": "https://reservas.caribemarazul.com/catamara-por-do-sol-praia-do-jacare",
+    "voucher": "AXIS-CARIBE-MAR-AZUL",
+    "pq": "Contato direto não localizado na página de reservas consultada — reserva pelo site da operadora.",
+    "fonte": "Página de reservas da operadora, consultada em 11/12/2026",
+    "fonteUrl": "https://reservas.caribemarazul.com/catamara-por-do-sol-praia-do-jacare"
+   },
+   {
+    "nome": "City tour em João Pessoa",
+    "tipo": "City tour · João Pessoa",
+    "descricao": "Passeio guiado pelos pontos clássicos da capital paraibana.",
+    "preco": 60,
+    "precoTipo": "pessoa",
+    "duracao": null,
+    "horarioSaida": "A confirmar com a operadora",
+    "inclui": "A confirmar com a operadora (detalhes não publicados na página consultada)",
+    "operadora": "Luck Receptivo",
+    "site": "https://luckreceptivo.com.br/passeios/joao-pessoa",
+    "tel": "(83) 99864-4320",
+    "voucher": "AXIS-LUCK",
+    "pq": "Preço “a partir de” publicado pela operadora; duração, horário e inclusões a confirmar no contato.",
+    "fonte": "Site oficial da operadora, consultado em 11/12/2026",
+    "fonteUrl": "https://luckreceptivo.com.br/passeios/joao-pessoa"
+   }
+  ]
+ },
+ "menus": {
+  "nat|Camarões Restaurante": [
+   { "nome": "Couvert", "descricao": "Cesta de pães artesanais e pastas", "preco": 31, "categoria": "Entradas" },
+   { "nome": "Pastel de camarão (unidade)", "descricao": "Camarão, catupiry e ervas", "preco": 18, "categoria": "Entradas" },
+   { "nome": "Bruschetta Potiguar (4 unidades)", "descricao": "Dadinhos de tapioca, creme formaggio e camarão grelhado", "preco": 29, "categoria": "Entradas" },
+   { "nome": "Escondidinho de camarão", "descricao": null, "preco": 31, "categoria": "Entradas" },
+   { "nome": "Camarão Ponta Negra (8 unidades)", "descricao": "Empanado recheado com catupiry e ervas; molho golf e geleia de pimenta agridoce", "preco": 75, "categoria": "Pratos" },
+   { "nome": "Camarão Estrela do Mar (250 g)", "descricao": "Empanado com gergelim; molhos golf e aioli com páprica", "preco": 83, "categoria": "Pratos" }
+  ],
+  "nat|Mangai": [
+   { "nome": "Cumbuquinha de Carne de Sol with Nata", "descricao": "Carne de sol na nata, com torradas (nome como publicado no cardápio digital)", "preco": 29, "categoria": "Entradas" },
+   { "nome": "Tapioca Dadinho with Curd Cheese", "descricao": "Dadinhos de tapioca com queijo coalho, geleia de pimenta e melado (nome como publicado)", "preco": 35, "categoria": "Entradas" },
+   { "nome": "Breaded Shrimp in panko", "descricao": "Camarão empanado em panko, molho da casa (nome como publicado)", "preco": 77, "categoria": "Pratos" },
+   { "nome": "Shrimp Sea and Sun", "descricao": null, "preco": 142, "categoria": "Pratos" },
+   { "nome": "Sun Meat Plate", "descricao": null, "preco": 159, "categoria": "Pratos" },
+   { "nome": "Shrimp Plate and Sun Meat", "descricao": "Camarão e carne de sol na manteiga da terra, macaxeira frita, queijo coalho, cebola e farofa (nome como publicado)", "preco": 185, "categoria": "Pratos" }
+  ],
+  "nat|Tábua de Carne": [
+   { "nome": "Carne de Sol na Brasa", "descricao": "Macaxeira cozida, arroz de leite e farofa d'água", "preco": null, "categoria": "Pratos" },
+   { "nome": "Cordeiro Precoce", "descricao": null, "preco": null, "categoria": "Pratos" },
+   { "nome": "Picanha na Brasa", "descricao": null, "preco": null, "categoria": "Pratos" },
+   { "nome": "Filé Mignon de Sol", "descricao": null, "preco": null, "categoria": "Pratos" },
+   { "nome": "Surubim na Brasa", "descricao": null, "preco": null, "categoria": "Pratos" }
+  ],
+  "jpa|Gulliver Mar": [
+   { "nome": "Couvert", "descricao": "Pão da casa, torradas, patês, presunto de parma e salaminho", "preco": 42, "categoria": "Entradas" },
+   { "nome": "Burrata", "descricao": "Molho de tomate rústico, pesto e presunto de parma", "preco": 70, "categoria": "Entradas" },
+   { "nome": "Ceviche de salmão", "descricao": "Limão siciliano, gengibre, cebola roxa, alcaparras, mostarda Dijon e pepino japonês", "preco": 95, "categoria": "Entradas" },
+   { "nome": "Pastéis de camarão (6 unidades)", "descricao": null, "preco": 52, "categoria": "Entradas" },
+   { "nome": "Polvo à provençal", "descricao": "Polvo grelhado no alho e salsinha, batata sauté", "preco": 102, "categoria": "Pratos" },
+   { "nome": "Camarão crocante recheado com requeijão", "descricao": null, "preco": 108, "categoria": "Pratos" }
+  ],
+  "pip|Ponta do Pirambu": [
+   { "nome": "Ostras orgânicas (3 unidades)", "descricao": "Abertas na hora, com azeite de curry e salsa", "preco": 49, "categoria": "Entradas" },
+   { "nome": "Escondidinho de carne de sol", "descricao": "Carne de sol desfiada com cebola roxa, creme de macaxeira gratinado com queijos e bacon", "preco": 45, "categoria": "Entradas" },
+   { "nome": "Queijo coalho grelhado", "descricao": "Servido com tomates salteados", "preco": 69, "categoria": "Petiscos" },
+   { "nome": "Risoto de camarão", "descricao": "Receita italiana com camarões potiguares", "preco": 98, "categoria": "Massas e risotos" },
+   { "nome": "Riso do polvo", "descricao": "Risoto de polvo com jerimum e redução agridoce de abacaxi — vencedor do Festival Gastronômico da Pipa 2016", "preco": 98, "categoria": "Massas e risotos" },
+   { "nome": "Peixe inteiro grelhado", "descricao": "Serve duas pessoas; com arroz, macaxeira e salada", "preco": 245, "categoria": "Especiais da casa" }
+  ],
+  "pip|Amô Restaurante": [
+   { "nome": "Peixe grelhado Amô", "descricao": null, "preco": null, "categoria": "Pratos" },
+   { "nome": "Moqueca de peixe e camarão", "descricao": null, "preco": null, "categoria": "Pratos" },
+   { "nome": "Peixe lampião recheado com camarão", "descricao": null, "preco": null, "categoria": "Pratos" },
+   { "nome": "Mix de frutos do mar", "descricao": null, "preco": null, "categoria": "Pratos" },
+   { "nome": "Bobó de camarão", "descricao": null, "preco": null, "categoria": "Pratos" },
+   { "nome": "Escondidinho de carne de sol", "descricao": null, "preco": null, "categoria": "Pratos" }
+  ],
+  "mar|Buji Bar da Praia": [
+   { "nome": "Tartar", "descricao": null, "preco": 52, "categoria": "Pratos" },
+   { "nome": "Tataki de atum", "descricao": null, "preco": 64, "categoria": "Pratos" },
+   { "nome": "Espetada do mar", "descricao": null, "preco": 36, "categoria": "Pratos" },
+   { "nome": "Espetada de lagosta", "descricao": null, "preco": 38, "categoria": "Pratos" },
+   { "nome": "Croquetas de arraia", "descricao": null, "preco": 32, "categoria": "Pratos" },
+   { "nome": "Ginga tapioca", "descricao": null, "preco": 36, "categoria": "Pratos" }
   ]
  },
  "origins": {

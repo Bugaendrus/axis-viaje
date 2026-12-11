@@ -27,8 +27,8 @@ try {
   const seeded = await Actions.seedCatalog.handler(ctx, {});
   console.log(
     seeded.seeded
-      ? `Catálogo AXIS semeado: ${seeded.destinations} destinos, ${seeded.hotels} hospedagens, ${seeded.establishments} estabelecimentos.`
-      : `Catálogo AXIS já presente: ${seeded.destinations} destinos, ${seeded.hotels} hospedagens, ${seeded.establishments} estabelecimentos.`,
+      ? `Catálogo AXIS semeado: ${seeded.destinations} destinos, ${seeded.hotels} hospedagens, ${seeded.establishments} estabelecimentos, ${seeded.tours} passeios, ${seeded.menuItems} pratos de cardápio.`
+      : `Catálogo AXIS já presente: ${seeded.destinations} destinos, ${seeded.hotels} hospedagens, ${seeded.establishments} estabelecimentos, ${seeded.tours} passeios, ${seeded.menuItems} pratos de cardápio.`,
   );
 } catch (err) {
   console.error("Falha ao verificar o catálogo inicial:", err);
