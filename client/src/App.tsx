@@ -11,23 +11,29 @@ GhostButton,
 GoldButton,
 IMAGES,
 MACROS,
+MediaGallery,
 PROFILES,
+RideButtons,
 SectionTitle,
 StatusPill,
 TRANSPORTS,
 fmtBRL,
 getClientToken,
+isHereExpression,
 inputCls,
 setClientToken,
 type Catalog,
 type Client,
+type GoNow,
 type Hotel,
 type TripResult,
 } from "./ui";
 import { AIRPORTS } from "./airports";
 import { InstallAppSection } from "./pwa";
 import { OwnerSection } from "./Owner";
-import { ItinerarySection, RestaurantsSection, ToursSection } from "./Modules";
+import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection } from "./Modules";
+import { suggestLocalidades } from "./localidades";
+
 
 const SNAPSHOT_NOTE =
   "Preços de voo com snapshot: Decolar, consultados em 10/12/2026 para a janela de 12–16/02/2027 saindo de Fortaleza. Diárias: snapshot Agoda e fontes oficiais, mesma consulta. Para outras origens, tempos e custos são estimados pela distância — confira sempre no contato direto.";
@@ -43,8 +49,33 @@ export function App() {
   });
   const client: Client | null = session.data?.client ?? null;
 
+  // Aggregate access counter for the owner's statistics: one count per app
+  // opening (per browser session), timestamp only on the server.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("axis-viaje-acesso-contado")) return;
+      sessionStorage.setItem("axis-viaje-acesso-contado", "1");
+    } catch {
+      // storage unavailable: still count this opening
+    }
+    api.trackAccess({}).catch(() => {});
+  }, []);
+
   const accountRef = useRef<HTMLDivElement>(null);
   const hotelsRef = useRef<HTMLDivElement>(null);
+  const routeRef = useRef<HTMLDivElement>(null);
+  // "Ir agora" from any card: prefill the route destination and scroll to it.
+  const [goNowRequest, setGoNowRequest] = useState<{
+    text: string;
+    lat: number | null;
+    lon: number | null;
+    nonce: number;
+  } | null>(null);
+  const [nearbyTicketBand, setNearbyTicketBand] = useState(1);
+  const onGoNow: GoNow = (dest) => {
+    setGoNowRequest({ ...dest, nonce: Date.now() });
+    window.setTimeout(() => routeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
 
   const logout = useMutation({
     mutationFn: (t: string) => api.logoutClient({ token: t }),
@@ -105,9 +136,19 @@ export function App() {
           token={token}
           catalog={catalog.data}
           hotelsRef={hotelsRef}
+          onGoNow={onGoNow}
         />
 
-        <RouteSection />
+        <NearbyRestaurantsSection
+          token={token}
+          ticketBand={nearbyTicketBand}
+          setTicketBand={setNearbyTicketBand}
+          onGoNow={onGoNow}
+        />
+
+        <div ref={routeRef} className="scroll-mt-4">
+          <RouteSection goNowRequest={goNowRequest} />
+        </div>
 
         <AirportSection />
 
@@ -360,6 +401,26 @@ function AccountSection({
 // ---------------------------------------------------------------------------
 // Trip search + verdict + lodging.
 
+// Destinations are grouped by state/region in "Ver todas as opções", so a
+// Pipa (RN) search never mixes Recife (PE) into the first screen: other
+// states stay grouped and closed until the client opens that state.
+const STATE_GROUP_LABELS: Record<string, string> = {
+  RN: "Rio Grande do Norte (RN)",
+  PE: "Pernambuco (PE)",
+  PB: "Paraíba (PB)",
+  MA: "Maranhão (MA)",
+  AM: "Amazonas (AM)",
+  GO: "Goiás (GO)",
+  RJ: "Rio de Janeiro (RJ)",
+  RS: "Rio Grande do Sul (RS)",
+  AR: "Argentina",
+};
+
+function destinationGroup(result: TripResult): string {
+  const uf = result.name.match(/\(([A-Z]{2})\)\s*$/)?.[1];
+  return uf ? (STATE_GROUP_LABELS[uf] ?? uf) : result.microLabel;
+}
+
 interface GpsState {
   lat: number;
   lon: number;
@@ -371,11 +432,13 @@ function SearchSection({
   token,
   catalog,
   hotelsRef,
+  onGoNow,
 }: {
   client: Client | null;
   token: string | null;
   catalog: Catalog | undefined;
   hotelsRef: RefObject<HTMLDivElement | null>;
+  onGoNow: GoNow;
 }) {
   const origins = catalog?.origins ?? [];
   const motivations = catalog?.motivations ?? [];
@@ -385,7 +448,11 @@ function SearchSection({
   const [gps, setGps] = useState<GpsState | null>(null);
   const [gpsMsg, setGpsMsg] = useState<string | null>(null);
   const [macro, setMacro] = useState("nordeste");
-  const [microText, setMicroText] = useState("Rio Grande do Norte – Litoral Norte");
+  // One destination box, two modes: "regiao" (only knows the state/region)
+  // or "destino" (already knows the destination or the hotel/pousada). The
+  // toggle only guides the examples — the same box understands both ways.
+  const [destMode, setDestMode] = useState<"regiao" | "destino">("regiao");
+  const [microText, setMicroText] = useState("");
   const [teto, setTeto] = useState("6000");
   const [diarias, setDiarias] = useState("4");
   const [motivation, setMotivation] = useState("descanso");
@@ -401,10 +468,45 @@ function SearchSection({
   const [searchedProfile, setSearchedProfile] = useState("intermediaria");
   const [searchedParams, setSearchedParams] = useState({ nights: 4, motivation: "descanso", teto: 6000 });
   const [pinHotelId, setPinHotelId] = useState<number | null>(null);
-  const [hotelQuery, setHotelQuery] = useState("");
-  const [hotelMatches, setHotelMatches] = useState<{ hotelId: number; destId: string; destName: string; name: string; tipo: string | null }[]>([]);
-  const [hotelSearchMsg, setHotelSearchMsg] = useState<string | null>(null);
+  const [searchInfo, setSearchInfo] = useState<{
+    mode: "regiao" | "destino" | "hotel" | "localidade" | "geral";
+    scopeLabel: string | null;
+    focusDestId: string | null;
+    focusLabel: string | null;
+    focusPlace: { label: string; lat: number | null; lon: number | null; pedidoCode: string | null } | null;
+  } | null>(null);
   const [ticketBand, setTicketBand] = useState(1);
+  // Clean first screen: only the main highlights; everything else waits
+  // behind "Ver todas as opções", grouped by state (other states closed).
+  const [showAllOptions, setShowAllOptions] = useState(false);
+  // Autocomplete while typing in the destination box: embedded Brazilian
+  // localities immediately, merged with Google Places suggestions when the
+  // owner's key is configured (suggestLocalities). Typing is never blocked.
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [remoteSuggestions, setRemoteSuggestions] = useState<{ label: string; detail: string | null }[]>([]);
+  useEffect(() => {
+    const q = microText.trim();
+    if (q.length < 2 || !suggestOpen) {
+      setRemoteSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      api
+        .suggestLocalities({ query: q })
+        .then((res) => setRemoteSuggestions(res.suggestions))
+        .catch(() => setRemoteSuggestions([]));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [microText, suggestOpen]);
+  const localSuggestions = suggestLocalidades(microText);
+  const suggestions = [
+    ...remoteSuggestions,
+    ...localSuggestions.filter(
+      (l) => !remoteSuggestions.some((r) => r.label.toLowerCase() === l.label.toLowerCase()),
+    ),
+  ].slice(0, 8);
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   // Defaults from the client account (home city is only the default origin).
   useEffect(() => {
@@ -433,17 +535,30 @@ function SearchSection({
     onError: () => {},
   });
 
-  const locate = () => {
+  const locatingRef = useRef(false);
+  // "Onde eu estou" / "minha localização" typed as the origin means: use the
+  // GPS position, show the place name, and (when the client already pressed
+  // Pesquisar) run the search as soon as the position arrives.
+  const locate = (
+    onReady?: (found: { lat: number; lon: number; label: string | null }) => void,
+    onDenied?: (message: string) => void,
+  ) => {
+    if (locatingRef.current) return;
     if (!("geolocation" in navigator)) {
-      setGpsMsg("Este aparelho não oferece localização por GPS. Escolha a cidade na lista ou digite a origem.");
+      const message =
+        "Este aparelho não oferece localização por GPS, então não consigo saber onde você está. Escolha a cidade na lista ou digite a cidade de origem.";
+      setGpsMsg(message);
+      onDenied?.(message);
       return;
     }
-    setGpsMsg("Buscando a sua posição…");
+    locatingRef.current = true;
+    setOriginMode("gps");
+    setGpsMsg("Buscando onde você está…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        locatingRef.current = false;
         const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         setGps({ ...coords, label: null });
-        setOriginMode("gps");
         reverse.mutate(coords, {
           onSuccess: (res) => {
             setGps({ ...coords, label: res.label });
@@ -452,29 +567,40 @@ function SearchSection({
                 ? `Você está em: ${res.label}. As pesquisas passam a sair deste ponto exato.`
                 : "Posição encontrada. As pesquisas passam a sair deste ponto exato.",
             );
+            onReady?.({ ...coords, label: res.label });
           },
-          onError: () => setGpsMsg("Posição encontrada. As pesquisas passam a sair deste ponto exato."),
+          onError: () => {
+            setGpsMsg("Posição encontrada. As pesquisas passam a sair deste ponto exato.");
+            onReady?.({ ...coords, label: null });
+          },
         });
       },
       () => {
-        setGpsMsg(
-          "Não consegui acessar o GPS. Sem a localização ativada, o app não sabe onde você está e usa a cidade de origem escolhida nesta pesquisa (ou a do seu cadastro) como ponto de partida para distâncias, tempos e preços. Para usar o ponto exato, toque em localizar e permita o acesso à localização.",
-        );
+        locatingRef.current = false;
+        const message =
+          "Você não autorizou a localização, então não consigo saber onde você está. Para sair de “onde eu estou”, permita o acesso à localização quando o aparelho perguntar — ou escolha/digite a cidade de origem, que a pesquisa sai dela.";
+        setGpsMsg(message);
+        onDenied?.(message);
       },
       { enableHighAccuracy: true, timeout: 12000 },
     );
   };
 
   const search = useMutation({
-    mutationFn: () => {
+    mutationFn: (gpsOverride?: { lat: number; lon: number; label: string | null }) => {
       const listed = origins.find((o) => o.id === originId);
       return api.searchTrip({
         token,
-        originId: originMode === "listed" ? originId : null,
-        originLabel:
-          originMode === "gps" ? (gps?.label ?? "Minha localização") : originMode === "text" ? originText : (listed?.nome ?? originId),
-        originLat: originMode === "gps" ? (gps?.lat ?? null) : null,
-        originLon: originMode === "gps" ? (gps?.lon ?? null) : null,
+        originId: !gpsOverride && originMode === "listed" ? originId : null,
+        originLabel: gpsOverride
+          ? (gpsOverride.label ?? "Minha localização")
+          : originMode === "gps"
+            ? (gps?.label ?? "Minha localização")
+            : originMode === "text"
+              ? originText
+              : (listed?.nome ?? originId),
+        originLat: gpsOverride ? gpsOverride.lat : originMode === "gps" ? (gps?.lat ?? null) : null,
+        originLon: gpsOverride ? gpsOverride.lon : originMode === "gps" ? (gps?.lon ?? null) : null,
         macro,
         microText,
         teto: Number(teto) || 0,
@@ -496,26 +622,29 @@ function SearchSection({
       setResults(res.results);
       setBestId(res.bestId);
       setMicroNote(res.microNote);
+      setSearchInfo({
+        mode: res.mode,
+        scopeLabel: res.scopeLabel,
+        focusDestId: res.focusDestId,
+        focusLabel: res.focusLabel,
+        focusPlace: res.focusPlace,
+      });
       setSearchedProfile(profile);
       setSearchedParams({ nights: Number(diarias) || 4, motivation, teto: Number(teto) || 6000 });
-      setPinHotelId(null);
-      const best = res.results.find((r) => r.destId === res.bestId) ?? res.results.find((r) => r.inScope) ?? res.results[0];
-      setSelectedDest(best?.destId ?? null);
+      // The house the client named in the box comes first in the leque.
+      setPinHotelId(res.focusHotelId);
+      const focus =
+        res.results.find((r) => r.destId === res.focusDestId) ??
+        res.results.find((r) => r.destId === res.bestId) ??
+        res.results[0];
+      setSelectedDest(focus?.destId ?? null);
+      // Every new search starts clean: highlights only, and in "Ver todas
+      // as opções" only the searched/main state starts open.
+      setShowAllOptions(false);
+      setOpenGroups(focus ? [destinationGroup(focus)] : []);
+      window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
     },
     onError: () => setError("A pesquisa falhou. Confira a conexão e tente de novo."),
-  });
-
-  const hotelSearch = useMutation({
-    mutationFn: (q: string) => api.searchHotels({ query: q }),
-    onSuccess: (res) => {
-      setHotelMatches(res.matches);
-      setHotelSearchMsg(
-        res.matches.length === 0
-          ? "Nenhuma casa da base combina com esse nome. Confira a grafia ou pesquise pela região — a base cresce a cada coleta."
-          : null,
-      );
-    },
-    onError: () => setHotelSearchMsg("A busca de hospedagem falhou. Tente de novo."),
   });
 
   const hotels = useQuery({
@@ -524,11 +653,67 @@ function SearchSection({
     enabled: selectedDest !== null,
   });
   const best = results?.find((r) => r.destId === bestId) ?? null;
+  const focus = results?.find((r) => r.destId === searchInfo?.focusDestId) ?? null;
   const selected = results?.find((r) => r.destId === selectedDest) ?? null;
+  const verdict = focus ?? best;
+  // Presentation order is a product rule, enforced here as well as on the
+  // server: what the client searched for (destination or house) is always
+  // the first presentation, even when another destination scores better.
+  // The remaining destinations follow as alternatives, in ranked order.
+  const orderedResults = results
+    ? searchInfo?.focusDestId
+      ? [
+          ...results.filter((r) => r.destId === searchInfo.focusDestId),
+          ...results.filter((r) => r.destId !== searchInfo.focusDestId),
+        ]
+      : results
+    : null;
+  const pinnedHotel =
+    pinHotelId !== null && selectedDest !== null && selectedDest === searchInfo?.focusDestId
+      ? (hotels.data?.hotels.find((h) => h.id === pinHotelId) ?? null)
+      : null;
+  // A searched house is shown in destaque right after the verdict, before
+  // the alternative destinations — and then not repeated in the leque.
+  const showPinnedEarly = searchInfo?.mode === "hotel" && pinnedHotel !== null;
+  const lequeHotels = (hotels.data?.hotels ?? []).filter(
+    (h) => !showPinnedEarly || h.id !== pinHotelId,
+  );
+  // Clean presentation: the first screen shows only the main highlights of
+  // the searched scope (searched destination first, then the best-ranked
+  // alternatives of the same state/region). Everything else — the rest of
+  // the scope and the other states of the macroregion — waits behind
+  // "Ver todas as opções", grouped by state, other states closed.
+  const scopeResults = (orderedResults ?? []).filter((r) => r.inScope);
+  const highlightResults = scopeResults.slice(0, 3);
+  const hiddenCount = (orderedResults?.length ?? 0) - highlightResults.length;
+  const mainGroup = verdict ? destinationGroup(verdict) : null;
+  const groupedResults: [string, TripResult[]][] = [];
+  for (const r of orderedResults ?? []) {
+    const label = destinationGroup(r);
+    const group = groupedResults.find(([l]) => l === label);
+    if (group) group[1].push(r);
+    else groupedResults.push([label, [r]]);
+  }
+  groupedResults.sort(([a], [b]) =>
+    a === mainGroup ? -1 : b === mainGroup ? 1 : a.localeCompare(b, "pt-BR"),
+  );
+  const renderDestinationRow = (r: TripResult) => (
+    <DestinationRow
+      key={r.destId}
+      result={r}
+      isBest={r.destId === bestId}
+      isFocus={r.destId === searchInfo?.focusDestId}
+      isSelected={r.destId === selectedDest}
+      onSelect={() => {
+        setSelectedDest(r.destId);
+        if (r.destId !== searchInfo?.focusDestId) setPinHotelId(null);
+      }}
+    />
+  );
 
   return (
     <section className="mb-12">
-      <SectionTitle sub="Escolha a macrorregião e digite a microrregião ou a cidade — por exemplo, Nordeste e “Rio Grande do Norte – Litoral Norte”. O veredito aponta o destino mais viável dentro da região escolhida.">
+      <SectionTitle sub="Uma caixa só para dizer para onde você quer ir, de dois jeitos: se você só sabe o estado ou a região, mostramos todas as opções de lá; se já sabe a localidade — ou já tem um hotel ou pousada em mente —, digite na mesma caixa e vamos direto para lá, com o que você procurou em primeiro lugar.">
         Pesquisar a viagem
       </SectionTitle>
 
@@ -562,17 +747,29 @@ function SearchSection({
           </Field>
         )}
         {originMode === "text" && (
-          <Field label="Cidade de origem (qualquer cidade, inclusive no exterior)">
-            <input {...FIELDS.searchTrip.originLabel} className={inputCls} placeholder="Ex.: Nova York, Lisboa, Natal…" value={originText} onChange={(e) => setOriginText(e.target.value)} />
+          <Field
+            label="Cidade de origem (qualquer cidade, inclusive no exterior)"
+            hint="Não precisa digitar o endereço onde você está: escreva “onde eu estou” ou “minha localização” que usamos a sua posição atual."
+          >
+            <input
+              {...FIELDS.searchTrip.originLabel}
+              className={inputCls}
+              placeholder="Ex.: Nova York, Lisboa, Natal — ou “onde eu estou”"
+              value={originText}
+              onChange={(e) => {
+                setOriginText(e.target.value);
+                if (isHereExpression(e.target.value)) locate();
+              }}
+            />
           </Field>
         )}
         {originMode === "gps" && (
           <div>
-            <GoldButton onClick={locate}>Localizar-me agora</GoldButton>
+            <GoldButton onClick={() => locate()}>Localizar-me agora</GoldButton>
             {gpsMsg && <p className="mt-2 text-sm text-[var(--dim)]">{gpsMsg}</p>}
             {!gpsMsg && (
               <p className="mt-2 text-sm text-[var(--dim)]">
-                Sem o GPS ativado, o app não sabe onde você está e usa a cidade de origem da pesquisa como ponto de partida. Tocando em localizar e permitindo o acesso, tudo passa a ser calculado do lugar exato onde você está.
+                Sem o GPS ativado, o app não sabe onde você está e usa a cidade de origem da pesquisa como ponto de partida. Tocando em localizar e permitindo o acesso, tudo passa a ser calculado do lugar exato onde você está — sem digitar endereço nenhum. O mesmo vale escrevendo “onde eu estou” no campo de origem digitada.
               </p>
             )}
           </div>
@@ -583,30 +780,124 @@ function SearchSection({
         className="grid gap-4 sm:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (originMode === "text" && originText.trim().length < 2) {
-            setError("Digite a cidade de origem para pesquisar.");
-            return;
-          }
-          if (originMode === "gps" && !gps) {
-            setError("Toque em “Localizar-me agora” antes de pesquisar, ou escolha a cidade na lista.");
-            return;
-          }
           if (!(Number(teto) >= 300)) {
             setError("Informe um teto de pelo menos R$ 300 para a viagem.");
             return;
           }
-          search.mutate();
+          if (originMode === "text" && isHereExpression(originText)) {
+            // "Onde eu estou": find the position, then search from it.
+            setError(null);
+            locate(
+              (found) => search.mutate(found),
+              (message) => setError(message),
+            );
+            return;
+          }
+          if (originMode === "text" && originText.trim().length < 2) {
+            setError("Digite a cidade de origem para pesquisar — ou escreva “onde eu estou”.");
+            return;
+          }
+          if (originMode === "gps" && !gps) {
+            setError(null);
+            locate(
+              (found) => search.mutate(found),
+              (message) => setError(message),
+            );
+            return;
+          }
+          search.mutate(undefined);
         }}
       >
-        <Field label="Macrorregião">
+        <div className="sm:col-span-2">
+          <p className="mb-2 text-sm font-medium">Para onde você quer ir?</p>
+          <div className="mb-3 grid grid-cols-2 gap-2" role="group" aria-label="Jeito de dizer o destino">
+            <button
+              type="button"
+              aria-pressed={destMode === "regiao"}
+              onClick={() => setDestMode("regiao")}
+              className={`rounded-[10px] px-3 py-2.5 text-left ${destMode === "regiao" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)]"}`}
+            >
+              <span className="block text-sm font-semibold">Ainda não sei para onde ir</span>
+              <span className={`block text-xs ${destMode === "regiao" ? "" : "text-[var(--dim)]"}`}>Só sei o estado ou a região</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={destMode === "destino"}
+              onClick={() => setDestMode("destino")}
+              className={`rounded-[10px] px-3 py-2.5 text-left ${destMode === "destino" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)]"}`}
+            >
+              <span className="block text-sm font-semibold">Já sei para onde vou</span>
+              <span className={`block text-xs ${destMode === "destino" ? "" : "text-[var(--dim)]"}`}>Hotel, pousada ou localidade</span>
+            </button>
+          </div>
+          <Field
+            label={destMode === "regiao" ? "Estado, região ou localidade" : "Hotel, pousada ou localidade"}
+            hint={
+              destMode === "regiao"
+                ? "Digite só o estado ou a região: mostramos todas as opções de lá, da mais viável para a menos viável, com o veredito da melhor. Se já souber a localidade (ex.: Pipa) ou o hotel/pousada, pode digitar aqui também — ele vem primeiro."
+                : "Digite o nome do hotel ou da pousada — ou só a localidade/destino (ex.: Pipa). Pode errar a grafia, a gente entende. Vamos direto para lá: o que você procurou aparece primeiro, e as outras opções vêm depois, para comparar."
+            }
+          >
+            <span className="relative block">
+              <input
+                {...FIELDS.searchTrip.microText}
+                className={inputCls}
+                value={microText}
+                onChange={(e) => {
+                  setMicroText(e.target.value);
+                  setSuggestOpen(true);
+                }}
+                onFocus={() => setSuggestOpen(true)}
+                onBlur={() => window.setTimeout(() => setSuggestOpen(false), 180)}
+                aria-label="Hotel, pousada ou localidade — também aceita estado e região"
+                aria-expanded={suggestOpen && suggestions.length > 0}
+                autoComplete="off"
+                placeholder={destMode === "regiao" ? "Ex.: Rio Grande do Norte — ou Pipa" : "Ex.: Pipa — ou Pousada Bugaendrus"}
+              />
+              {suggestOpen && suggestions.length > 0 && (
+                <span className="absolute inset-x-0 top-full z-20 mt-1 block overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)] shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
+                  {suggestions.map((sg) => (
+                    <button
+                      key={`${sg.label}-${sg.detail ?? ""}`}
+                      type="button"
+                      className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-2)]"
+                      aria-label={`Usar a sugestão ${sg.label}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setMicroText(sg.label);
+                        setSuggestOpen(false);
+                      }}
+                    >
+                      <span className="font-medium">{sg.label}</span>
+                      {sg.detail ? <span className="text-[var(--dim)]"> · {sg.detail}</span> : null}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </span>
+          </Field>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(destMode === "regiao"
+              ? ["Rio Grande do Norte", "Paraíba", "Pernambuco", "Litoral Norte do RN"]
+              : ["Pipa", "João Pessoa", "Pousada Bugaendrus", "Siri Paraíso Hotel"]
+            ).map((example) => (
+              <button
+                key={example}
+                type="button"
+                onClick={() => setMicroText(example)}
+                className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--dim)]"
+              >
+                {example}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Field label="Macrorregião" hint="Só vale se a caixa acima ficar vazia: estado, destino ou casa digitados mandam na pesquisa.">
           <select className={inputCls} value={macro} onChange={(e) => setMacro(e.target.value)} aria-label="Macrorregião">
             {MACROS.map((m) => (
               <option key={m.id} value={m.id}>{m.label}</option>
             ))}
           </select>
-        </Field>
-        <Field label="Microrregião ou cidade" hint="Texto livre: ex. “Pernambuco – região de Porto de Galinhas”.">
-          <input {...FIELDS.searchTrip.microText} className={inputCls} value={microText} onChange={(e) => setMicroText(e.target.value)} />
         </Field>
         <Field label="Teto da viagem (R$, por pessoa)">
           <input {...FIELDS.searchTrip.teto} className={inputCls} type="number" inputMode="numeric" value={teto} onChange={(e) => setTeto(e.target.value)} />
@@ -653,68 +944,171 @@ function SearchSection({
       </form>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
 
-      <form
-        className="mt-6 flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (hotelQuery.trim().length >= 2) hotelSearch.mutate(hotelQuery.trim());
-        }}
-      >
-        <div className="min-w-56 flex-1">
-          <Field label="Procurando uma casa específica? Digite o nome do hotel ou da pousada" hint="Pode digitar com erro — ex.: “Buganha Paradise” acha a Pousada Bugaendrus. A casa encontrada aparece primeiro no leque.">
-            <input {...FIELDS.searchHotels.query} className={inputCls} value={hotelQuery} onChange={(e) => setHotelQuery(e.target.value)} aria-label="Nome do hotel ou pousada" placeholder="Ex.: Siri Paraíso Hotel" />
-          </Field>
-        </div>
-        <GoldButton type="submit" disabled={hotelSearch.isPending}>Buscar casa</GoldButton>
-      </form>
-      {hotelSearchMsg && <p className="mt-2 text-sm text-[var(--dim)]">{hotelSearchMsg}</p>}
-      {hotelMatches.length > 0 && (
-        <ul className="mt-2 space-y-2">
-          {hotelMatches.map((m) => (
-            <li key={m.hotelId}>
-              <button
-                type="button"
-                className="w-full rounded-[10px] border border-[var(--accent)] bg-[var(--surface)] px-4 py-3 text-left"
-                onClick={() => {
-                  setSelectedDest(m.destId);
-                  setPinHotelId(m.hotelId);
-                  setSearchedProfile(profile);
-                  hotelsRef.current?.scrollIntoView({ behavior: "smooth" });
-                }}
-              >
-                <strong>{m.name}</strong>
-                <span className="block text-sm text-[var(--dim)]">{m.tipo ?? ""} · {m.destName} — tocar para ver primeiro no leque</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
       {results && (
-        <div className="mt-8">
+        <div ref={resultsRef} className="mt-8 scroll-mt-4">
           {microNote && <p className="mb-4 rounded-[10px] border border-[var(--warn)] px-4 py-3 text-sm text-[var(--warn)]">{microNote}</p>}
-          {best && <VerdictCard result={best} />}
-          <div className="mt-6 space-y-3">
-            {results.map((r) => (
-              <DestinationRow
-                key={r.destId}
-                result={r}
-                isBest={r.destId === bestId}
-                isSelected={r.destId === selectedDest}
-                onSelect={() => {
-                  setSelectedDest(r.destId);
-                  setPinHotelId(null);
-                }}
-              />
-            ))}
-          </div>
+          {searchInfo?.mode === "regiao" && (
+            <div className="mb-4">
+              <h3 className="font-display text-xl font-semibold">Destaques de {searchInfo.scopeLabel}</h3>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                {scopeResults.length} {scopeResults.length === 1 ? "destino" : "destinos"} na base. Para não poluir a tela, mostramos primeiro o veredito do mais viável e os principais destaques — o restante fica em “Ver todas as opções”, agrupado por estado. Toque em qualquer destino para ver as hospedagens dele.
+              </p>
+            </div>
+          )}
+          {searchInfo?.mode === "destino" && focus && (
+            <div className="mb-4">
+              <h3 className="font-display text-xl font-semibold">Você pediu {focus.name}</h3>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                Fomos direto para lá: ele vem primeiro, com o veredito dele para esta viagem
+                {focus.destId === bestId ? " — e é também o destino mais viável da região." : "."}{" "}
+                Depois vêm só os principais destaques de {searchInfo.scopeLabel} para comparar; o restante fica em “Ver todas as opções”, agrupado por estado — sem misturar outros estados aqui.
+              </p>
+            </div>
+          )}
+          {searchInfo?.mode === "localidade" && searchInfo.focusPlace && (
+            <div className="mb-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+              <h3 className="font-display text-xl font-semibold">Você pediu {searchInfo.focusPlace.label}</h3>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                Seu destino é {searchInfo.focusPlace.label} mesmo — aceito. A base curada da Axis Viaje ainda não
+                cobre hospedagens, restaurantes e passeios de lá, então registramos o seu pedido
+                {searchInfo.focusPlace.pedidoCode ? (
+                  <>
+                    {" "}
+                    (<strong className="text-[var(--text)]">{searchInfo.focusPlace.pedidoCode}</strong>)
+                  </>
+                ) : null}{" "}
+                para a equipe ampliar a base para esta localidade. Enquanto isso, logo abaixo estão os destinos
+                da base mais próximos, ranqueados pela Nota AXIS para esta viagem — toque em qualquer um para ver
+                hospedagens, passeios e restaurantes dele.
+              </p>
+            </div>
+          )}
+          {searchInfo?.mode === "hotel" && focus && (
+            <div className="mb-4">
+              <h3 className="font-display text-xl font-semibold">Você procurou {searchInfo.focusLabel}</h3>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                A casa fica em {focus.name} e vem em destaque logo abaixo, antes das outras opções. Aqui está o veredito do destino para esta viagem; depois vêm só os principais destaques de {searchInfo.scopeLabel}, e o restante fica em “Ver todas as opções”, agrupado por estado.
+              </p>
+            </div>
+          )}
+          {verdict && (
+            <VerdictCard
+              result={verdict}
+              chosen={searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"}
+              chosenLabel={searchInfo?.mode === "hotel" ? searchInfo.focusLabel : null}
+              kicker={
+                searchInfo?.mode === "destino"
+                  ? "O DESTINO QUE VOCÊ PEDIU"
+                  : searchInfo?.mode === "hotel"
+                    ? "A CASA QUE VOCÊ PROCUROU FICA AQUI"
+                    : searchInfo?.mode === "regiao"
+                      ? `DESTINO MAIS VIÁVEL DE ${(searchInfo.scopeLabel ?? "").toUpperCase()}`
+                      : searchInfo?.mode === "localidade"
+                        ? "DESTINO DA BASE MAIS VIÁVEL PERTO DE LÁ"
+                        : "DESTINO MAIS VIÁVEL DA MACRORREGIÃO"
+              }
+            />
+          )}
+          {searchInfo?.mode === "hotel" && (
+            <div className="mt-6">
+              <h3 className="font-display mb-3 text-xl font-semibold">A casa que você procurou</h3>
+              {showPinnedEarly && pinnedHotel ? (
+                <HotelCard hotel={pinnedHotel} token={token} pinned />
+              ) : (
+                <p className="text-sm text-[var(--dim)]">
+                  {hotels.isPending
+                    ? "Carregando a casa que você procurou…"
+                    : "A casa que você procurou vem primeiro no leque de hospedagens, logo abaixo."}
+                </p>
+              )}
+            </div>
+          )}
+          {!showAllOptions ? (
+            <div className="mt-6">
+              <h3 className="font-display text-xl font-semibold">Principais destaques</h3>
+              <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
+                {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
+                  ? `O que você procurou primeiro, e os destaques de ${searchInfo.scopeLabel} para comparar. Nada de outros estados misturados aqui.`
+                  : "Os destinos mais viáveis para esta viagem. O restante fica guardado, agrupado por estado."}
+              </p>
+              <div className="space-y-3">{highlightResults.map(renderDestinationRow)}</div>
+              {hiddenCount > 0 && (
+                <div className="mt-4">
+                  <GhostButton onClick={() => setShowAllOptions(true)} aria-expanded={false}>
+                    Ver todas as opções ({orderedResults?.length ?? 0} destinos, agrupados por estado)
+                  </GhostButton>
+                  <p className="mt-2 text-sm text-[var(--dim)]">
+                    Abre todas de uma vez, separadas por estado: {mainGroup} aberto, os outros estados fechados até você querer olhar um deles.
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="mt-6">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-xl font-semibold">Todas as opções, por estado</h3>
+                <GhostButton onClick={() => setShowAllOptions(false)} aria-expanded={true}>
+                  Mostrar só os destaques
+                </GhostButton>
+              </div>
+              <p className="mb-4 text-sm text-[var(--dim)]">
+                {mainGroup} já vem aberto. Os outros estados ficam fechados: abra só o estado que você quiser olhar.
+              </p>
+              <div className="space-y-4">
+                {groupedResults.map(([label, items]) => {
+                  const open = openGroups.includes(label);
+                  return (
+                    <section key={label} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-label={`${open ? "Fechar" : "Abrir"} as opções de ${label}`}
+                        onClick={() =>
+                          setOpenGroups((prev) =>
+                            open ? prev.filter((l) => l !== label) : [...prev, label],
+                          )
+                        }
+                        className="flex w-full items-center justify-between gap-3 text-left"
+                      >
+                        <span>
+                          <span className="font-display block text-lg font-semibold">{label}</span>
+                          <span className="block text-sm text-[var(--dim)]">
+                            {items.length} {items.length === 1 ? "destino" : "destinos"}
+                            {label === mainGroup
+                              ? searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
+                                ? " · onde fica o que você procurou"
+                                : " · onde fica o destino mais viável"
+                              : ""}
+                          </span>
+                        </span>
+                        <span className="shrink-0 rounded-full border border-[var(--accent)] px-3 py-1 text-sm font-semibold text-[var(--accent-2)]">
+                          {open ? "Fechar" : "Abrir"}
+                        </span>
+                      </button>
+                      {open && <div className="mt-3 space-y-3">{items.map(renderDestinationRow)}</div>}
+                    </section>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <p className="mt-4 text-xs text-[var(--dim)]">{SNAPSHOT_NOTE}</p>
         </div>
       )}
 
       {selectedDest && (
         <div ref={hotelsRef} className="mt-10 scroll-mt-4">
-          <SectionTitle sub={selected ? `Leque de ${selected.name} — reserva direta com a casa, sem passar por OTA.` : undefined}>
+          <SectionTitle
+            sub={
+              selected
+                ? showPinnedEarly
+                  ? `Demais opções de ${selected.name}, ranqueadas pela Nota AXIS — a casa que você procurou já apareceu em destaque acima. Reserva direta com a casa, sem passar por OTA.`
+                  : pinHotelId !== null && selectedDest === searchInfo?.focusDestId
+                    ? `Leque de ${selected.name} — a casa que você procurou vem primeiro; as demais seguem ranqueadas pela Nota AXIS. Reserva direta com a casa, sem passar por OTA.`
+                    : `Leque de ${selected.name} — reserva direta com a casa, sem passar por OTA.`
+                : undefined
+            }
+          >
             Hospedagens
           </SectionTitle>
           {hotels.isPending && <p className="text-sm text-[var(--dim)]">Carregando o leque…</p>}
@@ -722,16 +1116,23 @@ function SearchSection({
           {hotels.data && hotels.data.hotels.length > 0 && (
             <p className="mb-4 text-sm text-[var(--dim)]">
               A base curada da Axis Viaje tem <strong className="text-[var(--text)]">{hotels.data.hotels.length} {hotels.data.hotels.length === 1 ? "opção" : "opções"}</strong>
-              {selected ? <> para {selected.name}</> : null} — todas estão no leque abaixo, ranqueadas pela Nota AXIS. Achou pouco? Peça mais opções no quadro logo depois do leque: o pedido fica registrado e é ele que manda a equipe ampliar a base deste destino.
+              {selected ? <> para {selected.name}</> : null}
+              {showPinnedEarly
+                ? " — a casa que você procurou já veio em destaque acima; as demais estão no leque abaixo, ranqueadas pela Nota AXIS."
+                : " — todas estão no leque abaixo, ranqueadas pela Nota AXIS."}{" "}
+              Achou pouco? Peça mais opções no quadro logo depois do leque: o pedido fica registrado e é ele que manda a equipe ampliar a base deste destino.
             </p>
           )}
           <div className="space-y-4">
-            {hotels.data?.hotels.map((h) => (
+            {lequeHotels.map((h) => (
               <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
             ))}
           </div>
           {hotels.data && hotels.data.hotels.length === 0 && (
             <p className="text-sm text-[var(--dim)]">Ainda não há hospedagens coletadas para este destino.</p>
+          )}
+          {showPinnedEarly && lequeHotels.length === 0 && (
+            <p className="text-sm text-[var(--dim)]">Por enquanto, a casa em destaque acima é a única opção coletada para este destino.</p>
           )}
           {hotels.data && selectedDest && (
             <MoreOptionsRequest
@@ -749,6 +1150,7 @@ function SearchSection({
             destName={selected?.name ?? selectedDest}
             ticketBand={ticketBand}
             token={token}
+            onGoNow={onGoNow}
           />
           <RestaurantsSection
             key={`rest-${selectedDest}`}
@@ -757,6 +1159,7 @@ function SearchSection({
             ticketBand={ticketBand}
             setTicketBand={setTicketBand}
             token={token}
+            onGoNow={onGoNow}
           />
           <ItinerarySection
             key={`itin-${selectedDest}-${searchedParams.nights}-${searchedParams.motivation}`}
@@ -776,27 +1179,63 @@ function SearchSection({
   );
 }
 
-function VerdictCard({ result }: { result: TripResult }) {
+function VerdictCard({
+  result,
+  kicker,
+  chosen,
+  chosenLabel,
+}: {
+  result: TripResult;
+  kicker: string;
+  chosen?: boolean;
+  chosenLabel?: string | null;
+}) {
   const img = result.img ? IMAGES[result.img] : undefined;
+  const [showPhotos, setShowPhotos] = useState(false);
   return (
     <article className="overflow-hidden rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)]">
       {img && <img src={img} alt={result.alt ?? ""} className="h-44 w-full object-cover sm:h-56" />}
       <div className="p-5">
-        <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">DESTINO MAIS VIÁVEL DA REGIÃO</p>
+        <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">{kicker}</p>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
-          <h3 className="font-display text-3xl font-bold">{result.name}</h3>
+          <h3 className="font-display text-3xl font-bold">
+            <button
+              type="button"
+              onClick={() => setShowPhotos((v) => !v)}
+              aria-expanded={showPhotos}
+              className="text-left underline decoration-[var(--accent)] decoration-2 underline-offset-4"
+            >
+              {result.name}
+            </button>
+          </h3>
           <div className="text-right">
             <p className="font-display text-5xl font-extrabold text-[var(--accent-2)]">{result.iamx.toFixed(2)}</p>
             <p className="text-xs text-[var(--dim)]">Score AXIS (0 a 1)</p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <StatusPill status={result.status} />
+          <StatusPill status={result.status} chosen={chosen} />
           <span className="text-sm text-[var(--dim)]">{result.microLabel}</span>
           <span className="text-sm text-[var(--dim)]">
             Custo estimado {fmtBRL(result.custo)} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
           </span>
         </div>
+        {chosen && (
+          <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3 text-sm">
+            {result.status === "APROVADO" ? (
+              <p>
+                Seu destino é <strong>{chosenLabel ?? result.name}</strong> mesmo — aprovado para esta viagem.
+                Hospedagens, restaurantes, passeios e roteiro seguem logo abaixo.
+              </p>
+            ) : (
+              <p>
+                Seu destino é <strong>{chosenLabel ?? result.name}</strong> mesmo — aprovado com reservas. A
+                decisão é sua: não escondemos nem trocamos o seu destino, e hospedagens, restaurantes, passeios e
+                roteiro dele seguem normalmente logo abaixo. As reservas são estas:
+              </p>
+            )}
+          </div>
+        )}
         <ul className="mt-4 space-y-2">
           {result.reasons.map((r) => (
             <li key={r.text} className="flex gap-2 text-sm">
@@ -813,6 +1252,20 @@ function VerdictCard({ result }: { result: TripResult }) {
           </p>
         )}
         {result.snapUsed && result.snapNote && <p className="mt-2 text-sm text-[var(--dim)]">{result.snapNote}</p>}
+        <div className="mt-4">
+          <GhostButton onClick={() => setShowPhotos((v) => !v)} aria-expanded={showPhotos}>
+            {showPhotos ? `Fechar as fotos de ${result.name}` : `Ver fotos de ${result.name} — cidade, praias e pontos turísticos`}
+          </GhostButton>
+        </div>
+        {showPhotos &&
+          (result.media.length > 0 ? (
+            <MediaGallery media={result.media} title={result.name} />
+          ) : (
+            <p className="mt-3 text-sm text-[var(--dim)]">
+              Ainda não temos fotos verificadas de {result.name} na base — a equipe está coletando fotos reais da cidade, das praias e dos pontos turísticos, com fonte e crédito.
+            </p>
+          ))}
+        <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />
       </div>
     </article>
   );
@@ -821,39 +1274,62 @@ function VerdictCard({ result }: { result: TripResult }) {
 function DestinationRow({
   result,
   isBest,
+  isFocus,
   isSelected,
   onSelect,
 }: {
   result: TripResult;
   isBest: boolean;
+  isFocus: boolean;
   isSelected: boolean;
   onSelect: () => void;
 }) {
   const img = result.img ? IMAGES[result.img] : undefined;
+  const [showPhotos, setShowPhotos] = useState(false);
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={`flex w-full items-center gap-4 rounded-[var(--radius)] border bg-[var(--surface)] p-3 text-left ${isSelected ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
-      aria-pressed={isSelected}
-    >
-      {img && <img src={img} alt={result.alt ?? ""} className="h-16 w-20 shrink-0 rounded-[8px] object-cover" />}
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2">
-          <strong>{result.name}</strong>
-          {isBest && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">MAIS VIÁVEL</span>}
-          {!result.inScope && <span className="text-xs text-[var(--dim)]">fora da microrregião digitada</span>}
-        </span>
-        <span className="mt-0.5 block text-sm text-[var(--dim)]">
-          {fmtBRL(result.custo)} · {result.mode === "voo" ? "avião" : result.mode === "carro" ? "carro" : "elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h
-          {result.carImpossible ? " · sem estrada viável: foi de avião" : ""}
-        </span>
-      </span>
-      <span className="shrink-0 text-right">
-        <span className="font-display block text-2xl font-bold text-[var(--accent-2)]">{result.iamx.toFixed(2)}</span>
-        <StatusPill status={result.status} />
-      </span>
-    </button>
+    <div className={`rounded-[var(--radius)] border bg-[var(--surface)] p-3 ${isSelected ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
+      <div className="flex w-full items-center gap-4">
+        <button
+          type="button"
+          onClick={onSelect}
+          className="flex min-w-0 flex-1 items-center gap-4 text-left"
+          aria-pressed={isSelected}
+          aria-label={`Ver hospedagens, passeios e restaurantes de ${result.name}`}
+        >
+          {img && <img src={img} alt={result.alt ?? ""} className="h-16 w-20 shrink-0 rounded-[8px] object-cover" />}
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <strong className="underline decoration-[var(--accent)] decoration-2 underline-offset-4">{result.name}</strong>
+              {isFocus && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">VOCÊ PEDIU</span>}
+              {isBest && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
+            </span>
+            <span className="mt-0.5 block text-sm text-[var(--dim)]">
+              {fmtBRL(result.custo)} · {result.mode === "voo" ? "avião" : result.mode === "carro" ? "carro" : "elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h
+              {result.carImpossible ? " · sem estrada viável: foi de avião" : ""}
+            </span>
+          </span>
+          <span className="shrink-0 text-right">
+            <span className="font-display block text-2xl font-bold text-[var(--accent-2)]">{result.iamx.toFixed(2)}</span>
+            <StatusPill status={result.status} chosen={isFocus} />
+          </span>
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <GhostButton onClick={() => setShowPhotos((v) => !v)} aria-expanded={showPhotos}>
+          {showPhotos ? `Fechar as fotos de ${result.name}` : `Ver fotos de ${result.name}`}
+        </GhostButton>
+        {!isSelected && <GhostButton onClick={onSelect}>Ver hospedagens de {result.name}</GhostButton>}
+      </div>
+      {showPhotos &&
+        (result.media.length > 0 ? (
+          <MediaGallery media={result.media} title={result.name} />
+        ) : (
+          <p className="mt-3 text-sm text-[var(--dim)]">
+            Ainda não temos fotos verificadas de {result.name} na base — a equipe está coletando fotos reais da cidade, das praias e dos pontos turísticos, com fonte e crédito.
+          </p>
+        ))}
+      {showPhotos && <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />}
+    </div>
   );
 }
 
@@ -944,6 +1420,7 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
   const [checkout, setCheckout] = useState("");
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showDetail, setShowDetail] = useState(false);
 
   const contact = useMutation({
     mutationFn: (channel: "whatsapp" | "reserva" | "site" | "telefone" | "email") =>
@@ -980,8 +1457,15 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-xl font-semibold">
-            {hotel.name}
-            {pinned && <span className="ml-2 align-middle rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">A CASA QUE VOCÊ PROCUROU</span>}
+            <button
+              type="button"
+              onClick={() => setShowDetail((v) => !v)}
+              aria-expanded={showDetail}
+              className="text-left underline decoration-[var(--accent)] decoration-2 underline-offset-4"
+            >
+              {hotel.name}
+            </button>
+            {pinned && <span className="mt-1 block w-fit whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">A CASA QUE VOCÊ PROCUROU</span>}
           </h3>
           <p className="text-sm text-[var(--dim)]">{hotel.tipo}</p>
           {hotel.endereco && <p className="text-sm text-[var(--dim)]">{hotel.endereco}</p>}
@@ -1006,6 +1490,27 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
       </div>
 
       {hotel.pq && <p className="mt-2 text-sm text-[var(--dim)]">{hotel.pq}</p>}
+      <div className="mt-3">
+        <GhostButton onClick={() => setShowDetail((v) => !v)} aria-expanded={showDetail}>
+          {showDetail
+            ? `Fechar os detalhes de ${hotel.name}`
+            : hotel.media.length > 0
+              ? `Ver fotos e detalhes de ${hotel.name}`
+              : `Ver detalhes de ${hotel.name}`}
+        </GhostButton>
+      </div>
+      {showDetail && (
+        <div>
+          {hotel.media.length > 0 ? (
+            <MediaGallery media={hotel.media} title={hotel.name} />
+          ) : (
+            <p className="mt-3 text-sm text-[var(--dim)]">
+              Ainda não temos fotos verificadas desta casa na base — a equipe está coletando fotos reais do local (fachada, piscina, quarto e vista), com fonte e crédito. Enquanto isso, peça fotos atuais no contato direto abaixo.
+            </p>
+          )}
+          <RideButtons destName={hotel.name} address={hotel.endereco} lat={hotel.lat} lon={hotel.lon} />
+        </div>
+      )}
       {hotel.ressalvas.length > 0 && (
         <ul className="mt-2 space-y-1">
           {hotel.ressalvas.map((r) => (
@@ -1076,24 +1581,68 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
 // ---------------------------------------------------------------------------
 // Ir agora: live navigation with map + route.
 
-function RouteSection() {
+// Live navigation helpers ("Ir agora" -> "Iniciar navegação"): plain-language
+// distances/times and great-circle distance between two GPS points.
+function haversineM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const R = 6371000;
+  const dla = ((b.lat - a.lat) * Math.PI) / 180;
+  const dlo = ((b.lon - a.lon) * Math.PI) / 180;
+  const h =
+    Math.sin(dla / 2) ** 2 +
+    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dlo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function fmtDistM(m: number): string {
+  if (m < 1000) return `${Math.max(10, Math.round(m / 10) * 10)} m`;
+  return `${(m / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km`;
+}
+
+function fmtRemainingMin(min: number): string {
+  if (min < 60) return `${Math.max(1, Math.round(min))} min`;
+  const h = Math.floor(min / 60);
+  const rest = Math.round(min % 60);
+  return rest > 0 ? `${h}h${String(rest).padStart(2, "0")}` : `${h}h`;
+}
+
+function RouteSection({
+  goNowRequest,
+}: {
+  goNowRequest: { text: string; lat: number | null; lon: number | null; nonce: number } | null;
+}) {
   const [originText, setOriginText] = useState("");
   const [destText, setDestText] = useState("");
+  const [destCoords, setDestCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [mode, setMode] = useState<"driving" | "walking">("driving");
   const [gps, setGps] = useState<{ lat: number; lon: number } | null>(null);
   const [gpsLabel, setGpsLabel] = useState<string | null>(null);
   const [gpsMsg, setGpsMsg] = useState<string | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
+  // Live navigation: watchPosition follows the client along the drawn route.
+  const [navOn, setNavOn] = useState(false);
+  const [navPos, setNavPos] = useState<{ lat: number; lon: number; speedKmh: number | null } | null>(null);
+  const [navMsg, setNavMsg] = useState<string | null>(null);
+  const watchIdRef = useRef<number | null>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const lastNavRef = useRef<{ lat: number; lon: number; at: number } | null>(null);
+  const progressRef = useRef<{ sig: string; value: number }>({ sig: "", value: 0 });
 
   const route = useMutation({
-    mutationFn: (vars: { originText: string; originLat: number | null; originLon: number | null; destText: string }) =>
+    mutationFn: (vars: {
+      originText: string;
+      originLat: number | null;
+      originLon: number | null;
+      destText: string;
+      destLat?: number | null;
+      destLon?: number | null;
+    }) =>
       api.planRoute({
         originText: vars.originText,
         originLat: vars.originLat,
         originLon: vars.originLon,
         destText: vars.destText,
-        destLat: null,
-        destLon: null,
+        destLat: vars.destLat ?? destCoords?.lat ?? null,
+        destLon: vars.destLon ?? destCoords?.lon ?? null,
         mode,
       }),
     onError: () => {},
@@ -1104,7 +1653,15 @@ function RouteSection() {
     onError: () => {},
   });
 
+  const locatingRef = useRef(false);
+
   const runRoute = (originOverride?: { text: string; lat: number | null; lon: number | null }) => {
+    // "Onde eu estou" / "minha localização" in the origin field: use the GPS
+    // position instead of geocoding the phrase as an address.
+    if (!originOverride && !gps && isHereExpression(originText)) {
+      locate();
+      return;
+    }
     const o = originOverride ?? {
       text: gps ? (gpsLabel ?? "Minha localização") : originText,
       lat: gps?.lat ?? null,
@@ -1115,45 +1672,226 @@ function RouteSection() {
     route.mutate({ originText: o.text, originLat: o.lat, originLon: o.lon, destText: destText.trim() });
   };
 
-  const locate = () => {
+  const locate = (destOverride?: { text: string; lat: number | null; lon: number | null }) => {
+    if (locatingRef.current) return;
     if (!("geolocation" in navigator)) {
-      setGpsMsg("Este aparelho não oferece GPS. Digite a origem no campo ao lado.");
+      setGpsMsg(
+        "Este aparelho não oferece localização por GPS, então não consigo saber onde você está. Digite o endereço de origem no campo abaixo, que a rota sai dele.",
+      );
       return;
     }
-    setGpsMsg("Buscando a sua posição…");
+    locatingRef.current = true;
+    setGpsMsg("Buscando onde você está…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        locatingRef.current = false;
         const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         setGps(coords);
+        const finish = (label: string | null) => {
+          setGpsLabel(label);
+          // Show the place name in the origin field — no address to type.
+          setOriginText(label ?? "Minha localização");
+          setGpsMsg(
+            label
+              ? `Você está em: ${label}. A rota sai daqui.`
+              : "Posição encontrada. A rota sai daqui.",
+          );
+          // With a destination already typed (or sent by "Ir agora"), draw
+          // the route right away.
+          const dest = destOverride ?? (destText.trim().length >= 2 ? { text: destText.trim(), lat: destCoords?.lat ?? null, lon: destCoords?.lon ?? null } : null);
+          if (dest) {
+            setMapFailed(false);
+            route.mutate({
+              originText: label ?? "Minha localização",
+              originLat: coords.lat,
+              originLon: coords.lon,
+              destText: dest.text,
+              destLat: dest.lat,
+              destLon: dest.lon,
+            });
+          }
+        };
         reverse.mutate(coords, {
-          onSuccess: (res) => {
-            setGpsLabel(res.label);
-            setGpsMsg(res.label ? `Você está em: ${res.label}.` : "Posição encontrada.");
-            // With a destination already typed, draw the route right away.
-            if (destText.trim().length >= 2) {
-              setMapFailed(false);
-              route.mutate({
-                originText: res.label ?? "Minha localização",
-                originLat: coords.lat,
-                originLon: coords.lon,
-                destText: destText.trim(),
-              });
-            }
-          },
-          onError: () => setGpsMsg("Posição encontrada."),
+          onSuccess: (res) => finish(res.label),
+          onError: () => finish(null),
         });
       },
-      () => setGpsMsg("Não consegui acessar o GPS. Sem a localização, digite a origem no campo ao lado — a rota é calculada do endereço digitado."),
+      () => {
+        locatingRef.current = false;
+        setGps(null);
+        setGpsMsg(
+          "Você não autorizou a localização, então não consigo saber onde você está. Para sair de “onde eu estou”, permita o acesso à localização quando o aparelho perguntar — ou digite o endereço de origem no campo abaixo, que a rota sai dele.",
+        );
+      },
       { enableHighAccuracy: true, timeout: 12000 },
     );
   };
 
+
+  // "Ir agora" from a restaurant/tour card: destination prefilled here; if
+  // the GPS position is already known the route draws immediately, otherwise
+  // we locate first ("onde eu estou") and then draw it.
+  const goNowNonceRef = useRef(0);
+  useEffect(() => {
+    if (!goNowRequest || goNowRequest.nonce === goNowNonceRef.current) return;
+    goNowNonceRef.current = goNowRequest.nonce;
+    setDestText(goNowRequest.text);
+    setDestCoords(
+      goNowRequest.lat !== null && goNowRequest.lon !== null
+        ? { lat: goNowRequest.lat, lon: goNowRequest.lon }
+        : null,
+    );
+    setMapFailed(false);
+    if (gps) {
+      route.mutate({
+        originText: gpsLabel ?? "Minha localização",
+        originLat: gps.lat,
+        originLon: gps.lon,
+        destText: goNowRequest.text,
+        destLat: goNowRequest.lat,
+        destLon: goNowRequest.lon,
+      });
+    } else if (originText.trim().length >= 2 && !isHereExpression(originText)) {
+      route.mutate({
+        originText: originText.trim(),
+        originLat: null,
+        originLon: null,
+        destText: goNowRequest.text,
+        destLat: goNowRequest.lat,
+        destLon: goNowRequest.lon,
+      });
+    } else {
+      locate(goNowRequest);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goNowRequest]);
+
+  const stopNavigation = (message?: string) => {
+    if (watchIdRef.current !== null && "geolocation" in navigator) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+    }
+    watchIdRef.current = null;
+    wakeLockRef.current?.release().catch(() => {});
+    wakeLockRef.current = null;
+    setNavOn(false);
+    if (message) setNavMsg(message);
+  };
+
+  const startNavigation = () => {
+    if (!("geolocation" in navigator)) {
+      setNavMsg(
+        "Este aparelho não oferece localização por GPS, então não consigo acompanhar você na rota aqui dentro. A rota traçada e o passo a passo continuam abaixo — ou navegue pelo Google Maps ou pelo Waze nos botões.",
+      );
+      return;
+    }
+    setNavMsg(null);
+    setNavOn(true);
+    progressRef.current = { sig: "", value: 0 };
+    lastNavRef.current = null;
+    // Keep the screen awake while navigating, when the device allows it.
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+    };
+    nav.wakeLock?.request("screen").then((lock) => { wakeLockRef.current = lock; }).catch(() => {});
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        setGps(coords);
+        const now = Date.now();
+        const last = lastNavRef.current;
+        // Throttle map redraws: update after moving ~8 m or every 4 s.
+        if (last && haversineM(last, coords) < 8 && now - last.at < 4000) return;
+        lastNavRef.current = { ...coords, at: now };
+        setNavPos({
+          ...coords,
+          speedKmh: pos.coords.speed !== null && pos.coords.speed >= 0 ? pos.coords.speed * 3.6 : null,
+        });
+      },
+      () => {
+        stopNavigation(
+          "Você não autorizou a localização, então não consigo acompanhar você na rota aqui dentro. Para navegar no app, permita o acesso à localização quando o aparelho perguntar. A rota traçada e o passo a passo continuam abaixo — ou navegue pelo Google Maps ou pelo Waze nos botões.",
+        );
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 },
+    );
+  };
+
+  // Stop following when the section unmounts.
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null && "geolocation" in navigator) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+      wakeLockRef.current?.release().catch(() => {});
+    };
+  }, []);
+
   const data = route.data;
   const showMap = data?.ok && data.origin && data.dest && !mapFailed;
 
+  // Where the client is along the route: closest path point (progress never
+  // goes backwards), remaining distance/time, next maneuver, off-route flag.
+  const navInfo = (() => {
+    if (!data?.ok || !navPos || data.path.length < 2) return null;
+    const pts = data.path
+      .map(([lat, lon]) => (lat !== undefined && lon !== undefined ? { lat, lon } : null))
+      .filter((pt): pt is { lat: number; lon: number } => pt !== null);
+    if (pts.length < 2) return null;
+    const cum: number[] = [0];
+    for (let i = 1; i < pts.length; i++) {
+      cum.push((cum[i - 1] ?? 0) + haversineM(pts[i - 1] ?? navPos, pts[i] ?? navPos));
+    }
+    const totalPath = cum[cum.length - 1] ?? 0;
+    let closestIdx = 0;
+    let closestDist = Number.POSITIVE_INFINITY;
+    pts.forEach((pt, i) => {
+      const d = haversineM(navPos, pt);
+      if (d < closestDist) {
+        closestDist = d;
+        closestIdx = i;
+      }
+    });
+    const sig = `${data.origin?.lat},${data.origin?.lon}->${data.dest?.lat},${data.dest?.lon}:${pts.length}`;
+    if (progressRef.current.sig !== sig) progressRef.current = { sig, value: 0 };
+    const progress = Math.max(progressRef.current.value, cum[closestIdx] ?? 0);
+    progressRef.current = { sig, value: progress };
+    const remainingM = Math.max(0, totalPath - progress);
+    const remainingMin =
+      totalPath > 0 && data.durationMin !== null
+        ? (data.durationMin * remainingM) / totalPath
+        : null;
+    // Current/next step from cumulative step distances (scaled to the path).
+    const stepsTotal = data.steps.reduce((acc, st) => acc + st.distanceM, 0);
+    const scaledProgress = totalPath > 0 ? (progress / totalPath) * stepsTotal : 0;
+    let stepCum = 0;
+    let currentIdx = data.steps.length - 1;
+    for (let i = 0; i < data.steps.length; i++) {
+      stepCum += data.steps[i]?.distanceM ?? 0;
+      if (scaledProgress < stepCum - 10) {
+        currentIdx = i;
+        break;
+      }
+    }
+    const distToNextM = Math.max(
+      0,
+      totalPath > 0 ? ((stepCum - scaledProgress) / Math.max(stepsTotal, 1)) * totalPath : 0,
+    );
+    const nextStep = data.steps[currentIdx + 1] ?? null;
+    const distToDestM = data.dest ? haversineM(navPos, data.dest) : remainingM;
+    return {
+      remainingM,
+      remainingMin,
+      currentIdx,
+      nextStep,
+      distToNextM,
+      offRoute: closestDist > (mode === "driving" ? 90 : 60),
+      arrived: distToDestM < 60 || remainingM < 50,
+    };
+  })();
+
   return (
     <section className="mb-12">
-      <SectionTitle sub="Navegação do dia a dia, com ou sem viagem: atualize a sua localização, diga o destino e a rota aparece desenhada no mapa, com o passo a passo.">
+      <SectionTitle sub="Navegação do dia a dia, com ou sem viagem: na origem, não precisa digitar o endereço onde você está — escreva “onde eu estou” ou “minha localização”, diga o destino e a rota aparece desenhada no mapa. Depois é só tocar em “Iniciar navegação” e acompanhar aqui dentro do app — ou navegar pelo Google Maps ou pelo Waze, nos botões ao lado da rota.">
         Ir agora
       </SectionTitle>
       <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -1169,15 +1907,29 @@ function RouteSection() {
             runRoute();
           }}
         >
-          <Field label="Origem" hint={gps ? "Usando a sua posição atual (GPS). Digite um endereço para sair de outro ponto." : undefined}>
+          <Field
+            label="Origem"
+            hint={
+              gps
+                ? "Usando a sua posição atual (GPS). Digite um endereço para sair de outro ponto."
+                : "Não precisa digitar o endereço onde você está: escreva “onde eu estou”, “minha localização” ou “aqui”."
+            }
+          >
             <input
               {...FIELDS.planRoute.originText}
               className={inputCls}
-              placeholder={gps ? (gpsLabel ?? "Minha localização") : "Ex.: Praia de Ponta Negra, Natal"}
+              aria-label="Origem: endereço ou onde eu estou"
+              placeholder={gps ? (gpsLabel ?? "Minha localização") : "Ex.: onde eu estou — ou Praia de Ponta Negra, Natal"}
               value={originText}
               onChange={(e) => {
                 setOriginText(e.target.value);
-                if (e.target.value.trim()) setGps(null);
+                if (isHereExpression(e.target.value)) {
+                  // Recognized: turn on the location right away.
+                  locate();
+                } else if (e.target.value.trim()) {
+                  setGps(null);
+                  setGpsLabel(null);
+                }
               }}
             />
           </Field>
@@ -1187,7 +1939,10 @@ function RouteSection() {
               className={inputCls}
               placeholder="Ex.: Praia dos Artistas, Natal"
               value={destText}
-              onChange={(e) => setDestText(e.target.value)}
+              onChange={(e) => {
+                setDestText(e.target.value);
+                setDestCoords(null);
+              }}
             />
           </Field>
           <Field label="Como vai?">
@@ -1207,9 +1962,15 @@ function RouteSection() {
         {data && !data.ok && (
           <div className="mt-4 rounded-[10px] border border-[var(--bad)] px-4 py-3">
             <p role="alert" className="text-sm text-[var(--bad)]">{data.error}</p>
-            <a className="btn-like mt-2 inline-flex items-center rounded-[10px] bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)]" href={data.mapsUrl} target="_blank" rel="noopener">
-              Abrir a rota no Google Maps
-            </a>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <a className="btn-like inline-flex items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--on-accent)]" href={data.mapsUrl} target="_blank" rel="noopener">
+                Navegar no Google Maps
+              </a>
+              <a className="btn-like inline-flex items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--on-accent)]" href={data.wazeUrl} target="_blank" rel="noopener">
+                Navegar no Waze
+              </a>
+            </div>
+            {destText.trim() && <RideButtons destName={destText.trim()} lat={data.dest?.lat} lon={data.dest?.lon} />}
           </div>
         )}
         {data?.ok && (
@@ -1218,13 +1979,95 @@ function RouteSection() {
               <strong>{data.distanceKm?.toLocaleString("pt-BR")} km</strong> · cerca de <strong>{data.durationMin} min</strong>
               <span className="text-[var(--dim)]"> · de {data.originLabel} até {data.destLabel}</span>
             </p>
+            <div className="mt-4 grid gap-2">
+              {!navOn ? (
+                <button
+                  type="button"
+                  onClick={startNavigation}
+                  className="btn-like inline-flex w-full items-center justify-center rounded-[10px] bg-[var(--accent)] px-5 py-3 text-base font-bold text-[var(--on-accent)]"
+                >
+                  Iniciar navegação
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => stopNavigation("Navegação encerrada. A rota traçada e o passo a passo continuam aqui embaixo.")}
+                  className="btn-like inline-flex w-full items-center justify-center rounded-[10px] border border-[var(--bad)] px-5 py-3 text-base font-bold text-[var(--bad)]"
+                >
+                  Encerrar navegação
+                </button>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <a className="btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--accent-2)]" href={data.mapsUrl} target="_blank" rel="noopener">
+                  Navegar no Google Maps
+                </a>
+                <a className="btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--accent-2)]" href={data.wazeUrl} target="_blank" rel="noopener">
+                  Navegar no Waze
+                </a>
+              </div>
+              <p className="text-xs text-[var(--dim)]">
+                “Iniciar navegação” acompanha você aqui dentro do app. No celular, os botões do Google Maps e do Waze abrem o aplicativo correspondente, se estiver instalado; no computador, abrem a versão web. No Waze, a navegação sai de onde você estiver quando ele abrir. Prefere ir de carro de aplicativo? Chame o Uber ou a 99 aqui mesmo:
+              </p>
+              <RideButtons destName={data.destLabel ?? destText.trim()} lat={data.dest?.lat} lon={data.dest?.lon} />
+            </div>
+            {(navOn || navMsg) && (
+              <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3" aria-live="polite">
+                {navOn && !navPos && (
+                  <p className="text-base font-semibold">Buscando a sua posição para navegar… permita o acesso à localização quando o aparelho perguntar.</p>
+                )}
+                {navOn && navPos && navInfo?.arrived && (
+                  <>
+                    <p className="font-display text-2xl font-bold text-[var(--accent-2)]">Você chegou ao destino</p>
+                    <p className="mt-1 text-sm text-[var(--dim)]">{data.destLabel}. Toque em “Encerrar navegação” quando quiser parar o acompanhamento.</p>
+                  </>
+                )}
+                {navOn && navPos && navInfo && !navInfo.arrived && (
+                  <>
+                    <p className="font-display text-2xl font-bold leading-snug">
+                      {navInfo.nextStep
+                        ? `Em ${fmtDistM(navInfo.distToNextM)}: ${navInfo.nextStep.text}`
+                        : `Siga até ${data.destLabel}`}
+                    </p>
+                    <p className="mt-1 text-sm text-[var(--dim)]">
+                      Faltam <strong className="text-[var(--text)]">{fmtDistM(navInfo.remainingM)}</strong>
+                      {navInfo.remainingMin !== null && <> · cerca de <strong className="text-[var(--text)]">{fmtRemainingMin(navInfo.remainingMin)}</strong></>}
+                      {navPos.speedKmh !== null && navPos.speedKmh >= 3 && <> · você está a {Math.round(navPos.speedKmh)} km/h</>}
+                    </p>
+                    {navInfo.offRoute && (
+                      <div className="mt-3">
+                        <p className="text-sm text-[var(--warn)]">Você saiu da rota traçada. Quer que eu recalcule o caminho de onde você está agora?</p>
+                        <div className="mt-2">
+                          <GoldButton
+                            onClick={() => {
+                              setMapFailed(false);
+                              route.mutate({
+                                originText: "Minha localização",
+                                originLat: navPos.lat,
+                                originLon: navPos.lon,
+                                destText: destText.trim().length >= 2 ? destText.trim() : data.destLabel,
+                              });
+                            }}
+                            disabled={route.isPending}
+                          >
+                            {route.isPending ? "Recalculando…" : "Recalcular a rota daqui"}
+                          </GoldButton>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+                {navMsg && <p className="text-sm">{navMsg}</p>}
+              </div>
+            )}
             {showMap && data.origin && data.dest ? (
               <div className="mt-3 overflow-hidden rounded-[10px]">
                 <MapViewer
                   places={[
-                    { label: "Origem", lat: data.origin.lat, lng: data.origin.lon },
+                    ...(navOn && navPos ? [{ label: "Você", lat: navPos.lat, lng: navPos.lon }] : [{ label: "Origem", lat: data.origin.lat, lng: data.origin.lon }]),
                     { label: "Destino", lat: data.dest.lat, lng: data.dest.lon },
                   ]}
+                  center={navOn && navPos ? { lat: navPos.lat, lng: navPos.lon } : undefined}
+                  zoom={navOn && navPos ? 16 : undefined}
                   overlays={[
                     {
                       id: "rota",
@@ -1263,7 +2106,11 @@ function RouteSection() {
             )}
             <ol className="mt-4 space-y-2">
               {data.steps.map((s, i) => (
-                <li key={`${i}-${s.text}`} className="flex gap-3 text-sm">
+                <li
+                  key={`${i}-${s.text}`}
+                  aria-current={navOn && navInfo && i === navInfo.currentIdx ? "step" : undefined}
+                  className={`flex gap-3 rounded-[8px] px-2 py-1.5 text-sm ${navOn && navInfo && i === navInfo.currentIdx ? "bg-[var(--surface-2)] font-semibold" : ""}`}
+                >
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-xs font-bold text-[var(--accent-2)]">{i + 1}</span>
                   <span>
                     {s.text}
@@ -1272,9 +2119,6 @@ function RouteSection() {
                 </li>
               ))}
             </ol>
-            <a className="btn-like mt-4 inline-flex items-center rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)]" href={data.mapsUrl} target="_blank" rel="noopener">
-              Navegar no Google Maps
-            </a>
           </div>
         )}
       </div>

@@ -186,6 +186,51 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
 
   return (
     <div className="space-y-10">
+      {/* Acessos e conversão */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Acessos e conversão</h3>
+        <p className="mb-3 text-sm text-[var(--dim)]">
+          Cada abertura do aplicativo/site conta um acesso (contador agregado, sem identificar visitante). A conversão mostra quantos acessos viraram cadastro — e o funil completo, de acessos a contatos registrados.
+        </p>
+        <div className="overflow-x-auto rounded-[10px] border border-[var(--border)]">
+          <table className="w-full min-w-[520px] text-left text-sm">
+            <thead>
+              <tr className="bg-[var(--surface-2)] text-[var(--dim)]">
+                <th className="px-3 py-2 font-medium">Período</th>
+                <th className="px-3 py-2 font-medium">Acessos</th>
+                <th className="px-3 py-2 font-medium">Cadastros novos</th>
+                <th className="px-3 py-2 font-medium">Conversão acessos → cadastrados</th>
+                <th className="px-3 py-2 font-medium">Pesquisas</th>
+                <th className="px-3 py-2 font-medium">Contatos/reservas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.funnel.periods.map((p) => (
+                <tr key={p.label} className="border-t border-[var(--border)]">
+                  <td className="px-3 py-2 font-medium">{p.label}</td>
+                  <td className="px-3 py-2">{p.acessos}</td>
+                  <td className="px-3 py-2">{p.cadastros}</td>
+                  <td className="px-3 py-2 font-semibold text-[var(--accent-2)]">
+                    {p.conversaoCadastro === null ? "—" : `${p.conversaoCadastro.toLocaleString("pt-BR")}%`}
+                  </td>
+                  <td className="px-3 py-2">{p.pesquisas}</td>
+                  <td className="px-3 py-2">{p.contatos}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-sm text-[var(--dim)]">
+          Funil desde o início: <strong className="text-[var(--text)]">{data.funnel.total.acessos} acessos</strong> →{" "}
+          <strong className="text-[var(--text)]">{data.funnel.total.cadastrados} cadastrados</strong>
+          {data.funnel.total.conversaoCadastro !== null && <> ({data.funnel.total.conversaoCadastro.toLocaleString("pt-BR")}%)</>} →{" "}
+          <strong className="text-[var(--text)]">{data.funnel.total.pesquisas} pesquisas</strong>
+          {data.funnel.total.conversaoPesquisa !== null && <> ({data.funnel.total.conversaoPesquisa.toLocaleString("pt-BR")}% dos cadastrados)</>} →{" "}
+          <strong className="text-[var(--text)]">{data.funnel.total.contatos} contatos/reservas registradas</strong>
+          {data.funnel.total.conversaoContato !== null && <> ({data.funnel.total.conversaoContato.toLocaleString("pt-BR")}% das pesquisas)</>}.
+        </p>
+      </div>
+
       {/* Totals */}
       <div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -359,6 +404,25 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
         )}
       </div>
 
+      {/* Verification pendencies — owner only */}
+      {data.pendencias.length > 0 && (
+        <div>
+          <h3 className="font-display mb-3 text-xl font-semibold">Pendências de verificação</h3>
+          <p className="mb-3 text-sm text-[var(--dim)]">
+            O que a equipe precisa confirmar/coletar: casas fechadas fora do catálogo, status divergentes, taxas a
+            confirmar, localidades pesquisadas fora da base e casas sem localização/contato. Nada disto aparece para
+            o cliente.
+          </p>
+          <ul className="space-y-2">
+            {data.pendencias.map((pendencia) => (
+              <li key={pendencia} className="rounded-[10px] border border-[var(--warn)] px-3 py-2 text-sm">
+                {pendencia}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Score formulas — owner only */}
       <div>
         <h3 className="font-display mb-3 text-xl font-semibold">Como as notas são calculadas (restrito)</h3>
@@ -379,15 +443,20 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
             </p>
           </div>
           <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
-            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de passeios (0–10)</p>
+            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de passeios e restaurantes (0–10) — recalibração de 11/12/2026</p>
             <p className="mt-1">
-              Mesma fórmula dos estabelecimentos: <strong>Nota = (45·S_ext + 15·V_parceria + 20·O_perfil + 20·R_fluxo)/100</strong>, com S_ext em N_ref = 150 (sem nota externa coletada, a reputação entra neutra). O O_perfil usa faixas próprias por tipo de preço publicado: por pessoa ≤ R$ 60 / R$ 60–120 / &gt; R$ 120; por veículo ≤ R$ 400 / R$ 400–800 / &gt; R$ 800; entrada ≤ R$ 30 / R$ 30–60 / &gt; R$ 60 — comparadas à faixa de gasto escolhida pelo cliente. Comissão estimada de 9% sobre o total (preço por pessoa × pessoas, ou o preço do veículo).
+              Para passeio e restaurante <strong>não conta distância nem cansaço</strong>: conta o <strong>desejo</strong> e a <strong>avaliação das pessoas</strong>.
+              <strong> Nota = (55·Reputação + 20·Desejo + 15·Custo-benefício + 10·Confiabilidade)/100</strong>.
             </p>
-          </div>
-          <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
-            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de restaurantes e bares (0–10)</p>
-            <p className="mt-1">
-              S_ext com N_ref = 150. <strong>Nota = (45·S_ext + 15·V_parceria + 20·O_perfil + 20·R_fluxo)/100</strong> — O_perfil compara o ticket médio com a faixa escolhida pelo cliente; R_fluxo é a proximidade ao roteiro (base curada por destino).
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li><strong>Reputação (55):</strong> nota externa (0–5) encolhida para 3,5 conforme o volume (confiança total a partir de 100 avaliações) e esticada para 0–10 (2,5→0 · 5,0→10) — bem avaliado vende alto (8 a 9,5), mal avaliado fica baixo com o motivo no card. Sem nota coletada: neutro 7, nunca zero.</li>
+              <li><strong>Desejo (20):</strong> popularidade pelo volume de avaliações (escala logarítmica, teto em 3.000) ponderada pela nota — muita procura com nota ruim não infla. Sem nota coletada: neutro 6.</li>
+              <li><strong>Custo-benefício (15):</strong> faixa do preço publicado contra a faixa de gasto escolhida pelo cliente (10/6/3); sem preço publicado, 5. Faixas: passeio por pessoa ≤ R$ 60 / R$ 60–120 / &gt; R$ 120; por veículo ≤ R$ 400 / R$ 400–800 / &gt; R$ 800; entrada ≤ R$ 30 / R$ 30–60 / &gt; R$ 60; restaurante pelo ticket médio nas mesmas faixas por pessoa.</li>
+              <li><strong>Confiabilidade (10):</strong> contato direto confirmado — WhatsApp 10 · site+telefone 9 · site ou telefone 8 · só e-mail 5 · nada coletado 3.</li>
+              <li><strong>Parceria na fase 1:</strong> sem parceiros negociados, o peso da parceria é redistribuído nestes componentes — a ausência de parceria nunca baixa a nota. Quando houver parceiros, a parceria entra como componente e os pesos são revistos por você. O campo “fluxo” continua cadastrado, mas não pesa mais na nota.</li>
+            </ul>
+            <p className="mt-2">
+              <strong>Por que as notas saíam baixas antes:</strong> a fórmula anterior era (45·S_ext + 15·V_parceria + 20·O_perfil + 20·R_fluxo)/100 — com V_parceria zerado para todo mundo (15% da nota perdida), R_fluxo medindo distância/proximidade (20%) e a reputação comprimida, o teto prático era ~7,9 e o passeio típico ficava ~5,5. Ninguém compra passeio com avaliação baixa — por isso a recalibração. A nota de hospedagem (acima) não mudou. Comissão estimada de 9% continua só nos registros internos.
             </p>
           </div>
         </div>

@@ -3,7 +3,7 @@
 // catalog (registered by the Axis Viaje team); prices/dishes are only what the
 // houses publish — where nothing was collected, the card says so and why.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FIELDS } from "./fields";
 import { api } from "./api";
@@ -11,16 +11,23 @@ import {
   Field,
   GhostButton,
   GoldButton,
+  MediaGallery,
+  NavButtons,
+  RideButtons,
+  isHereExpression,
   SectionTitle,
   TICKET_BANDS,
   fmtBRL,
   inputCls,
   type Estab,
+  type GoNow,
   type Hotel,
+  type NearbyEstab,
   type Itinerary,
   type ItineraryItem,
   type Tour,
 } from "./ui";
+
 
 function openUrl(url: string) {
   window.open(url, "_blank", "noopener");
@@ -41,11 +48,13 @@ export function ToursSection({
   destName,
   ticketBand,
   token,
+  onGoNow,
 }: {
   destId: string;
   destName: string;
   ticketBand: number;
   token: string | null;
+  onGoNow: GoNow;
 }) {
   const tours = useQuery({
     queryKey: ["tours", destId, ticketBand],
@@ -55,7 +64,7 @@ export function ToursSection({
 
   return (
     <div className="mt-10">
-      <SectionTitle sub={`Passeios cadastrados pela equipe Axis Viaje em ${destName}, ranqueados pela Nota AXIS. Reserva direta com a operadora, sem intermediário.`}>
+      <SectionTitle sub={`Passeios cadastrados pela equipe Axis Viaje em ${destName}, ranqueados pela Nota AXIS. Toque no nome de um passeio para ver fotos reais do lugar e os detalhes. Reserva direta com a operadora, sem intermediário.`}>
         Passeios no destino
       </SectionTitle>
       {tours.isPending && <p className="text-sm text-[var(--dim)]">Carregando os passeios…</p>}
@@ -67,14 +76,15 @@ export function ToursSection({
       )}
       <div className="space-y-4">
         {list.map((t) => (
-          <TourCard key={t.id} tour={t} token={token} />
+          <TourCard key={t.id} tour={t} token={token} destName={destName} onGoNow={onGoNow} />
         ))}
       </div>
     </div>
   );
 }
 
-function TourCard({ tour, token }: { tour: Tour; token: string | null }) {
+function TourCard({ tour, token, destName, onGoNow }: { tour: Tour; token: string | null; destName: string; onGoNow: GoNow }) {
+  const [detailOpen, setDetailOpen] = useState(false);
   const [date, setDate] = useState("");
   const [people, setPeople] = useState("2");
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
@@ -117,17 +127,45 @@ function TourCard({ tour, token }: { tour: Tour; token: string | null }) {
     <article className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="font-display text-xl font-semibold">{tour.name}</h3>
+          <h3 className="font-display text-xl font-semibold">
+            <button
+              type="button"
+              onClick={() => setDetailOpen(!detailOpen)}
+              aria-expanded={detailOpen}
+              className="text-left underline decoration-[var(--accent)] decoration-1 underline-offset-4"
+            >
+              {tour.name}
+            </button>
+          </h3>
           <p className="text-sm text-[var(--dim)]">
             {tour.tipo}
             {tour.operadora ? ` · ${tour.operadora}` : ""}
           </p>
+          <button
+            type="button"
+            onClick={() => setDetailOpen(!detailOpen)}
+            aria-expanded={detailOpen}
+            className="mt-1 text-sm font-medium text-[var(--accent-2)]"
+          >
+            {detailOpen ? "Fechar fotos e detalhes" : tour.media.length > 0 ? "Ver fotos e detalhes do passeio" : "Ver detalhes do passeio"}
+          </button>
         </div>
         <div className="shrink-0 text-right">
           <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{tour.notaAxis.toFixed(1)}</p>
           <p className="text-xs text-[var(--dim)]">Nota AXIS</p>
         </div>
       </div>
+
+      {detailOpen &&
+        (tour.media.length > 0 ? (
+          <MediaGallery media={tour.media} title={tour.name} />
+        ) : (
+          <p className="mt-3 rounded-[10px] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--dim)]">
+            Ainda não temos fotos verificadas deste passeio — a equipe Axis Viaje está coletando fotos reais do lugar com a operadora. Os detalhes e o contato direto estão logo abaixo.
+          </p>
+        ))}
+      {detailOpen && <NavButtons destName={tour.name} address={destName} onGoNow={onGoNow} />}
+      {detailOpen && <RideButtons destName={tour.name} address={destName} />}
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <span>
@@ -239,12 +277,14 @@ export function RestaurantsSection({
   ticketBand,
   setTicketBand,
   token,
+  onGoNow,
 }: {
   destId: string;
   destName: string;
   ticketBand: number;
   setTicketBand: (band: number) => void;
   token: string | null;
+  onGoNow: GoNow;
 }) {
   const estabs = useQuery({
     queryKey: ["estabs", destId, ticketBand],
@@ -275,14 +315,27 @@ export function RestaurantsSection({
       )}
       <div className="space-y-4">
         {list.map((e) => (
-          <RestaurantCard key={e.id} estab={e} token={token} />
+          <RestaurantCard key={e.id} estab={e} token={token} destName={destName} onGoNow={onGoNow} />
         ))}
       </div>
     </div>
   );
 }
 
-function RestaurantCard({ estab, token }: { estab: Estab; token: string | null }) {
+function RestaurantCard({
+  estab,
+  token,
+  destName,
+  onGoNow,
+  alwaysNav,
+}: {
+  estab: Estab & { distanceKm?: number; destName?: string };
+  token: string | null;
+  destName: string;
+  onGoNow: GoNow;
+  alwaysNav?: boolean;
+}) {
+  const [detailOpen, setDetailOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("20:00");
@@ -334,18 +387,62 @@ function RestaurantCard({ estab, token }: { estab: Estab; token: string | null }
     <article className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="font-display text-xl font-semibold">{estab.name}</h3>
+          <h3 className="font-display text-xl font-semibold">
+            <button
+              type="button"
+              onClick={() => setDetailOpen(!detailOpen)}
+              aria-expanded={detailOpen}
+              className="text-left underline decoration-[var(--accent)] decoration-1 underline-offset-4"
+            >
+              {estab.name}
+            </button>
+          </h3>
           <p className="text-sm text-[var(--dim)]">
             {estab.tipo}
             {estab.ticket !== null ? ` · ticket médio ${fmtBRL(estab.ticket)}` : " · ticket a confirmar"}
           </p>
+          {estab.distanceKm !== undefined && (
+            <p className="text-sm font-medium text-[var(--accent-2)]">
+              a {estab.distanceKm.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km de você
+              {estab.destName ? ` · ${estab.destName}` : ""}
+            </p>
+          )}
+          {estab.rExt !== null && (
+            <p className="text-sm text-[var(--dim)]">
+              Nota de quem já foi: {estab.rExt.toLocaleString("pt-BR")}/5
+              {estab.nAval !== null ? ` em ${estab.nAval.toLocaleString("pt-BR")} avaliações` : ""}
+              {estab.fonteNota ? ` (${estab.fonteNota})` : ""}
+            </p>
+          )}
           {estab.endereco && <p className="text-sm text-[var(--dim)]">{estab.endereco}</p>}
+          <button
+            type="button"
+            onClick={() => setDetailOpen(!detailOpen)}
+            aria-expanded={detailOpen}
+            className="mt-1 text-sm font-medium text-[var(--accent-2)]"
+          >
+            {detailOpen ? "Fechar fotos e detalhes" : estab.media.length > 0 ? "Ver fotos e detalhes da casa" : "Ver detalhes da casa"}
+          </button>
         </div>
         <div className="shrink-0 text-right">
           <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{estab.notaAxis.toFixed(1)}</p>
           <p className="text-xs text-[var(--dim)]">Nota AXIS</p>
         </div>
       </div>
+      {detailOpen &&
+        (estab.media.length > 0 ? (
+          <MediaGallery media={estab.media} title={estab.name} />
+        ) : (
+          <p className="mt-3 rounded-[10px] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--dim)]">
+            Ainda não temos fotos verificadas desta casa — a equipe Axis Viaje está coletando fotos reais do lugar. Cardápio, reserva e contato direto estão logo abaixo.
+          </p>
+        ))}
+      {(detailOpen || alwaysNav) && (
+        <NavButtons destName={estab.name} address={estab.endereco ?? destName} lat={estab.lat} lon={estab.lon} onGoNow={onGoNow} />
+      )}
+      {(detailOpen || alwaysNav) && (
+        <RideButtons destName={estab.name} address={estab.endereco ?? destName} lat={estab.lat} lon={estab.lon} />
+      )}
       {estab.pq && <p className="mt-2 text-sm text-[var(--dim)]">{estab.pq}</p>}
       {estab.ressalvas.length > 0 && (
         <ul className="mt-2 space-y-1">
@@ -376,7 +473,7 @@ function RestaurantCard({ estab, token }: { estab: Estab; token: string | null }
                               {m.descricao && <span className="block text-xs text-[var(--dim)]">{m.descricao}</span>}
                             </span>
                             <span className="shrink-0 font-medium text-[var(--accent-2)]">
-                              {m.preco !== null ? fmtBRL(m.preco) : "preço a confirmar"}
+                              {m.preco !== null ? fmtBRL(m.preco) : "sob consulta"}
                             </span>
                           </li>
                         ))}
@@ -485,6 +582,239 @@ function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00`);
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+// ---------------------------------------------------------------------------
+// Restaurantes perto de você: radius search around where the person is
+// (GPS, "onde eu estou/minha localização", or a typed place), 5 km by
+// default, adjustable to 2/5/10 km. Nearest first, Nota AXIS on each card,
+// distance on each card, highlights first and the rest behind
+// "Ver todas as opções". Houses without a confirmed location never enter
+// with an invented distance — the section says how many are still out.
+
+export function NearbyRestaurantsSection({
+  token,
+  ticketBand,
+  setTicketBand,
+  onGoNow,
+}: {
+  token: string | null;
+  ticketBand: number;
+  setTicketBand: (band: number) => void;
+  onGoNow: GoNow;
+}) {
+  const [placeText, setPlaceText] = useState("");
+  const [radiusKm, setRadiusKm] = useState(5);
+  const [gps, setGps] = useState<{ lat: number; lon: number } | null>(null);
+  const [gpsMsg, setGpsMsg] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const locatingRef = useRef(false);
+
+  const search = useMutation({
+    mutationFn: (vars: { lat: number | null; lon: number | null; placeText: string; radiusKm: number }) =>
+      api.nearbyRestaurants({ ...vars, ticketBand }),
+    onSuccess: () => setShowAll(false),
+    onError: () => {},
+  });
+
+  const locateAndSearch = (radius: number) => {
+    if (locatingRef.current) return;
+    if (!("geolocation" in navigator)) {
+      setGpsMsg(
+        "Este aparelho não oferece localização por GPS, então não consigo saber onde você está. Digite o bairro, a cidade ou o endereço no campo acima, que procuro ao redor dele.",
+      );
+      return;
+    }
+    locatingRef.current = true;
+    setGpsMsg("Buscando onde você está…");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        locatingRef.current = false;
+        const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        setGps(coords);
+        setGpsMsg(null);
+        search.mutate({ lat: coords.lat, lon: coords.lon, placeText: "", radiusKm: radius });
+      },
+      () => {
+        locatingRef.current = false;
+        setGpsMsg(
+          "Você não autorizou a localização, então não consigo saber onde você está. Para procurar perto de você, permita o acesso à localização quando o aparelho perguntar — ou digite o bairro, a cidade ou o endereço no campo acima.",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 12000 },
+    );
+  };
+
+  const runSearch = (radius: number) => {
+    const typed = placeText.trim();
+    if (!typed || isHereExpression(typed)) {
+      if (gps) search.mutate({ lat: gps.lat, lon: gps.lon, placeText: "", radiusKm: radius });
+      else locateAndSearch(radius);
+      return;
+    }
+    search.mutate({ lat: null, lon: null, placeText: typed, radiusKm: radius });
+  };
+
+  const data = search.data;
+  const list: NearbyEstab[] = data?.ok ? data.restaurants : [];
+  const highlights = list.slice(0, 3);
+  const rest = list.slice(3);
+
+  return (
+    <section className="mb-12">
+      <SectionTitle sub="Está num lugar e quer comer perto? Procuramos os restaurantes da base ao redor de onde você está — 5 km por padrão, do mais perto para o mais longe, com a Nota AXIS para ajudar a escolher.">
+        Restaurantes perto de você
+      </SectionTitle>
+      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <Field
+          label="Onde você está"
+          hint="Deixe vazio ou escreva “onde eu estou” / “minha localização” para usar o GPS — ou digite bairro, cidade ou endereço."
+        >
+          <input
+            {...FIELDS.nearbyRestaurants.placeText}
+            className={inputCls}
+            value={placeText}
+            onChange={(e) => setPlaceText(e.target.value)}
+            aria-label="Onde você está — bairro, cidade ou endereço"
+            placeholder="Onde eu estou — ou digite bairro, cidade ou endereço"
+          />
+        </Field>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <p className="mb-2 text-sm font-medium">Raio de busca</p>
+            <div className="flex gap-2" role="group" aria-label="Raio de busca em quilômetros">
+              {[2, 5, 10].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={radiusKm === r}
+                  onClick={() => {
+                    setRadiusKm(r);
+                    if (data?.ok) runSearch(r);
+                  }}
+                  className={`rounded-full px-4 py-2 text-sm font-medium ${radiusKm === r ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)]"}`}
+                >
+                  {r} km
+                </button>
+              ))}
+            </div>
+          </div>
+          <Field label="Faixa de gasto por pessoa">
+            <select
+              className={inputCls}
+              value={ticketBand}
+              onChange={(e) => setTicketBand(Number(e.target.value))}
+              aria-label="Faixa de gasto por pessoa (perto de você)"
+            >
+              {TICKET_BANDS.map((t) => (
+                <option key={t.id} value={t.id}>{t.label}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <GoldButton onClick={() => runSearch(radiusKm)} disabled={search.isPending}>
+            {search.isPending ? "Procurando…" : `Procurar restaurantes a até ${radiusKm} km`}
+          </GoldButton>
+          <GhostButton
+            onClick={() => {
+              setPlaceText("");
+              locateAndSearch(radiusKm);
+            }}
+          >
+            Usar minha localização (GPS)
+          </GhostButton>
+        </div>
+        {gpsMsg && <p className="mt-3 text-sm text-[var(--dim)]">{gpsMsg}</p>}
+        {search.isError && (
+          <p role="alert" className="mt-3 text-sm text-[var(--bad)]">
+            A procura falhou. Confira a conexão e tente de novo.
+          </p>
+        )}
+        {data && !data.ok && data.error && (
+          <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{data.error}</p>
+        )}
+      </div>
+
+      {data?.ok && data.center && (
+        <div className="mt-6">
+          <h3 className="font-display text-xl font-semibold">
+            Restaurantes a até {data.radiusKm} km de {data.center.label}
+          </h3>
+          <p className="mb-4 mt-1 text-sm text-[var(--dim)]">
+            {list.length === 0
+              ? "Nenhuma casa da base dentro deste raio."
+              : `${list.length} ${list.length === 1 ? "casa encontrada" : "casas encontradas"}, do mais perto para o mais longe — a Nota AXIS ajuda a escolher. Distância em linha reta; a rota com ruas está nos botões de cada card.`}
+          </p>
+          {list.length === 0 && data.nearest.length > 0 && (
+            <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-sm">
+                A casa cadastrada mais próxima é <strong>{data.nearest[0]?.name}</strong>
+                {data.nearest[0] ? (
+                  <>
+                    , a {data.nearest[0].distanceKm.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km
+                    daqui ({data.nearest[0].destName}).
+                  </>
+                ) : (
+                  "."
+                )}
+              </p>
+              {data.radiusKm < 10 && (
+                <div className="mt-3">
+                  <GoldButton
+                    onClick={() => {
+                      setRadiusKm(10);
+                      runSearch(10);
+                    }}
+                  >
+                    Ampliar a procura para 10 km
+                  </GoldButton>
+                </div>
+              )}
+              <div className="mt-4 space-y-4">
+                {data.nearest.map((e) => (
+                  <RestaurantCard key={e.id} estab={e} token={token} destName={e.destName} onGoNow={onGoNow} alwaysNav />
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="space-y-4">
+            {highlights.map((e) => (
+              <RestaurantCard key={e.id} estab={e} token={token} destName={e.destName} onGoNow={onGoNow} alwaysNav />
+            ))}
+          </div>
+          {rest.length > 0 && !showAll && (
+            <div className="mt-4">
+              <GhostButton onClick={() => setShowAll(true)} aria-expanded={false}>
+                Ver todas as opções ({list.length} casas neste raio)
+              </GhostButton>
+            </div>
+          )}
+          {rest.length > 0 && showAll && (
+            <>
+              <div className="mt-4 space-y-4">
+                {rest.map((e) => (
+                  <RestaurantCard key={e.id} estab={e} token={token} destName={e.destName} onGoNow={onGoNow} alwaysNav />
+                ))}
+              </div>
+              <div className="mt-4">
+                <GhostButton onClick={() => setShowAll(false)} aria-expanded={true}>
+                  Mostrar só os destaques
+                </GhostButton>
+              </div>
+            </>
+          )}
+          {data.semLocalizacao > 0 && (
+            <p className="mt-4 text-xs text-[var(--dim)]">
+              {data.semLocalizacao} {data.semLocalizacao === 1 ? "casa da base ainda não tem" : "casas da base ainda não têm"}{" "}
+              localização confirmada e por isso não entram nesta procura — a equipe está confirmando os endereços.
+              Elas continuam aparecendo na lista do destino.
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function ItinerarySection({
@@ -843,6 +1173,7 @@ export function ItinerarySection({
                             <GhostButton onClick={() => void reserveItem(item, "telefone")}>Ligar</GhostButton>
                           )}
                         </div>
+                        {item.kind !== "livre" && <RideButtons destName={item.title} address={destName} />}
                         {recordMsg[item.id] && <p role="status" className="mt-2 text-sm text-[var(--ok)]">{recordMsg[item.id]}</p>}
                       </article>
                     ))}
