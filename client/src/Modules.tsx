@@ -22,7 +22,6 @@ import {
   type Tour,
 } from "./ui";
 
-
 function openUrl(url: string) {
   window.open(url, "_blank", "noopener");
 }
@@ -56,7 +55,7 @@ export function ToursSection({
 
   return (
     <div className="mt-10">
-      <SectionTitle sub={`Passeios cadastrados pela equipe Axis Viaje em ${destName}, ranqueados pela Nota AXIS. Reserva direta com a operadora — ao tocar num contato, a sua indicação fica registrada com o código do passeio.`}>
+      <SectionTitle sub={`Passeios cadastrados pela equipe Axis Viaje em ${destName}, ranqueados pela Nota AXIS. Reserva direta com a operadora, sem intermediário.`}>
         Passeios no destino
       </SectionTitle>
       {tours.isPending && <p className="text-sm text-[var(--dim)]">Carregando os passeios…</p>}
@@ -90,14 +89,14 @@ function TourCard({ tour, token }: { tour: Tour; token: string | null }) {
         date: date || null,
         people: Math.max(1, Number(people) || 1),
       }),
-    onError: () => setError("Não consegui registrar a indicação agora. O contato continua disponível — tente de novo em instantes."),
+    onError: () => setError("Não consegui registrar o contato agora. Ele continua disponível — tente de novo em instantes."),
   });
 
   const openContact = (channel: "whatsapp" | "site" | "telefone" | "email") => {
     contact.mutate(channel, {
       onSuccess: (res) => {
         if (!res.ok) {
-          setError(res.error ?? "Não consegui registrar a indicação.");
+          setError(res.error ?? "Não consegui registrar o contato.");
           return;
         }
         setError(null);
@@ -219,11 +218,11 @@ function TourCard({ tour, token }: { tour: Tour; token: string | null }) {
         )}
       </div>
       <p className="mt-2 text-xs text-[var(--dim)]">
-        Reserva direta com a operadora, sem intermediário — a Axis Viaje registra a sua indicação com o código do passeio para a gestão interna.
+        Reserva direta com a operadora, sem intermediário.
       </p>
       {record && (
         <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
-          Indicação registrada: {record.code} · código do passeio {record.voucherCode}. Apresente o código ao falar com a operadora.
+          Contato registrado: {record.code}. Ao falar com a operadora, mencione o código {record.voucherCode}.
         </p>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-[var(--bad)]">{error}</p>}
@@ -464,11 +463,11 @@ function RestaurantCard({ estab, token }: { estab: Estab; token: string | null }
         )}
       </div>
       <p className="mt-2 text-xs text-[var(--dim)]">
-        Reserva antecipada direto com a casa: a mensagem já vai com restaurante, data, horário e número de pessoas, e a indicação fica registrada com o código da casa.
+        Reserva antecipada direto com a casa: a mensagem já vai com restaurante, data, horário e número de pessoas.
       </p>
       {record && (
         <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
-          Reserva registrada: {record.code} · código da casa {record.voucherCode}. A confirmação é da casa, na conversa direta.
+          Reserva registrada: {record.code}. Ao falar com a casa, mencione o código {record.voucherCode}. A confirmação é da casa, na conversa direta.
         </p>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-[var(--bad)]">{error}</p>}
@@ -637,7 +636,7 @@ export function ItinerarySection({
       if (item.kind === "passeio") {
         const res = await api.registerTourContact({ token, tourId: item.refId, channel, date, people: peopleNum });
         if (!res.ok) throw new Error(res.error ?? "falha");
-        setRecordMsg({ ...recordMsg, [item.id]: `Indicação registrada: ${res.code} · código ${res.voucherCode}` });
+        setRecordMsg({ ...recordMsg, [item.id]: `Contato registrado: ${res.code} · código ${res.voucherCode}` });
         const url =
           channel === "whatsapp" && item.whats
             ? `https://wa.me/${item.whats}?text=${encodeURIComponent(res.message ?? "")}`
@@ -673,7 +672,7 @@ export function ItinerarySection({
         if (url) openUrl(url);
       }
     } catch {
-      setError("Não consegui registrar a indicação agora. Tente de novo em instantes.");
+      setError("Não consegui registrar o contato agora. Tente de novo em instantes.");
     }
   };
 
@@ -688,7 +687,7 @@ export function ItinerarySection({
         checkout: startDate ? addDays(startDate, data.nights) : null,
       });
       if (!res.ok) throw new Error(res.error ?? "falha");
-      setRecordMsg({ ...recordMsg, hotel: `Indicação registrada: ${res.code} · código da casa ${res.voucherCode}` });
+      setRecordMsg({ ...recordMsg, hotel: `Contato registrado: ${res.code} · código ${res.voucherCode}` });
       const url =
         channel === "whatsapp" && data.hotel.whats
           ? `https://wa.me/${data.hotel.whats}?text=${encodeURIComponent(res.message ?? "")}`
@@ -701,7 +700,7 @@ export function ItinerarySection({
                 : null;
       if (url) openUrl(url);
     } catch {
-      setError("Não consegui registrar a indicação da hospedagem agora. Tente de novo.");
+      setError("Não consegui registrar o contato da hospedagem agora. Tente de novo.");
     }
   };
 

@@ -29,7 +29,6 @@ import { InstallAppSection } from "./pwa";
 import { OwnerSection } from "./Owner";
 import { ItinerarySection, RestaurantsSection, ToursSection } from "./Modules";
 
-
 const SNAPSHOT_NOTE =
   "Preços de voo com snapshot: Decolar, consultados em 10/12/2026 para a janela de 12–16/02/2027 saindo de Fortaleza. Diárias: snapshot Agoda e fontes oficiais, mesma consulta. Para outras origens, tempos e custos são estimados pela distância — confira sempre no contato direto.";
 
@@ -266,7 +265,7 @@ function AccountSection({
 
   return (
     <section className="mb-10 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-5">
-      <SectionTitle sub="Primeiro passo: com a conta criada, as suas pesquisas e indicações ficam registradas e você entra de qualquer aparelho.">
+      <SectionTitle sub="Primeiro passo: com a conta criada, as suas pesquisas e reservas ficam registradas e você entra de qualquer aparelho.">
         Crie o seu cadastro
       </SectionTitle>
       <div className="mb-4 flex gap-2">
@@ -715,7 +714,7 @@ function SearchSection({
 
       {selectedDest && (
         <div ref={hotelsRef} className="mt-10 scroll-mt-4">
-          <SectionTitle sub={selected ? `Leque de ${selected.name} — reserva direta com a casa, sem passar por OTA. Ao tocar num contato, a sua indicação fica registrada com o código da casa.` : undefined}>
+          <SectionTitle sub={selected ? `Leque de ${selected.name} — reserva direta com a casa, sem passar por OTA.` : undefined}>
             Hospedagens
           </SectionTitle>
           {hotels.isPending && <p className="text-sm text-[var(--dim)]">Carregando o leque…</p>}
@@ -949,14 +948,14 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
   const contact = useMutation({
     mutationFn: (channel: "whatsapp" | "reserva" | "site" | "telefone" | "email") =>
       api.registerContact({ token, hotelId: hotel.id, channel, checkin: checkin || null, checkout: checkout || null }),
-    onError: () => setError("Não consegui registrar a indicação agora. O contato continua disponível — tente de novo em instantes."),
+    onError: () => setError("Não consegui registrar o contato agora. Ele continua disponível — tente de novo em instantes."),
   });
 
   const openContact = (channel: "whatsapp" | "reserva" | "site" | "telefone" | "email") => {
     contact.mutate(channel, {
       onSuccess: (res) => {
         if (!res.ok) {
-          setError(res.error ?? "Não consegui registrar a indicação.");
+          setError(res.error ?? "Não consegui registrar o contato.");
           return;
         }
         setError(null);
@@ -1062,11 +1061,11 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
         )}
       </div>
       <p className="mt-2 text-xs text-[var(--dim)]">
-        Reserva direta com a casa — ao tocar num contato, a Axis Viaje registra a sua indicação com o código da casa para a gestão interna.
+        Reserva direta com a casa, sem intermediário.
       </p>
       {record && (
         <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
-          Indicação registrada: {record.code} · código da casa {record.voucherCode}. Apresente o código ao falar com a casa.
+          Contato registrado: {record.code}. Ao falar com a casa, mencione o código {record.voucherCode}.
         </p>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-[var(--bad)]">{error}</p>}
