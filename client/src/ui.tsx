@@ -2,6 +2,66 @@ import type { ReactNode } from "react";
 import { api, type ApiResponse } from "./api";
 
 import heroImg from "./assets/hero.jpg";
+import logoLockupImg from "./assets/logo-lockup.webp";
+import logoSymbolImg from "./assets/logo-symbol.webp";
+import logoSymbol512 from "./assets/logo-symbol-512.png";
+import logoSymbol180 from "./assets/logo-symbol-180.png";
+
+// Official Axis Viaje logomark (chosen by the owner): golden compass with a
+// route arc, rising sun and waves on dark navy, AXIS VIAJE in golden serif.
+// logo-axis-viaje.webp in assets/ is the original file; lockup/symbol are
+// tight crops of that same artwork for the hero, footer and favicon.
+export const LOGO_LOCKUP = logoLockupImg;
+export const LOGO_SYMBOL = logoSymbolImg;
+
+/** Point the page favicon / touch icon at the compass symbol. */
+export function installBrandIcons() {
+  const set = (rel: string, href: string, type?: string) => {
+    let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = rel;
+      document.head.appendChild(link);
+    }
+    if (type) link.type = type;
+    link.href = href;
+  };
+  set("icon", logoSymbol512, "image/png");
+  set("apple-touch-icon", logoSymbol180, "image/png");
+}
+
+/** Brand hero: the full lockup (symbol + name) at the top of the page. */
+export function BrandHero() {
+  return (
+    <header className="flex flex-col items-center pb-2 pt-6 text-center">
+      <img
+        src={LOGO_LOCKUP}
+        alt="Axis Viaje — bússola dourada com rota, sol nascente e ondas"
+        className="w-60 max-w-full rounded-[var(--radius)] shadow-[0_18px_50px_rgba(0,0,0,0.45)] sm:w-72"
+        style={{ border: "1px solid rgba(201,162,39,0.45)" }}
+      />
+    </header>
+  );
+}
+
+/** Brand footer: compass symbol + name, closing the page. */
+export function BrandFooter() {
+  return (
+    <footer className="mt-14 flex flex-col items-center gap-3 border-t border-[var(--border)] pt-8 text-center">
+      <img
+        src={LOGO_SYMBOL}
+        alt=""
+        className="h-16 w-16 rounded-xl"
+        style={{ border: "1px solid rgba(201,162,39,0.45)" }}
+      />
+      <p className="font-display text-lg font-semibold tracking-[0.35em] text-[var(--accent-2)]">AXIS VIAJE</p>
+      <p className="max-w-md text-xs text-[var(--dim)]">
+        Curadoria de viagens com descanso de verdade: destinos avaliados pelo método AXIS, hospedagem com reserva
+        direta, passeios, restaurantes e roteiro dia a dia.
+      </p>
+    </footer>
+  );
+}
 import recifeImg from "./assets/recife.jpg";
 import natalImg from "./assets/natal.jpg";
 import pipaImg from "./assets/pipa.jpg";
