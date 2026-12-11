@@ -475,7 +475,6 @@ function notaHotel(
   const notaAxis = (50 * sExt + 15 * aParc + 20 * fTarifa + 15 * lAcesso) / 100;
   const ressalvas: string[] = [];
   if (nAval < 30) ressalvas.push(`Poucas avaliações externas (${nAval}) — a reputação entra no cálculo com cautela.`);
-  if (!h.voucher) ressalvas.push("Ainda não é parceiro Axis Viaje — a indicação é registrada, mas a comissão depende de acordo com a casa.");
   if (h.diaria === null) ressalvas.push("Diária não encontrada nas fontes consultadas — o preço é cotado direto com a casa.");
   if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para este estabelecimento.");
   return { notaAxis: Math.round(notaAxis * 100) / 100, band, ressalvas };
@@ -520,7 +519,6 @@ function notaTour(t: TourRow, ticketBand: number): { notaAxis: number; ressalvas
   const ressalvas: string[] = [];
   if (t.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
   else if (nAval < 50) ressalvas.push(`Poucas avaliações externas (${nAval}) — reputação tratada com cautela.`);
-  if (!t.parceiro) ressalvas.push("Ainda não é parceiro Axis Viaje — a indicação é registrada, mas a comissão depende de acordo com a operadora.");
   if (t.preco === null) ressalvas.push("Preço não publicado pela operadora — cotação no contato direto.");
   if (t.precoTipo === "veiculo") ressalvas.push("Preço publicado por veículo, não por pessoa.");
   if (!t.site && !t.whats && !t.tel) ressalvas.push("Contato direto ainda não coletado para esta operadora.");
@@ -658,7 +656,6 @@ const hotelSchema = z.object({
   nota: z.number().nullable(),
   aval: z.number().nullable(),
   fonteNota: z.string().nullable(),
-  voucher: z.string().nullable(),
   site: z.string().nullable(),
   reserva: z.string().nullable(),
   tel: z.string().nullable(),
@@ -689,8 +686,6 @@ const tourSchema = z.object({
   whats: z.string().nullable(),
   tel: z.string().nullable(),
   email: z.string().nullable(),
-  voucher: z.string().nullable(),
-  parceiro: z.boolean(),
   rExt: z.number().nullable(),
   nAval: z.number().nullable(),
   fonteNota: z.string().nullable(),
@@ -715,8 +710,6 @@ const establishmentSchema = z.object({
   name: z.string(),
   tipo: z.string().nullable(),
   ticket: z.number().nullable(),
-  parceiro: z.boolean(),
-  voucher: z.string().nullable(),
   site: z.string().nullable(),
   whats: z.string().nullable(),
   tel: z.string().nullable(),
@@ -737,7 +730,7 @@ function publicTour(t: TourRow, ticketBand: number) {
     destId: t.destId,
     name: t.name,
     tipo: t.tipo,
-    descricao: t.descricao,
+    descricao: cleanPublicText(t.descricao),
     preco: t.preco,
     precoTipo: t.precoTipo,
     duracao: t.duracao,
@@ -748,12 +741,10 @@ function publicTour(t: TourRow, ticketBand: number) {
     whats: t.whats,
     tel: t.tel,
     email: t.email,
-    voucher: tourVoucher(t),
-    parceiro: t.parceiro === 1,
     rExt: t.rExt,
     nAval: t.nAval,
     fonteNota: t.fonteNota,
-    pq: t.pq,
+    pq: cleanPublicText(t.pq),
     fonte: t.fonte,
     fonteUrl: t.fonteUrl,
     notaAxis: s.notaAxis,
@@ -942,11 +933,46 @@ const BRAND_REPLACEMENTS: Array<[string, string]> = [
   ["parceira da AXIS,", "parceira da Axis Viaje,"],
 ];
 
+// Commercial-confidentiality rule (owner, 11/12/2026): partnership and
+// commission are internal business information and never appear to clients —
+// not in lodging/restaurant/tour cards, not in ressalvas/alerts. Public
+// ressalvas carry only client-facing reasons (few reviews, price outside the
+// chosen profile, unverified rating, no direct contact, distance).
+// Partnership/commission live only in the Owner Area and internal records.
+// cleanPublicText strips any such mention from catalog texts (seeded or
+// owner-edited) before they reach a client; rebrandText applies it to stored
+// texts on every seedCatalog run as well.
+const COMMERCIAL_REPLACEMENTS: Array<[string, string]> = [
+  [" — ainda não parceiro.", "."],
+  [" — ainda não parceira.", "."],
+  [", ainda não parceiro.", "."],
+  [", ainda não parceira.", "."],
+  [" — casa parceira da Axis Viaje.", "."],
+  [", parceira da Axis Viaje,", ","],
+  [", parceiro da Axis Viaje,", ","],
+  ["pousada parceira ", "pousada "],
+  ["da pousada-piloto da Axis Viaje", "da Pousada Bugaendrus Paradise"],
+  ["A pousada do projeto — caso-piloto da Axis Viaje: nota", "Nota"],
+  ["a Pousada Bugaendrus, o destino-piloto da Axis Viaje", "a Pousada Bugaendrus Paradise"],
+];
+
+function cleanPublicText(text: string | null): string | null {
+  if (!text) return text;
+  let out = text;
+  for (const [from, to] of COMMERCIAL_REPLACEMENTS) out = out.split(from).join(to);
+  // Backstop: drop any remaining sentence that mentions partnership,
+  // commission or the internal pilot program.
+  const sentences = out.split(/(?<=\.)\s+/);
+  const kept = sentences.filter((sentence) => !/parceir|comiss|caso-piloto|destino-piloto|pousada-piloto/i.test(sentence));
+  out = kept.join(" ").trim();
+  return out === "" ? null : out;
+}
+
 function rebrandText(text: string | null): string | null {
   if (!text) return text;
   let out = text;
   for (const [from, to] of BRAND_REPLACEMENTS) out = out.split(from).join(to);
-  return out;
+  return cleanPublicText(out);
 }
 
 async function applyBrandRename(db: Db): Promise<number> {
@@ -1445,7 +1471,7 @@ export const Actions = {
           // (e.g. "Não há voo direto FOR→JPA..."). It is only meaningful when
           // that snapshot actually drove this result — for any other origin
           // (Natal, GPS, free text) it must not leak into the verdict.
-          snapNote: auto.snapUsed ? d.snapNote : null,
+          snapNote: auto.snapUsed ? cleanPublicText(d.snapNote) : null,
           flight:
             auto.snapUsed && d.snap
               ? { preco: d.snap.preco, cia: d.snap.cia, esc: d.snap.esc, idaTxt: d.snap.idaTxt, voltaTxt: d.snap.voltaTxt }
@@ -1527,7 +1553,6 @@ export const Actions = {
             nota: h.nota,
             aval: h.aval,
             fonteNota: h.fonteNota,
-            voucher: h.voucher,
             site: h.site,
             reserva: h.reserva,
             tel: h.tel,
@@ -1536,7 +1561,7 @@ export const Actions = {
             email: h.email,
             agoda: h.agoda,
             endereco: h.endereco,
-            pq: h.pq,
+            pq: cleanPublicText(h.pq),
             notaAxis: s.notaAxis,
             band: s.band,
             ressalvas: s.ressalvas,
@@ -1619,7 +1644,6 @@ export const Actions = {
           const ressalvas: string[] = [];
           if (e.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
           else if ((e.nAval ?? 0) < 50) ressalvas.push(`Poucas avaliações externas (${e.nAval ?? 0}) — reputação tratada com cautela.`);
-          if (!e.parceiro) ressalvas.push("Ainda não é parceiro Axis Viaje — a indicação é registrada, mas a comissão depende de acordo com a casa.");
           if (e.fluxo === null) ressalvas.push("Distância ao seu roteiro ainda não medida.");
           if (menu.length === 0) ressalvas.push("Cardápio a confirmar com a casa — nenhum prato/preço publicado foi coletado para esta casa.");
           else if (menu.every((m) => m.preco === null)) ressalvas.push("Pratos publicados sem preços — valores a confirmar com a casa.");
@@ -1630,8 +1654,6 @@ export const Actions = {
             name: e.name,
             tipo: e.tipo,
             ticket: e.ticket,
-            parceiro: e.parceiro === 1,
-            voucher: e.voucher ?? tourVoucher(e),
             site: e.site,
             whats: e.whats,
             tel: e.tel,
@@ -1640,7 +1662,7 @@ export const Actions = {
             cardapioFonte: e.cardapioFonte,
             cardapioUrl: e.cardapioUrl,
             notaAxis: notaEstab(e, args.ticketBand),
-            pq: e.pq,
+            pq: cleanPublicText(e.pq),
             ressalvas,
             menu,
           };
@@ -1952,8 +1974,6 @@ export const Actions = {
           name: e.name,
           tipo: e.tipo,
           ticket: e.ticket,
-          parceiro: e.parceiro === 1,
-          voucher: e.voucher ?? tourVoucher(e),
           site: e.site,
           whats: e.whats,
           tel: e.tel,
@@ -1962,7 +1982,7 @@ export const Actions = {
           cardapioFonte: e.cardapioFonte,
           cardapioUrl: e.cardapioUrl,
           notaAxis: notaEstab(e, band),
-          pq: e.pq,
+          pq: cleanPublicText(e.pq),
           ressalvas: [] as string[],
           menu: (menuByEstab.get(e.id) ?? []).map((m) => ({
             id: m.id,
@@ -2439,12 +2459,16 @@ export const Actions = {
       destinations: z.array(z.object({ id: z.string(), name: z.string() })),
       tours: z.array(
         tourSchema.extend({
+          voucher: z.string().nullable(),
+          parceiro: z.boolean(),
           fluxo: z.number().nullable(),
           ativo: z.boolean(),
         }),
       ),
       establishments: z.array(
         establishmentSchema.extend({
+          parceiro: z.boolean(),
+          voucher: z.string().nullable(),
           rExt: z.number().nullable(),
           nAval: z.number().nullable(),
           fluxo: z.number().nullable(),
@@ -2573,7 +2597,7 @@ export const Actions = {
           createdAt: i.createdAt.toISOString(),
         })),
         destinations: destinations.map((d) => ({ id: d.id, name: d.name })),
-        tours: tourRows.map((t) => ({ ...publicTour(t, 1), fluxo: t.fluxo, ativo: t.ativo === 1 })),
+        tours: tourRows.map((t) => ({ ...publicTour(t, 1), voucher: t.voucher, parceiro: t.parceiro === 1, fluxo: t.fluxo, ativo: t.ativo === 1 })),
         establishments: estabRows.map((e) => ({
           id: e.id,
           destId: e.destId,

@@ -331,7 +331,7 @@ export const SEED: SeedData = {
    },
    "snapFr": 3,
    "snapHrec": 3,
-   "snapNote": "Voo direto até Natal + ~1h32 de transfer terrestre (tempo incluído no porta a porta; custo do transfer não incluído no preço). É aqui que fica a Pousada Bugaendrus, o destino-piloto da Axis Viaje.",
+   "snapNote": "Voo direto até Natal + ~1h32 de transfer terrestre (tempo incluído no porta a porta; custo do transfer não incluído no preço). É aqui que fica a Pousada Bugaendrus Paradise.",
    "transferH": 1.55,
    "img": "touros.jpg",
    "alt": "Farol do Calcanhar, em Touros"
@@ -2367,7 +2367,7 @@ export const SEED: SeedData = {
     "reserva": "https://hbook.hsystem.com.br/Booking?companyId=6a0f93db387ab28fb84147d1",
     "whatsMsg": "Olá! Vim pela Axis Viaje e quero reservar na Pousada Bugaendrus Paradise",
     "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=2997768&currency=BRL",
-    "pq": "A pousada do projeto — caso-piloto da Axis Viaje: nota 9,4 em 117 avaliações e reserva direta pelo site oficial."
+    "pq": "Nota 9,4 em 117 avaliações e reserva direta pelo site oficial."
    },
    {
     "nome": "Siri Paraíso Hotel",
@@ -2664,7 +2664,7 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-BUGAENDRUS",
     "fluxo": 9,
-    "pq": "A cozinha da pousada-piloto da Axis Viaje em Touros — casa parceira da Axis Viaje.",
+    "pq": "A cozinha da Pousada Bugaendrus Paradise em Touros.",
     "site": "https://bugaendrus.com.br/",
     "whats": "5584994571001",
     "tel": "(84) 99457-1001",
@@ -2679,7 +2679,7 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-JOAIS",
     "fluxo": 7.5,
-    "pq": "Casa da pousada homônima, parceira da Axis Viaje, com ticket mais leve que a média local. Ressalva: na verificação de 11/12/2026, o Joais do Nordeste consta online como hospedagem (Rua Potengi, 06, Touros) e não foi localizado restaurante/cardápio próprio — confirmar com a casa antes de divulgar."
+    "pq": "Casa da pousada homônima, com ticket mais leve que a média local. Ressalva: na verificação de 11/12/2026, o Joais do Nordeste consta online como hospedagem (Rua Potengi, 06, Touros) e não foi localizado restaurante/cardápio próprio — confirmar com a casa antes de divulgar."
    },
    {
     "nome": "Restaurante Recanto do Farol",
@@ -2689,7 +2689,7 @@ export const SEED: SeedData = {
     "ticket": 70,
     "parceiro": false,
     "fluxo": 8,
-    "pq": "Clássico no caminho do Farol do Calcanhar — ainda não parceiro. Ressalva: na verificação de 11/12/2026 não foi localizado restaurante com esse nome em Touros/RN (só homônimo em Itapoá/SC) — confirmar existência, endereço e contato antes de divulgar."
+    "pq": "Clássico no caminho do Farol do Calcanhar. Ressalva: na verificação de 11/12/2026 não foi localizado restaurante com esse nome em Touros/RN (só homônimo em Itapoá/SC) — confirmar existência, endereço e contato antes de divulgar."
    }
   ],
   "gos": [
@@ -2726,7 +2726,7 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-ILHADOVENTO",
     "fluxo": 8,
-    "pq": "Restaurante da pousada parceira Ilha do Vento. Ressalva: o site oficial destaca o café da manhã e indica restaurantes próximos; cardápio próprio não publicado (verificação em 11/12/2026).",
+    "pq": "Restaurante da pousada Ilha do Vento. Ressalva: o site oficial destaca o café da manhã e indica restaurantes próximos; cardápio próprio não publicado (verificação em 11/12/2026).",
     "site": "https://ilhadovento.com.br/",
     "whats": "5584994289909",
     "tel": "(84) 99428-9909",
@@ -2743,7 +2743,7 @@ export const SEED: SeedData = {
     "ticket": null,
     "parceiro": false,
     "fluxo": null,
-    "pq": "Um dos mais bem avaliados de Maracajaú no TripAdvisor (consulta em 11/12/2026) — ainda não parceiro.",
+    "pq": "Um dos mais bem avaliados de Maracajaú no TripAdvisor (consulta em 11/12/2026).",
     "tel": "(84) 99983-1299",
     "endereco": "Rua Projetada, s/n, Maracajaú, Maxaranguape/RN",
     "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
@@ -2756,7 +2756,7 @@ export const SEED: SeedData = {
     "ticket": null,
     "parceiro": false,
     "fluxo": null,
-    "pq": "Bar de praia bem avaliado no TripAdvisor (consulta em 11/12/2026), dos mesmos proprietários do O Pajé — ainda não parceiro. Atenção ao horário: consta fechando cedo (não é opção de jantar).",
+    "pq": "Bar de praia bem avaliado no TripAdvisor (consulta em 11/12/2026), dos mesmos proprietários do O Pajé. Atenção ao horário: consta fechando cedo (não é opção de jantar).",
     "tel": "(84) 99983-1299",
     "endereco": "Av. Beira Mar, s/n, Maracajaú, Maxaranguape/RN",
     "cardapioFonte": "Pratos e preços exibidos no TripAdvisor, consultados em 11/12/2026 — não é o cardápio oficial da casa; confirmar ao reservar.",
@@ -2770,7 +2770,7 @@ export const SEED: SeedData = {
     "ticket": null,
     "parceiro": false,
     "fluxo": null,
-    "pq": "Restaurante do clube de onde saem os catamarãs para os Parrachos — volume de avaliações alto no TripAdvisor (consulta em 11/12/2026), ainda não parceiro.",
+    "pq": "Restaurante do clube de onde saem os catamarãs para os Parrachos — volume de avaliações alto no TripAdvisor (consulta em 11/12/2026).",
     "site": "https://reservasrn.parrachos.com.br/passeio/catamara-mergulho-livre-em-maracajau",
     "whats": "5584981882828",
     "tel": "(84) 98188-2828",
@@ -2848,7 +2848,7 @@ export const SEED: SeedData = {
     "ticket": 95,
     "parceiro": false,
     "fluxo": 8,
-    "pq": "Casa de camarões em Manaíra, nome tradicional da cidade — ainda não parceira.",
+    "pq": "Casa de camarões em Manaíra, nome tradicional da cidade.",
     "tel": "(83) 3247-2055",
     "endereco": "Av. João Maurício, 121, Manaíra, João Pessoa/PB",
     "cardapioFonte": "Cardápio oficial não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
@@ -2896,7 +2896,7 @@ export const SEED: SeedData = {
     "ticket": 85,
     "parceiro": false,
     "fluxo": 8,
-    "pq": "Cozinha autoral em Olinda, no passeio clássico de quem fica em Recife/Porto de Galinhas — ainda não parceiro."
+    "pq": "Cozinha autoral em Olinda, no passeio clássico de quem fica em Recife/Porto de Galinhas."
    }
   ],
   "pip": [
@@ -2937,7 +2937,7 @@ export const SEED: SeedData = {
     "ticket": 65,
     "parceiro": false,
     "fluxo": 7.5,
-    "pq": "Comida regional com ticket intermediário no centro de Pipa — ainda não parceiro. Ressalva: contatos divergentes nas fontes consultadas em 11/12/2026 — contato direto a confirmar.",
+    "pq": "Comida regional com ticket intermediário no centro de Pipa. Ressalva: contatos divergentes nas fontes consultadas em 11/12/2026 — contato direto a confirmar.",
     "endereco": "Largo São Sebastião, 12, Praia da Pipa, Tibau do Sul/RN",
     "cardapioFonte": "Cardápio não publicado online (verificação em 11/12/2026) — a confirmar com a casa."
    }
