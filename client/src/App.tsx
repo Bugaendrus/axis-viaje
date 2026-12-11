@@ -258,7 +258,7 @@ function AccountSection({
 
   return (
     <section className="mb-10 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-5">
-      <SectionTitle sub="Primeiro passo: com a conta criada, as suas pesquisas e indicações ficam registradas e você entra de qualquer aparelho. Para a equipe interna da AXIS, o acesso é direto pela Área do Proprietário, no fim da página.">
+      <SectionTitle sub="Primeiro passo: com a conta criada, as suas pesquisas e indicações ficam registradas e você entra de qualquer aparelho.">
         Crie o seu cadastro
       </SectionTitle>
       <div className="mb-4 flex gap-2">
