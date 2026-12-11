@@ -1,0 +1,1899 @@
+// AXIS Travel — server actions.
+//
+// Everything the client sees comes from here; everything the owner tracks is
+// written here: client accounts (scrypt-hashed passwords, server sessions),
+// searches and direct-booking records. API keys live in the settings table
+// and are only ever read inside these handlers — never returned to the page.
+
+import {
+defineAction,
+finishBackgroundRefresh,
+refreshStatus,
+refreshStatusSchema,
+startBackgroundRefresh,
+z,
+type ActionsModule,
+type Ctx,
+} from "@hatch/space-sdk";
+import { asc, desc, eq } from "drizzle-orm";
+import * as schema from "./schema";
+import { SEED } from "./seed";
+
+const PRICE_REFRESH = "prices";
+const COMMISSION_PCT = 9;
+
+// ---------------------------------------------------------------------------
+// Small pure helpers (the AXIS math lives server-side; clients see results,
+// owners see the formulas in the Owner Area).
+
+function clamp01(x: number): number {
+  return Math.max(0, Math.min(1, x));
+}
+
+function havKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const R = 6371;
+  const la1 = (a.lat * Math.PI) / 180;
+  const la2 = (b.lat * Math.PI) / 180;
+  const dla = la2 - la1;
+  const dlo = ((b.lon - a.lon) * Math.PI) / 180;
+  const h = Math.sin(dla / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dlo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function norm(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Password hashing with Web Crypto PBKDF2 (no host modules in action code).
+const PBKDF2_ITERATIONS = 120_000;
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+async function pbkdf2(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: salt as unknown as ArrayBuffer, iterations, hash: "SHA-256" },
+    key,
+    512,
+  );
+  return new Uint8Array(bits);
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hash = await pbkdf2(password, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2:${PBKDF2_ITERATIONS}:${toHex(salt)}:${toHex(hash)}`;
+}
+
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split(":");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
+  const iterations = Number(parts[1]);
+  const salt = fromHex(parts[2] ?? "");
+  const expected = fromHex(parts[3] ?? "");
+  if (!iterations || salt.length === 0 || expected.length === 0) return false;
+  const actual = await pbkdf2(password, salt, iterations);
+  if (actual.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actual.length; i++) diff |= (actual[i] ?? 0) ^ (expected[i] ?? 0);
+  return diff === 0;
+}
+
+function newToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+type Db = ReturnType<Ctx["db"]>;
+
+async function getSetting(db: Db, key: string): Promise<string | null> {
+  const rows = await db.select().from(schema.settings).where(eq(schema.settings.key, key));
+  return rows[0]?.value ?? null;
+}
+
+async function setSetting(db: Db, key: string, value: string): Promise<void> {
+  await db
+    .insert(schema.settings)
+    .values({ key, value })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+}
+
+type ClientRow = typeof schema.clients.$inferSelect;
+
+function publicClient(row: ClientRow) {
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    email: row.email,
+    whatsapp: row.whatsapp,
+    homeCity: row.homeCity,
+    motivation: row.motivation,
+    profile: row.profile,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+const clientSchema = z.object({
+  id: z.number(),
+  code: z.string(),
+  name: z.string(),
+  email: z.string(),
+  whatsapp: z.string(),
+  homeCity: z.string(),
+  motivation: z.string(),
+  profile: z.string(),
+  createdAt: z.string(),
+});
+
+async function clientFromToken(ctx: Ctx, token: string | null | undefined): Promise<ClientRow | null> {
+  if (!token) return null;
+  const db = ctx.db<typeof schema>();
+  const sessions = await db.select().from(schema.sessions).where(eq(schema.sessions.token, token));
+  const session = sessions[0];
+  if (!session) return null;
+  const rows = await db.select().from(schema.clients).where(eq(schema.clients.id, session.clientId));
+  return rows[0] ?? null;
+}
+
+async function isOwner(ctx: Ctx, token: string | null | undefined): Promise<boolean> {
+  if (!token) return false;
+  const db = ctx.db<typeof schema>();
+  const active = await getSetting(db, "owner_token");
+  return active !== null && active === token;
+}
+
+// ---------------------------------------------------------------------------
+// Trip math: automatic displacement/cost estimate per destination, then the
+// IAM-X score (k = 7). Mirrors the owner's regulation (axis_viagens.py).
+
+interface DestData {
+  id: string;
+  nome: string;
+  micro: string;
+  lat: number;
+  lon: number;
+  hotelDia: number | null;
+  alimDia: number | null;
+  taxaFixa: number;
+  taxaDia: number;
+  taxaUnica: number;
+  vooBase: number | null;
+  vooKm: number | null;
+  road: Record<string, { km: number; h: number }>;
+  pop: number | null;
+  desloc: number | null;
+  nota: number | null;
+  fit: Record<string, number>;
+  snap: { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string } | null;
+  snapFr: number | null;
+  snapHrec: number | null;
+  snapNote: string | null;
+  transferH: number;
+  img: string | null;
+  alt: string | null;
+}
+
+function destFromRow(row: typeof schema.destinations.$inferSelect): DestData {
+  return {
+    id: row.id,
+    nome: row.name,
+    micro: row.micro,
+    lat: row.lat,
+    lon: row.lon,
+    hotelDia: row.hotelDia,
+    alimDia: row.alimDia,
+    taxaFixa: row.taxaFixa,
+    taxaDia: row.taxaDia,
+    taxaUnica: row.taxaUnica,
+    vooBase: row.vooBase,
+    vooKm: row.vooKm,
+    road: row.roadJson ? (JSON.parse(row.roadJson) as Record<string, { km: number; h: number }>) : {},
+    pop: row.pop,
+    desloc: row.desloc,
+    nota: row.nota,
+    fit: row.fitJson ? (JSON.parse(row.fitJson) as Record<string, number>) : {},
+    snap: row.snapJson
+      ? (JSON.parse(row.snapJson) as DestData["snap"])
+      : null,
+    snapFr: row.snapFr,
+    snapHrec: row.snapHrec,
+    snapNote: row.snapNote,
+    transferH: row.transferH,
+    img: row.img,
+    alt: row.alt,
+  };
+}
+
+interface AutoResult {
+  mode: "voo" | "carro" | "carro-eletrico";
+  carImpossible: boolean;
+  tempo: number;
+  transp: number;
+  hosp: number;
+  alim: number;
+  taxas: number;
+  custo: number;
+  fr: number;
+  hrec: number;
+  airKm: number;
+  roadKm: number | null;
+  stops: number | null;
+  snapUsed: boolean;
+}
+
+function autoCalc(
+  d: DestData,
+  origin: { id: string | null; lat: number; lon: number },
+  diarias: number,
+  transport: string,
+  evRange: number,
+  evConsumption: number,
+): AutoResult {
+  const airKm = havKm(origin, d);
+  const useSnap = d.snap !== null && origin.id === "for";
+  let vooTempo: number;
+  let vooTransp: number;
+  let cx = 0;
+  if (useSnap && d.snap) {
+    vooTempo = 2.2 + d.snap.dur + d.transferH;
+    vooTransp = d.snap.preco;
+    cx = d.snap.esc;
+  } else {
+    const horasVoo = airKm / 750;
+    const conexao = airKm > 2500 ? 1.5 : airKm > 800 ? 0.8 : 0;
+    vooTempo = 2.2 + horasVoo + conexao + d.transferH;
+    vooTransp = Math.round((d.vooBase ?? 200) + (d.vooKm ?? 0.42) * airKm);
+    cx = airKm > 2500 ? 1 : 0;
+  }
+
+  const roadEntry = origin.id ? d.road[origin.id] : undefined;
+  let roadKm: number | null = null;
+  let roadH: number | null = null;
+  if (roadEntry) {
+    roadKm = roadEntry.km;
+    roadH = roadEntry.h;
+  } else if (airKm <= 1300) {
+    roadKm = Math.round(airKm * 1.28);
+    roadH = roadKm / 68;
+  }
+
+  let terraTempo: number | null = null;
+  let terraTransp: number | null = null;
+  let stops: number | null = null;
+  if (roadKm !== null && roadH !== null) {
+    if (transport === "eletrico") {
+      const usable = evRange * 0.8;
+      stops = Math.max(0, Math.ceil((roadKm * 2) / usable) - 1);
+      const kwh = roadKm * 2 * (evConsumption / 100);
+      terraTempo = roadH + 0.3 + stops * 0.75;
+      terraTransp = Math.round(kwh * 2.2);
+    } else {
+      terraTempo = roadH + 0.3;
+      terraTransp = Math.round(((roadKm * 2) / 12) * 6.19 + roadKm * 2 * 0.045);
+    }
+  }
+
+  const recommendedTerra = terraTempo !== null && terraTempo < vooTempo;
+  const wantsCar = transport === "carro" || transport === "eletrico";
+  const carImpossible = wantsCar && terraTempo === null;
+  let mode: AutoResult["mode"];
+  if (terraTempo === null) mode = "voo";
+  else if (transport === "voo") mode = "voo";
+  else if (wantsCar) mode = transport === "eletrico" ? "carro-eletrico" : "carro";
+  else mode = recommendedTerra ? "carro" : "voo";
+
+  const tempo = mode === "voo" ? vooTempo : (terraTempo ?? vooTempo);
+  const transp = mode === "voo" ? vooTransp : (terraTransp ?? vooTransp);
+  const hosp = (d.hotelDia ?? 300) * diarias;
+  const alim = (d.alimDia ?? 180) * diarias;
+  const taxas = d.taxaFixa + d.taxaDia * diarias + d.taxaUnica;
+  const custo = transp + hosp + alim + taxas;
+
+  let fr: number;
+  if (useSnap && mode === "voo" && d.snapFr !== null) fr = d.snapFr;
+  else if (mode !== "voo") fr = (roadKm ?? 0) <= 800 ? 1 : 2;
+  else {
+    fr = cx === 0 ? 2 : 3;
+    if (tempo >= 7) fr = Math.min(5, fr + 1);
+  }
+  let hrec: number;
+  if (useSnap && mode === "voo" && d.snapHrec !== null) hrec = d.snapHrec;
+  else hrec = Math.max(1, Math.min(12, Math.round(tempo * 0.85)));
+
+  return {
+    mode,
+    carImpossible,
+    tempo: Math.round(tempo * 10) / 10,
+    transp,
+    hosp,
+    alim,
+    taxas: Math.round(taxas),
+    custo: Math.round(custo),
+    fr,
+    hrec,
+    airKm: Math.round(airKm),
+    roadKm,
+    stops,
+    snapUsed: useSnap && mode === "voo",
+  };
+}
+
+interface ScoreResult {
+  v: number[];
+  fn: number;
+  pd: number;
+  cr: number;
+  iamx: number;
+  status: "APROVADO" | "ALERTA" | "REJEITADO";
+  ip: number;
+  reasons: { kind: "positivo" | "negativo" | "neutro"; text: string }[];
+}
+
+function fmtBRL(v: number): string {
+  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+}
+
+function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: string): ScoreResult {
+  const v1 = clamp01(1 - (auto.tempo - 1) / 7);
+  const ip = teto > 0 ? auto.custo / teto : 99;
+  const v2 = ip <= 1 ? 1 - 0.5 * ip : ip <= 2 ? Math.max(0, 0.5 * (2 - ip)) : 0;
+  const durb = 0.5 * ((d.pop ?? 0) / 3) + 0.5 * ((d.desloc ?? 0) / 4);
+  const v3 = 1 - Math.min(1, durb);
+  const v4 = clamp01((d.nota ?? 0) / 10);
+  const v5 = clamp01(1 - (auto.fr - 1) / 4);
+  const v6 = Math.max(0, 1 - auto.hrec / 12);
+  const v7 = clamp01(d.fit[motivation] ?? 0.6);
+  const v = [v1, v2, v3, v4, v5, v6, v7];
+  const fn = v.reduce((a, b) => a + b, 0) / 7;
+  const dreal = Math.sqrt(v.reduce((a, x) => a + (1 - x) ** 2, 0));
+  const pd = 1 - dreal / Math.sqrt(7);
+  const cr = Math.cbrt(Math.max(0, v1 * v5 * v2));
+  const iamx = 0.4 * fn + 0.3 * pd + 0.3 * cr;
+  const status = iamx >= 0.8 ? "APROVADO" : iamx >= 0.6 ? "ALERTA" : "REJEITADO";
+
+  // Plain-language explanation — the market never sees the equations, only
+  // what weighed for or against, including when the budget is NOT the problem.
+  const reasons: ScoreResult["reasons"] = [];
+  if (v5 <= 0.25) {
+    reasons.push({
+      kind: "negativo",
+      text:
+        auto.mode === "voo"
+          ? "O retorno é o maior peso contra: a volta tem fricção alta (escalas longas ou pernoite no caminho), e isso derruba o conjunto mesmo com o resto em ordem."
+          : "O retorno por terra é longo e cansativo, e isso pesa contra o conjunto.",
+    });
+  }
+  if (v1 < 0.45) {
+    reasons.push({
+      kind: "negativo",
+      text: `O deslocamento porta a porta é longo (cerca de ${auto.tempo.toLocaleString("pt-BR")}h), o que consome uma fatia grande de uma viagem curta.`,
+    });
+  }
+  if (ip > 1) {
+    reasons.push({
+      kind: "negativo",
+      text: `O orçamento não comporta: o custo estimado (${fmtBRL(auto.custo)}) passa do seu teto (${fmtBRL(teto)}) em ${Math.round((ip - 1) * 100)}%.`,
+    });
+  } else if (ip <= 0.85) {
+    reasons.push({
+      kind: "positivo",
+      text: `O orçamento não é o problema aqui: o custo estimado (${fmtBRL(auto.custo)}) deixa cerca de ${fmtBRL(teto - auto.custo)} de folga no seu teto.`,
+    });
+  }
+  if (v6 < 0.5) {
+    reasons.push({
+      kind: "negativo",
+      text: `A recuperação depois da volta pede cerca de ${auto.hrec}h — quem volta para trabalhar no dia seguinte sente esse peso.`,
+    });
+  }
+  if (v3 < 0.45) {
+    reasons.push({
+      kind: "negativo",
+      text: "É um destino urbano e movimentado: mais deslocamentos por dia e menos sensação de descanso.",
+    });
+  }
+  if (v7 < 0.5) {
+    reasons.push({
+      kind: "negativo",
+      text: "O destino entrega pouco justamente no que você marcou como motivação desta viagem.",
+    });
+  }
+  if (v4 >= 0.85) {
+    reasons.push({
+      kind: "positivo",
+      text: "A hospedagem da região é muito bem avaliada por quem já foi.",
+    });
+  }
+  if (reasons.length === 0) {
+    reasons.push({
+      kind: "neutro",
+      text: "Deslocamento, custo, retorno e recuperação se equilibram de forma mediana para o seu perfil — sem um gargalo único.",
+    });
+  }
+  if (status === "APROVADO") {
+    reasons.unshift({
+      kind: "positivo",
+      text: "No conjunto, deslocamento, custo e retorno se equilibram bem para o seu perfil: é o destino mais viável desta região.",
+    });
+  }
+  return { v, fn, pd, cr, iamx, status, ip, reasons };
+}
+
+// ---------------------------------------------------------------------------
+// Hotel / establishment scores (owner's formulas, computed server-side).
+
+const PROFILES = ["economica", "intermediaria", "premium"] as const;
+
+function profileIndex(profile: string): number {
+  const i = (PROFILES as readonly string[]).indexOf(profile);
+  return i >= 0 ? i : 1;
+}
+
+function priceBand(diaria: number | null): number | null {
+  if (diaria === null) return null;
+  return diaria <= 250 ? 0 : diaria <= 600 ? 1 : 2;
+}
+
+interface HotelScore {
+  notaAxis: number;
+  band: number | null;
+  ressalvas: string[];
+}
+
+function notaHotel(
+  h: { nota: number | null; aval: number | null; diaria: number | null; voucher: string | null; site: string | null; whats: string | null; tel: string | null },
+  profile: string,
+): HotelScore {
+  const rExt = (h.nota ?? 0) / 2;
+  const nAval = h.aval ?? 0;
+  const c = Math.min(1, nAval / 200);
+  const sExt = ((3.5 * (1 - c) + rExt * c) / 5) * 10;
+  const aParc = h.voucher ? 10 : 0;
+  const band = priceBand(h.diaria);
+  const wanted = profileIndex(profile);
+  const fTarifa = band === null ? 5 : band === wanted ? 10 : Math.abs(band - wanted) === 1 ? 5 : 2;
+  const lAcesso = 8;
+  const notaAxis = (50 * sExt + 15 * aParc + 20 * fTarifa + 15 * lAcesso) / 100;
+  const ressalvas: string[] = [];
+  if (nAval < 30) ressalvas.push(`Poucas avaliações externas (${nAval}) — a reputação entra no cálculo com cautela.`);
+  if (!h.voucher) ressalvas.push("Ainda não é parceiro AXIS — a indicação é registrada, mas a comissão depende de acordo com a casa.");
+  if (h.diaria === null) ressalvas.push("Diária não encontrada nas fontes consultadas — o preço é cotado direto com a casa.");
+  if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para este estabelecimento.");
+  return { notaAxis: Math.round(notaAxis * 100) / 100, band, ressalvas };
+}
+
+function notaEstab(
+  e: { rExt: number | null; nAval: number | null; ticket: number | null; parceiro: number; fluxo: number | null },
+  ticketBand: number,
+): number {
+  const rExt = e.rExt ?? 0;
+  const nAval = e.nAval ?? 0;
+  const c = Math.min(1, nAval / 150);
+  const sExt = ((3.5 * (1 - c) + rExt * c) / 5) * 10;
+  const vParc = e.parceiro ? 10 : 0;
+  const band = e.ticket === null ? null : e.ticket <= 60 ? 0 : e.ticket <= 120 ? 1 : 2;
+  const oPerfil = band === null ? 5 : band === ticketBand ? 10 : Math.abs(band - ticketBand) === 1 ? 6 : 3;
+  const rFluxo = e.fluxo ?? 7;
+  return Math.round(((45 * sExt + 15 * vParc + 20 * oPerfil + 20 * rFluxo) / 100) * 100) / 100;
+}
+
+// ---------------------------------------------------------------------------
+// Geocoding / routing through Nominatim + OSRM (no key required; the server
+// calls them so the page never depends on the client's connection to them).
+
+const NOMINATIM_HEADERS = { "User-Agent": "AXIS-Travel/2.0 (contato: adelci@yahoo.com)" };
+
+async function nominatimSearch(query: string): Promise<{ lat: number; lon: number; label: string } | null> {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=pt-BR&q=${encodeURIComponent(query)}`;
+  const res = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(12000) });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { lat: string; lon: string; display_name: string }[];
+  const first = data[0];
+  if (!first) return null;
+  return { lat: Number(first.lat), lon: Number(first.lon), label: first.display_name };
+}
+
+async function nominatimReverse(lat: number, lon: number): Promise<string | null> {
+  const url = `https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&accept-language=pt-BR&lat=${lat}&lon=${lon}`;
+  const res = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(12000) });
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    display_name?: string;
+    address?: Record<string, string>;
+  };
+  const addr = data.address ?? {};
+  const road = addr["road"];
+  const suburb = addr["suburb"] ?? addr["neighbourhood"] ?? addr["quarter"];
+  const city = addr["city"] ?? addr["town"] ?? addr["municipality"] ?? addr["village"];
+  const state = addr["state"];
+  const parts = [road, suburb, city && state ? `${city}/${state}` : city].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : (data.display_name ?? null);
+}
+
+function maneuverText(maneuver: { type: string; modifier?: string }, name: string): string {
+  const rua = name ? ` ${name}` : "";
+  const dir: Record<string, string> = {
+    left: "à esquerda",
+    right: "à direita",
+    "sharp left": "à esquerda, em curva fechada",
+    "sharp right": "à direita, em curva fechada",
+    "slight left": "à esquerda, levemente",
+    "slight right": "à direita, levemente",
+    straight: "em frente",
+    uturn: "e faça o retorno",
+  };
+  switch (maneuver.type) {
+    case "depart":
+      return `Saia em direção a${rua || "o destino"}`;
+    case "arrive":
+      return "Você chegou ao destino";
+    case "turn":
+      return `Vire ${dir[maneuver.modifier ?? "straight"] ?? "em frente"} em${rua}`;
+    case "new name":
+      return `Continue por${rua}`;
+    case "continue":
+      return `Continue em frente por${rua}`;
+    case "merge":
+      return `Entre na via${rua}`;
+    case "on ramp":
+      return `Pegue a rampa de acesso para${rua}`;
+    case "off ramp":
+      return `Pegue a saída para${rua}`;
+    case "fork":
+      return `Na bifurcação, mantenha-se ${dir[maneuver.modifier ?? "straight"] ?? "em frente"}${rua ? ` para${rua}` : ""}`;
+    case "end of road":
+      return `No fim da via, vire ${dir[maneuver.modifier ?? "straight"] ?? "em frente"}${rua ? ` para${rua}` : ""}`;
+    case "roundabout":
+    case "rotary":
+      return `Na rotatória, siga para${rua || " a saída indicada"}`;
+    default:
+      return `Siga por${rua || " a via"}`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+
+const authResponse = z.object({
+  ok: z.boolean(),
+  error: z.string().nullable(),
+  token: z.string().nullable(),
+  client: clientSchema.nullable(),
+});
+
+const okResponse = z.object({ ok: z.boolean(), error: z.string().nullable() });
+
+const tripResultSchema = z.object({
+  destId: z.string(),
+  name: z.string(),
+  micro: z.string(),
+  microLabel: z.string(),
+  img: z.string().nullable(),
+  alt: z.string().nullable(),
+  inScope: z.boolean(),
+  mode: z.string(),
+  carImpossible: z.boolean(),
+  tempo: z.number(),
+  custo: z.number(),
+  transp: z.number(),
+  hosp: z.number(),
+  alim: z.number(),
+  taxas: z.number(),
+  roadKm: z.number().nullable(),
+  stops: z.number().nullable(),
+  snapUsed: z.boolean(),
+  snapNote: z.string().nullable(),
+  flight: z
+    .object({ preco: z.number(), cia: z.string(), esc: z.number(), idaTxt: z.string(), voltaTxt: z.string() })
+    .nullable(),
+  iamx: z.number(),
+  status: z.string(),
+  reasons: z.array(z.object({ kind: z.string(), text: z.string() })),
+});
+
+const hotelSchema = z.object({
+  id: z.number(),
+  destId: z.string(),
+  name: z.string(),
+  tipo: z.string().nullable(),
+  diaria: z.number().nullable(),
+  nota: z.number().nullable(),
+  aval: z.number().nullable(),
+  fonteNota: z.string().nullable(),
+  voucher: z.string().nullable(),
+  site: z.string().nullable(),
+  reserva: z.string().nullable(),
+  tel: z.string().nullable(),
+  whats: z.string().nullable(),
+  whatsMsg: z.string().nullable(),
+  email: z.string().nullable(),
+  agoda: z.string().nullable(),
+  endereco: z.string().nullable(),
+  pq: z.string().nullable(),
+  notaAxis: z.number(),
+  band: z.number().nullable(),
+  ressalvas: z.array(z.string()),
+});
+
+export const Actions = {
+  seedCatalog: defineAction({
+    description:
+      "Seeds the destination, hotel and establishment catalog from the owner's collected dataset the first time it runs; later runs change nothing.",
+    request: z.object({}),
+    response: z.object({
+      seeded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const existing = await db.select().from(schema.destinations);
+      if (existing.length > 0) {
+        const hotels = await db.select().from(schema.hotels);
+        const estabs = await db.select().from(schema.establishments);
+        return { seeded: false, destinations: existing.length, hotels: hotels.length, establishments: estabs.length };
+      }
+      const destRows = SEED.destinations.map((d) => ({
+        id: d.id,
+        name: d.nome,
+        micro: d.micro,
+        lat: d.lat,
+        lon: d.lon,
+        hotelDia: d.hotelDia ?? null,
+        alimDia: d.alimDia ?? null,
+        taxaFixa: d.taxaFixa ?? 0,
+        taxaDia: d.taxaDia ?? 0,
+        taxaUnica: d.taxaUnica ?? 0,
+        vooBase: d.vooBase ?? null,
+        vooKm: d.vooKm ?? null,
+        roadJson: d.road ? JSON.stringify(d.road) : null,
+        pop: d.pop ?? null,
+        desloc: d.desloc ?? null,
+        nota: d.nota ?? null,
+        fitJson: d.fit ? JSON.stringify(d.fit) : null,
+        snapJson: d.snap ? JSON.stringify(d.snap) : null,
+        snapFr: d.snapFr ?? null,
+        snapHrec: d.snapHrec ?? null,
+        snapNote: d.snapNote ?? null,
+        transferH: d.transferH ?? 0,
+        busca: d.busca ?? null,
+        img: d.img ?? null,
+        alt: d.alt ?? null,
+      }));
+      const hotelRows = Object.entries(SEED.hotels).flatMap(([destId, list]) =>
+        list.map((h) => ({
+          destId,
+          name: h.nome,
+          tipo: h.tipo ?? null,
+          diaria: h.diaria ?? null,
+          nota: h.nota ?? null,
+          aval: h.aval ?? null,
+          fonteNota: h.fonteNota ?? null,
+          voucher: h.voucher ?? null,
+          apelidos: h.apelidos ?? null,
+          site: h.site ?? null,
+          reserva: h.reserva ?? null,
+          tel: h.tel ?? null,
+          whats: h.whats ?? null,
+          whatsMsg: h.whatsMsg ?? null,
+          email: h.email ?? null,
+          agoda: h.agoda ?? null,
+          endereco: h.endereco ?? null,
+          lat: h.lat ?? null,
+          lon: h.lon ?? null,
+          pq: h.pq ?? null,
+        })),
+      );
+      const estabRows = Object.entries(SEED.establishments).flatMap(([destId, list]) =>
+        list.map((e) => ({
+          destId,
+          name: e.nome,
+          tipo: e.tipo ?? null,
+          rExt: e.rExt ?? null,
+          nAval: e.nAval ?? null,
+          ticket: e.ticket ?? null,
+          parceiro: e.parceiro ? 1 : 0,
+          voucher: e.voucher ?? null,
+          fluxo: e.fluxo ?? null,
+          pq: e.pq ?? null,
+        })),
+      );
+      await db.insert(schema.destinations).values(destRows);
+      if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+      if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
+      ctx.invalidateQueries();
+      return {
+        seeded: true,
+        destinations: destRows.length,
+        hotels: hotelRows.length,
+        establishments: estabRows.length,
+      };
+    },
+  }),
+
+  loadJpaBase: defineAction({
+    description:
+      "Replaces João Pessoa's lodging rows with the expanded multi-source base (137 establishments collected on 10/12/2026 from Google Places, TripAdvisor, Booking/Hotels.com and Agoda), keeping every other destination untouched. Idempotent: it deletes the current jpa hotels and inserts the base from the seed.",
+    request: z.object({}),
+    response: z.object({ ok: z.literal(true), removed: z.number(), inserted: z.number() }),
+    async handler(ctx): Promise<{ ok: true; removed: number; inserted: number }> {
+      const db = ctx.db<typeof schema>();
+      const list = SEED.hotels["jpa"] ?? [];
+      const existing = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, "jpa"));
+      await db.delete(schema.hotels).where(eq(schema.hotels.destId, "jpa"));
+      const rows = list.map((h) => ({
+        destId: "jpa",
+        name: h.nome,
+        tipo: h.tipo ?? null,
+        diaria: h.diaria ?? null,
+        nota: h.nota ?? null,
+        aval: h.aval ?? null,
+        fonteNota: h.fonteNota ?? null,
+        voucher: h.voucher ?? null,
+        apelidos: h.apelidos ?? null,
+        site: h.site ?? null,
+        reserva: h.reserva ?? null,
+        tel: h.tel ?? null,
+        whats: h.whats ?? null,
+        whatsMsg: h.whatsMsg ?? null,
+        email: h.email ?? null,
+        agoda: h.agoda ?? null,
+        endereco: h.endereco ?? null,
+        lat: h.lat ?? null,
+        lon: h.lon ?? null,
+        pq: h.pq ?? null,
+      }));
+      if (rows.length > 0) await db.insert(schema.hotels).values(rows);
+      ctx.invalidateQueries();
+      return { ok: true, removed: existing.length, inserted: rows.length };
+    },
+  }),
+
+  getCatalog: defineAction({
+    description:
+      "Returns the public catalog scaffolding: origins, macroregions, microregions, motivations, destination list and whether the owner password exists.",
+    request: z.object({}),
+    response: z.object({
+      origins: z.array(z.object({ id: z.string(), nome: z.string(), lat: z.number(), lon: z.number() })),
+      micros: z.array(z.object({ id: z.string(), label: z.string(), macro: z.string() })),
+      motivations: z.array(z.object({ id: z.string(), label: z.string() })),
+      destinations: z.array(
+        z.object({ id: z.string(), name: z.string(), micro: z.string(), img: z.string().nullable(), alt: z.string().nullable() }),
+      ),
+      ownerConfigured: z.boolean(),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const dests = await db.select().from(schema.destinations).orderBy(asc(schema.destinations.name));
+      const ownerHash = await getSetting(db, "owner_hash");
+      return {
+        origins: Object.entries(SEED.origins).map(([id, o]) => ({ id, nome: o.nome, lat: o.lat, lon: o.lon })),
+        micros: Object.entries(SEED.microLabels).map(([id, label]) => ({
+          id,
+          label,
+          macro: SEED.microMacro[id] ?? "nordeste",
+        })),
+        motivations: Object.entries(SEED.motivations).map(([id, label]) => ({ id, label })),
+        destinations: dests.map((d) => ({ id: d.id, name: d.name, micro: d.micro, img: d.img, alt: d.alt })),
+        ownerConfigured: ownerHash !== null,
+      };
+    },
+  }),
+
+  registerClient: defineAction({
+    description:
+      "Creates a client account on the server (name, e-mail, WhatsApp, home city, motivation, lodging profile and password) and opens a session.",
+    request: z.object({
+      name: z.string().trim().min(3).max(120),
+      email: z.string().trim().email().max(160),
+      whatsapp: z.string().trim().min(8).max(20),
+      homeCity: z.string().trim().min(2).max(80),
+      motivation: z.string().min(1).max(40),
+      profile: z.string().min(1).max(20),
+      password: z.string().min(6).max(72),
+    }),
+    response: authResponse,
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const email = args.email.toLowerCase();
+      const existing = await db.select().from(schema.clients).where(eq(schema.clients.email, email));
+      if (existing.length > 0) {
+        return { ok: false, error: "Este e-mail já tem cadastro. Entre com a sua senha.", token: null, client: null };
+      }
+      const count = await db.select().from(schema.clients);
+      const code = `CLI-AXIS-${String(count.length + 1).padStart(4, "0")}`;
+      const [inserted] = await db
+        .insert(schema.clients)
+        .values({
+          code,
+          name: args.name,
+          email,
+          whatsapp: args.whatsapp,
+          homeCity: args.homeCity,
+          motivation: args.motivation,
+          profile: args.profile,
+          passwordHash: await hashPassword(args.password),
+        })
+        .returning();
+      if (!inserted) throw new Error("registerClient: insert returned no rows");
+      const token = newToken();
+      await db.insert(schema.sessions).values({ token, clientId: inserted.id });
+      ctx.invalidateQueries();
+      return { ok: true, error: null, token, client: publicClient(inserted) };
+    },
+  }),
+
+  loginClient: defineAction({
+    description: "Signs a registered client in with e-mail and password and opens a server session.",
+    request: z.object({
+      email: z.string().trim().email().max(160),
+      password: z.string().min(1).max(72),
+    }),
+    response: authResponse,
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.clients)
+        .where(eq(schema.clients.email, args.email.toLowerCase()));
+      const client = rows[0];
+      if (!client || !(await verifyPassword(args.password, client.passwordHash))) {
+        return { ok: false, error: "E-mail ou senha não conferem. Confira e tente de novo.", token: null, client: null };
+      }
+      const token = newToken();
+      await db.insert(schema.sessions).values({ token, clientId: client.id });
+      return { ok: true, error: null, token, client: publicClient(client) };
+    },
+  }),
+
+  getSession: defineAction({
+    description: "Returns the signed-in client's public profile for a session token, or null.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({ client: clientSchema.nullable() }),
+    async handler(ctx, args) {
+      const client = await clientFromToken(ctx, args.token);
+      return { client: client ? publicClient(client) : null };
+    },
+  }),
+
+  logoutClient: defineAction({
+    description: "Ends a client session on the server.",
+    request: z.object({ token: z.string().max(200) }),
+    response: okResponse,
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.sessions).where(eq(schema.sessions.token, args.token));
+      return { ok: true, error: null };
+    },
+  }),
+
+  updateClientProfile: defineAction({
+    description: "Updates the signed-in client's name, WhatsApp, home city, motivation or lodging profile.",
+    request: z.object({
+      token: z.string().max(200),
+      name: z.string().trim().min(3).max(120),
+      whatsapp: z.string().trim().min(8).max(20),
+      homeCity: z.string().trim().min(2).max(80),
+      motivation: z.string().min(1).max(40),
+      profile: z.string().min(1).max(20),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), client: clientSchema.nullable() }),
+    async handler(ctx, args) {
+      const client = await clientFromToken(ctx, args.token);
+      if (!client) return { ok: false, error: "Sessão expirada. Entre de novo.", client: null };
+      const db = ctx.db<typeof schema>();
+      const [updated] = await db
+        .update(schema.clients)
+        .set({
+          name: args.name,
+          whatsapp: args.whatsapp,
+          homeCity: args.homeCity,
+          motivation: args.motivation,
+          profile: args.profile,
+        })
+        .where(eq(schema.clients.id, client.id))
+        .returning();
+      ctx.invalidateQueries();
+      return { ok: true, error: null, client: updated ? publicClient(updated) : null };
+    },
+  }),
+
+  searchTrip: defineAction({
+    description:
+      "Runs a trip search: computes the AXIS score (IAM-X) and verdict for every destination in the chosen macroregion, resolves the typed microregion, and records the search on the server for the owner.",
+    request: z.object({
+      token: z.string().max(200).nullable(),
+      originId: z.string().max(20).nullable(),
+      originLabel: z.string().trim().min(2).max(120),
+      originLat: z.number().min(-90).max(90).nullable(),
+      originLon: z.number().min(-180).max(180).nullable(),
+      macro: z.string().min(1).max(30),
+      microText: z.string().trim().max(120),
+      teto: z.number().min(300).max(200000),
+      diarias: z.number().int().min(1).max(30),
+      motivation: z.string().min(1).max(40),
+      profile: z.string().min(1).max(20),
+      transport: z.string().min(1).max(20),
+      evRange: z.number().min(100).max(800),
+      evConsumption: z.number().min(8).max(30),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      originUsed: z.string(),
+      microMatched: z.boolean(),
+      microNote: z.string().nullable(),
+      bestId: z.string().nullable(),
+      results: z.array(tripResultSchema),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      // Resolve the origin: listed city, GPS coordinates, or free text geocoded server-side.
+      let origin: { id: string | null; lat: number; lon: number } | null = null;
+      let originUsed = args.originLabel;
+      const listedOrigin = args.originId ? SEED.origins[args.originId] : undefined;
+      if (listedOrigin) {
+        origin = { id: args.originId, lat: listedOrigin.lat, lon: listedOrigin.lon };
+        originUsed = listedOrigin.nome;
+      } else if (args.originLat !== null && args.originLon !== null) {
+        origin = { id: null, lat: args.originLat, lon: args.originLon };
+      } else {
+        const found = await nominatimSearch(args.originLabel).catch(() => null);
+        if (found) {
+          origin = { id: null, lat: found.lat, lon: found.lon };
+          originUsed = found.label.split(",").slice(0, 2).join(",");
+        }
+      }
+      if (!origin) {
+        return {
+          ok: false,
+          error: `Não consegui localizar a origem "${args.originLabel}". Confira o nome da cidade ou ative a sua localização.`,
+          originUsed: args.originLabel,
+          microMatched: false,
+          microNote: null,
+          bestId: null,
+          results: [],
+        };
+      }
+
+      const rows = await db.select().from(schema.destinations);
+      const dests = rows.map(destFromRow);
+      const inMacro = dests.filter((d) => (SEED.microMacro[d.micro] ?? "nordeste") === args.macro);
+
+      // Microregion resolution: token match against the known microregion labels.
+      const microTokens = norm(args.microText).split(" ").filter((t) => t.length > 2);
+      const matchedMicros = new Set<string>();
+      if (microTokens.length > 0) {
+        for (const [microId, label] of Object.entries(SEED.microLabels)) {
+          if ((SEED.microMacro[microId] ?? "") !== args.macro) continue;
+          const labelNorm = norm(label);
+          const hits = microTokens.filter((t) => labelNorm.includes(t)).length;
+          if (hits >= Math.min(2, microTokens.length)) matchedMicros.add(microId);
+        }
+      }
+      const microMatched = matchedMicros.size > 0;
+      const scope = microMatched ? inMacro.filter((d) => matchedMicros.has(d.micro)) : inMacro;
+
+      const scored = inMacro
+        .map((d) => {
+          const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption);
+          const score = calcScore(d, auto, args.teto, args.motivation);
+          return { d, auto, score, inScope: scope.includes(d) };
+        })
+        .sort((a, b) => b.score.iamx - a.score.iamx);
+
+      const best = scored.filter((s) => s.inScope).sort((a, b) => b.score.iamx - a.score.iamx)[0] ?? null;
+
+      const client = await clientFromToken(ctx, args.token);
+      await db.insert(schema.searches).values({
+        clientId: client?.id ?? null,
+        clientName: client?.name ?? null,
+        originLabel: originUsed,
+        macro: args.macro,
+        microText: args.microText || null,
+        teto: args.teto,
+        diarias: args.diarias,
+        motivation: args.motivation,
+        profile: args.profile,
+        transport: args.transport,
+        bestDestId: best?.d.id ?? null,
+        bestScore: best ? Math.round(best.score.iamx * 1000) / 1000 : null,
+        bestVerdict: best?.score.status ?? null,
+      });
+      ctx.invalidateQueries();
+
+      return {
+        ok: true,
+        error: null,
+        originUsed,
+        microMatched,
+        microNote: microMatched
+          ? null
+          : args.microText.trim()
+            ? `Não reconheci a microrregião "${args.microText}" na base — mostrei todos os destinos da macrorregião e o veredito vale para o conjunto.`
+            : null,
+        bestId: best?.d.id ?? null,
+        results: scored.map(({ d, auto, score, inScope }) => ({
+          destId: d.id,
+          name: d.nome,
+          micro: d.micro,
+          microLabel: SEED.microLabels[d.micro] ?? d.micro,
+          img: d.img,
+          alt: d.alt,
+          inScope,
+          mode: auto.mode,
+          carImpossible: auto.carImpossible,
+          tempo: auto.tempo,
+          custo: auto.custo,
+          transp: auto.transp,
+          hosp: auto.hosp,
+          alim: auto.alim,
+          taxas: auto.taxas,
+          roadKm: auto.roadKm,
+          stops: auto.stops,
+          snapUsed: auto.snapUsed,
+          // The snapshot note describes the Fortaleza-origin flight snapshot
+          // (e.g. "Não há voo direto FOR→JPA..."). It is only meaningful when
+          // that snapshot actually drove this result — for any other origin
+          // (Natal, GPS, free text) it must not leak into the verdict.
+          snapNote: auto.snapUsed ? d.snapNote : null,
+          flight:
+            auto.snapUsed && d.snap
+              ? { preco: d.snap.preco, cia: d.snap.cia, esc: d.snap.esc, idaTxt: d.snap.idaTxt, voltaTxt: d.snap.voltaTxt }
+              : null,
+          iamx: Math.round(score.iamx * 1000) / 1000,
+          status: score.status,
+          reasons: score.reasons,
+        })),
+      };
+    },
+  }),
+
+  searchHotels: defineAction({
+    description:
+      "Fuzzy hotel search across the whole catalog: finds a typed hotel or pousada name even with typos, so the searched house can be shown first.",
+    request: z.object({ query: z.string().trim().min(2).max(80) }),
+    response: z.object({
+      matches: z.array(
+        z.object({ hotelId: z.number(), destId: z.string(), destName: z.string(), name: z.string(), tipo: z.string().nullable() }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const hotels = await db.select().from(schema.hotels);
+      const dests = await db.select().from(schema.destinations);
+      const destName = new Map(dests.map((d) => [d.id, d.name]));
+      const q = norm(args.query);
+      const qTokens = q.split(" ").filter((t) => t.length > 2);
+      const scored = hotels
+        .map((h) => {
+          const hay = norm(`${h.name} ${h.apelidos ?? ""} ${h.tipo ?? ""}`);
+          let score = 0;
+          if (hay.includes(q)) score += 10;
+          for (const t of qTokens) if (hay.includes(t)) score += 3;
+          // Typo tolerance: shared prefix of at least 4 letters counts.
+          for (const t of qTokens) {
+            for (const w of hay.split(" ")) {
+              if (w.length >= 4 && t.length >= 4 && (w.startsWith(t.slice(0, 4)) || t.startsWith(w.slice(0, 4)))) score += 1;
+            }
+          }
+          return { h, score };
+        })
+        .filter((s) => s.score >= 3)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5);
+      return {
+        matches: scored.map(({ h }) => ({
+          hotelId: h.id,
+          destId: h.destId,
+          destName: destName.get(h.destId) ?? h.destId,
+          name: h.name,
+          tipo: h.tipo,
+        })),
+      };
+    },
+  }),
+
+  listHotels: defineAction({
+    description:
+      "Lists the lodging options of one destination ranked by the Nota AXIS for the client's chosen profile; a pinned hotel (the one the client searched for) comes first.",
+    request: z.object({
+      destId: z.string().min(1).max(20),
+      profile: z.string().min(1).max(20),
+      pinHotelId: z.number().int().nullable(),
+    }),
+    response: z.object({ hotels: z.array(hotelSchema) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, args.destId));
+      const hotels = rows
+        .map((h) => {
+          const s = notaHotel(h, args.profile);
+          return {
+            id: h.id,
+            destId: h.destId,
+            name: h.name,
+            tipo: h.tipo,
+            diaria: h.diaria,
+            nota: h.nota,
+            aval: h.aval,
+            fonteNota: h.fonteNota,
+            voucher: h.voucher,
+            site: h.site,
+            reserva: h.reserva,
+            tel: h.tel,
+            whats: h.whats,
+            whatsMsg: h.whatsMsg,
+            email: h.email,
+            agoda: h.agoda,
+            endereco: h.endereco,
+            pq: h.pq,
+            notaAxis: s.notaAxis,
+            band: s.band,
+            ressalvas: s.ressalvas,
+          };
+        })
+        .sort((a, b) => b.notaAxis - a.notaAxis);
+      if (args.pinHotelId !== null) {
+        const idx = hotels.findIndex((h) => h.id === args.pinHotelId);
+        if (idx > 0) {
+          const [pinned] = hotels.splice(idx, 1);
+          if (pinned) hotels.unshift(pinned);
+        }
+      }
+      return { hotels };
+    },
+  }),
+
+  requestMoreOptions: defineAction({
+    description:
+      "Records a client's request for more lodging options at a destination on the server, so the owner sees the demand and expands the curated base (and later the contracted APIs feed it automatically).",
+    request: z.object({
+      token: z.string().max(200).nullable(),
+      destId: z.string().min(1).max(20),
+      profile: z.string().min(1).max(20),
+      note: z.string().trim().max(300).nullable(),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), code: z.string().nullable() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const dests = await db.select().from(schema.destinations).where(eq(schema.destinations.id, args.destId));
+      const dest = dests[0];
+      if (!dest) return { ok: false, error: "Destino não encontrado.", code: null };
+      const client = await clientFromToken(ctx, args.token);
+      const count = await db.select().from(schema.optionRequests);
+      const code = `PED-AXIS-${String(count.length + 1).padStart(4, "0")}`;
+      await db.insert(schema.optionRequests).values({
+        code,
+        clientId: client?.id ?? null,
+        clientName: client?.name ?? null,
+        destId: dest.id,
+        destName: dest.name,
+        profile: args.profile,
+        note: args.note && args.note.trim() ? args.note.trim() : null,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, error: null, code };
+    },
+  }),
+
+  listEstablishments: defineAction({
+    description:
+      "Lists restaurants and bars at the destination ranked by the Nota AXIS for the chosen ticket band, with the reason for any caveat.",
+    request: z.object({
+      destId: z.string().min(1).max(20),
+      ticketBand: z.number().int().min(0).max(2),
+    }),
+    response: z.object({
+      establishments: z.array(
+        z.object({
+          id: z.number(),
+          name: z.string(),
+          tipo: z.string().nullable(),
+          ticket: z.number().nullable(),
+          parceiro: z.boolean(),
+          notaAxis: z.number(),
+          pq: z.string().nullable(),
+          ressalvas: z.array(z.string()),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.establishments)
+        .where(eq(schema.establishments.destId, args.destId));
+      const list = rows
+        .map((e) => {
+          const ressalvas: string[] = [];
+          if ((e.nAval ?? 0) < 50) ressalvas.push(`Poucas avaliações externas (${e.nAval ?? 0}) — reputação tratada com cautela.`);
+          if (!e.parceiro) ressalvas.push("Ainda não é parceiro AXIS.");
+          if (e.fluxo === null) ressalvas.push("Distância ao seu roteiro ainda não medida.");
+          return {
+            id: e.id,
+            name: e.name,
+            tipo: e.tipo,
+            ticket: e.ticket,
+            parceiro: e.parceiro === 1,
+            notaAxis: notaEstab(e, args.ticketBand),
+            pq: e.pq,
+            ressalvas,
+          };
+        })
+        .sort((a, b) => b.notaAxis - a.notaAxis);
+      return { establishments: list };
+    },
+  }),
+
+  registerContact: defineAction({
+    description:
+      "Records a direct-booking contact on the server (internal management record with the establishment's AXIS voucher code and estimated 9% commission) and returns the code and the message the client presents to the hotel.",
+    request: z.object({
+      token: z.string().max(200).nullable(),
+      hotelId: z.number().int().positive(),
+      channel: z.enum(["whatsapp", "reserva", "site", "telefone", "email"]),
+      checkin: z.string().max(10).nullable(),
+      checkout: z.string().max(10).nullable(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      code: z.string().nullable(),
+      voucherCode: z.string().nullable(),
+      message: z.string().nullable(),
+      nights: z.number().nullable(),
+      total: z.number().nullable(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.hotels).where(eq(schema.hotels.id, args.hotelId));
+      const hotel = rows[0];
+      if (!hotel) return { ok: false, error: "Estabelecimento não encontrado.", code: null, voucherCode: null, message: null, nights: null, total: null };
+      const client = await clientFromToken(ctx, args.token);
+      let nights: number | null = null;
+      if (args.checkin && args.checkout) {
+        const start = new Date(`${args.checkin}T00:00:00`);
+        const end = new Date(`${args.checkout}T00:00:00`);
+        const diff = Math.round((end.getTime() - start.getTime()) / 86400000);
+        if (diff > 0 && diff <= 60) nights = diff;
+      }
+      const total = hotel.diaria !== null && nights !== null ? Math.round(hotel.diaria * nights * 100) / 100 : null;
+      const commission = total !== null ? Math.round(total * (COMMISSION_PCT / 100) * 100) / 100 : null;
+      const voucherCode =
+        hotel.voucher ?? `AXIS-${norm(hotel.name).split(" ").filter((w) => w.length > 2).slice(0, 2).join("-").toUpperCase()}`;
+      const count = await db.select().from(schema.reservationRecords);
+      const code = `REG-AXIS-${String(count.length + 1).padStart(4, "0")}`;
+      await db.insert(schema.reservationRecords).values({
+        code,
+        clientId: client?.id ?? null,
+        clientName: client?.name ?? null,
+        hotelId: hotel.id,
+        hotelName: hotel.name,
+        destId: hotel.destId,
+        channel: args.channel,
+        checkin: args.checkin,
+        checkout: args.checkout,
+        diaria: hotel.diaria,
+        nights,
+        total,
+        commissionPct: COMMISSION_PCT,
+        commissionValue: commission,
+        voucherCode,
+        status: "indicado",
+      });
+      ctx.invalidateQueries();
+      const message =
+        hotel.whatsMsg ??
+        `Olá! Vim pela AXIS Travel (código ${voucherCode}) e quero reservar na ${hotel.name}. Pode me passar a disponibilidade?`;
+      return { ok: true, error: null, code, voucherCode, message, nights, total };
+    },
+  }),
+
+  planRoute: defineAction({
+    description:
+      "Plans a route for 'Ir agora': geocodes the typed origin/destination server-side (or uses GPS coordinates), routes with OSRM and returns distance, duration, the path geometry and turn-by-turn steps in Portuguese.",
+    request: z.object({
+      originText: z.string().trim().max(160),
+      originLat: z.number().min(-90).max(90).nullable(),
+      originLon: z.number().min(-180).max(180).nullable(),
+      destText: z.string().trim().min(2).max(160),
+      destLat: z.number().min(-90).max(90).nullable(),
+      destLon: z.number().min(-180).max(180).nullable(),
+      mode: z.enum(["driving", "walking"]),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      originLabel: z.string(),
+      destLabel: z.string(),
+      origin: z.object({ lat: z.number(), lon: z.number() }).nullable(),
+      dest: z.object({ lat: z.number(), lon: z.number() }).nullable(),
+      distanceKm: z.number().nullable(),
+      durationMin: z.number().nullable(),
+      steps: z.array(z.object({ text: z.string(), distanceM: z.number() })),
+      path: z.array(z.array(z.number())),
+      mapsUrl: z.string(),
+    }),
+    async handler(_ctx, args) {
+      const mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(args.originText || "Minha localização")}&destination=${encodeURIComponent(args.destText)}&travelmode=${args.mode}`;
+      const fail = (error: string) => ({
+        ok: false,
+        error,
+        originLabel: args.originText,
+        destLabel: args.destText,
+        origin: null,
+        dest: null,
+        distanceKm: null,
+        durationMin: null,
+        steps: [],
+        path: [],
+        mapsUrl,
+      });
+      try {
+        let origin =
+          args.originLat !== null && args.originLon !== null
+            ? { lat: args.originLat, lon: args.originLon, label: args.originText || "Minha localização" }
+            : null;
+        if (!origin) {
+          if (!args.originText) return fail("Informe a origem ou ative a sua localização para traçar a rota.");
+          const found = await nominatimSearch(args.originText);
+          if (!found) return fail(`Não encontrei a origem "${args.originText}". Confira o nome do lugar e tente de novo.`);
+          origin = found;
+        }
+        let dest =
+          args.destLat !== null && args.destLon !== null
+            ? { lat: args.destLat, lon: args.destLon, label: args.destText }
+            : null;
+        if (!dest) {
+          const found = await nominatimSearch(args.destText);
+          if (!found) return fail(`Não encontrei o destino "${args.destText}". Confira o nome do lugar e tente de novo.`);
+          dest = found;
+        }
+        const profile = args.mode === "walking" ? "foot" : "driving";
+        const url = `https://router.project-osrm.org/route/v1/${profile}/${origin.lon},${origin.lat};${dest.lon},${dest.lat}?overview=full&geometries=geojson&steps=true`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+        if (!res.ok) return fail("O serviço de rotas não respondeu agora. Tente de novo em instantes ou abra a rota no Google Maps pelo botão abaixo.");
+        const data = (await res.json()) as {
+          code: string;
+          routes?: {
+            distance: number;
+            duration: number;
+            geometry: { coordinates: [number, number][] };
+            legs: { steps: { distance: number; name: string; maneuver: { type: string; modifier?: string } }[] }[];
+          }[];
+        };
+        const route = data.routes?.[0];
+        if (data.code !== "Ok" || !route) {
+          return fail("Não há rota por vias públicas entre esses dois pontos. Confira os endereços ou abra a rota no Google Maps pelo botão abaixo.");
+        }
+        const steps = (route.legs[0]?.steps ?? []).map((s) => ({
+          text: maneuverText(s.maneuver, s.name),
+          distanceM: Math.round(s.distance),
+        }));
+        const coords = route.geometry.coordinates;
+        const stride = Math.max(1, Math.floor(coords.length / 300));
+        const path: number[][] = [];
+        for (let i = 0; i < coords.length; i += stride) {
+          const c = coords[i];
+          if (c) path.push([c[1], c[0]]);
+        }
+        const last = coords[coords.length - 1];
+        if (last) path.push([last[1], last[0]]);
+        return {
+          ok: true,
+          error: null,
+          originLabel: origin.label,
+          destLabel: dest.label,
+          origin: { lat: origin.lat, lon: origin.lon },
+          dest: { lat: dest.lat, lon: dest.lon },
+          distanceKm: Math.round((route.distance / 1000) * 10) / 10,
+          durationMin: Math.round(route.duration / 60),
+          steps,
+          path,
+          mapsUrl,
+        };
+      } catch {
+        return fail("A busca da rota falhou (conexão ou serviço indisponível). Tente de novo ou abra a rota no Google Maps pelo botão abaixo.");
+      }
+    },
+  }),
+
+  reverseGeocode: defineAction({
+    description: "Names a GPS position (street, neighborhood, city) so the app can show where the person is, not just coordinates.",
+    request: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }),
+    response: z.object({ ok: z.boolean(), label: z.string().nullable() }),
+    async handler(_ctx, args) {
+      const label = await nominatimReverse(args.lat, args.lon).catch(() => null);
+      return { ok: label !== null, label };
+    },
+  }),
+
+  ownerSetup: defineAction({
+    description: "Creates the owner password the first time (only works while no owner password exists).",
+    request: z.object({ password: z.string().min(8).max(72) }),
+    response: authResponse,
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const existing = await getSetting(db, "owner_hash");
+      if (existing) {
+        return { ok: false, error: "A senha do proprietário já foi criada. Entre com ela.", token: null, client: null };
+      }
+      await setSetting(db, "owner_hash", await hashPassword(args.password));
+      const token = newToken();
+      await setSetting(db, "owner_token", token);
+      return { ok: true, error: null, token, client: null };
+    },
+  }),
+
+  ownerLogin: defineAction({
+    description: "Signs the owner in with the owner password and returns an owner session token.",
+    request: z.object({ password: z.string().min(1).max(72) }),
+    response: authResponse,
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const hash = await getSetting(db, "owner_hash");
+      if (!hash) {
+        return { ok: false, error: "A senha do proprietário ainda não foi criada.", token: null, client: null };
+      }
+      if (!(await verifyPassword(args.password, hash))) {
+        return { ok: false, error: "Senha do proprietário não confere.", token: null, client: null };
+      }
+      const token = newToken();
+      await setSetting(db, "owner_token", token);
+      return { ok: true, error: null, token, client: null };
+    },
+  }),
+
+  ownerData: defineAction({
+    description:
+      "Owner-only dashboard data: client registrations, reservation/referral records, recent searches, totals and which API keys are configured (presence only, never the keys).",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      clients: z.array(clientSchema),
+      records: z.array(
+        z.object({
+          id: z.number(),
+          code: z.string(),
+          clientName: z.string().nullable(),
+          hotelName: z.string(),
+          destId: z.string().nullable(),
+          channel: z.string(),
+          checkin: z.string().nullable(),
+          checkout: z.string().nullable(),
+          nights: z.number().nullable(),
+          total: z.number().nullable(),
+          commissionValue: z.number().nullable(),
+          voucherCode: z.string().nullable(),
+          status: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+      searches: z.array(
+        z.object({
+          id: z.number(),
+          clientName: z.string().nullable(),
+          originLabel: z.string(),
+          microText: z.string().nullable(),
+          teto: z.number(),
+          diarias: z.number(),
+          bestDestId: z.string().nullable(),
+          bestScore: z.number().nullable(),
+          bestVerdict: z.string().nullable(),
+          createdAt: z.string(),
+        }),
+      ),
+      optionRequests: z.array(
+        z.object({
+          id: z.number(),
+          code: z.string(),
+          clientName: z.string().nullable(),
+          destId: z.string(),
+          destName: z.string(),
+          profile: z.string(),
+          note: z.string().nullable(),
+          createdAt: z.string(),
+        }),
+      ),
+      stats: z.object({
+        clientCount: z.number(),
+        recordCount: z.number(),
+        searchCount: z.number(),
+        optionRequestCount: z.number(),
+        commissionIndicated: z.number(),
+        commissionConfirmed: z.number(),
+      }),
+      apiKeys: z.object({ mapbox: z.boolean(), googlePlaces: z.boolean(), duffel: z.boolean() }),
+      priceStatus: refreshStatusSchema,
+    }),
+    async handler(ctx, args) {
+      const empty = {
+        ok: false,
+        error: "Sessão do proprietário inválida. Entre de novo.",
+        clients: [],
+        records: [],
+        searches: [],
+        optionRequests: [],
+        stats: { clientCount: 0, recordCount: 0, searchCount: 0, optionRequestCount: 0, commissionIndicated: 0, commissionConfirmed: 0 },
+        apiKeys: { mapbox: false, googlePlaces: false, duffel: false },
+        priceStatus: await refreshStatus(ctx, PRICE_REFRESH),
+      };
+      if (!(await isOwner(ctx, args.token))) return empty;
+      const db = ctx.db<typeof schema>();
+      const clients = await db.select().from(schema.clients).orderBy(desc(schema.clients.id));
+      const records = await db
+        .select()
+        .from(schema.reservationRecords)
+        .orderBy(desc(schema.reservationRecords.id))
+        .limit(200);
+      const searches = await db.select().from(schema.searches).orderBy(desc(schema.searches.id)).limit(50);
+      const optionRequests = await db
+        .select()
+        .from(schema.optionRequests)
+        .orderBy(desc(schema.optionRequests.id))
+        .limit(100);
+      const sumBy = (status: string) =>
+        Math.round(
+          records.filter((r) => r.status === status).reduce((a, r) => a + (r.commissionValue ?? 0), 0) * 100,
+        ) / 100;
+      return {
+        ok: true,
+        error: null,
+        clients: clients.map(publicClient),
+        records: records.map((r) => ({
+          id: r.id,
+          code: r.code,
+          clientName: r.clientName,
+          hotelName: r.hotelName,
+          destId: r.destId,
+          channel: r.channel,
+          checkin: r.checkin,
+          checkout: r.checkout,
+          nights: r.nights,
+          total: r.total,
+          commissionValue: r.commissionValue,
+          voucherCode: r.voucherCode,
+          status: r.status,
+          createdAt: r.createdAt.toISOString(),
+        })),
+        searches: searches.map((s) => ({
+          id: s.id,
+          clientName: s.clientName,
+          originLabel: s.originLabel,
+          microText: s.microText,
+          teto: s.teto,
+          diarias: s.diarias,
+          bestDestId: s.bestDestId,
+          bestScore: s.bestScore,
+          bestVerdict: s.bestVerdict,
+          createdAt: s.createdAt.toISOString(),
+        })),
+        optionRequests: optionRequests.map((r) => ({
+          id: r.id,
+          code: r.code,
+          clientName: r.clientName,
+          destId: r.destId,
+          destName: r.destName,
+          profile: r.profile,
+          note: r.note,
+          createdAt: r.createdAt.toISOString(),
+        })),
+        stats: {
+          clientCount: clients.length,
+          recordCount: records.length,
+          searchCount: searches.length,
+          optionRequestCount: optionRequests.length,
+          commissionIndicated: sumBy("indicado"),
+          commissionConfirmed: sumBy("confirmado"),
+        },
+        apiKeys: {
+          mapbox: (await getSetting(db, "apikey_mapbox")) !== null,
+          googlePlaces: (await getSetting(db, "apikey_google_places")) !== null,
+          duffel: (await getSetting(db, "apikey_duffel")) !== null,
+        },
+        priceStatus: await refreshStatus(ctx, PRICE_REFRESH),
+      };
+    },
+  }),
+
+  ownerSetRecordStatus: defineAction({
+    description: "Owner-only: marks a reservation record as indicated, confirmed or cancelled.",
+    request: z.object({
+      token: z.string().max(200),
+      recordId: z.number().int().positive(),
+      status: z.enum(["indicado", "confirmado", "cancelado"]),
+    }),
+    response: okResponse,
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida." };
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.reservationRecords)
+        .set({ status: args.status })
+        .where(eq(schema.reservationRecords.id, args.recordId));
+      ctx.invalidateQueries();
+      return { ok: true, error: null };
+    },
+  }),
+
+  ownerSaveApiKeys: defineAction({
+    description:
+      "Owner-only: stores API keys (Mapbox, Google Places, Duffel) in the server settings so actions can use them; the keys are never returned to any client.",
+    request: z.object({
+      token: z.string().max(200),
+      mapbox: z.string().max(400),
+      googlePlaces: z.string().max(400),
+      duffel: z.string().max(400),
+    }),
+    response: okResponse,
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida." };
+      const db = ctx.db<typeof schema>();
+      const pairs: [string, string][] = [
+        ["apikey_mapbox", args.mapbox],
+        ["apikey_google_places", args.googlePlaces],
+        ["apikey_duffel", args.duffel],
+      ];
+      for (const [key, value] of pairs) {
+        if (value.trim()) await setSetting(db, key, value.trim());
+      }
+      ctx.invalidateQueries();
+      return { ok: true, error: null };
+    },
+  }),
+
+  refreshPrices: defineAction({
+    description:
+      "Starts the weekly price refresh: a background task re-researches current flight prices and hotel rates for every destination and saves them through savePriceRefresh; failed lookups keep the stored snapshot.",
+    request: z.object({}),
+    response: z.object({ status: refreshStatusSchema }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const dests = await db.select().from(schema.destinations);
+      const list = dests
+        .map((d) => `- ${d.id}: ${d.name} (diária média atual de referência: ${d.hotelDia ?? "sem valor"})`)
+        .join("\n");
+      const status = await startBackgroundRefresh(ctx, PRICE_REFRESH, {
+        label: "preços",
+        expectsAction: "savePriceRefresh",
+        message:
+          `Atualize os preços de referência do app AXIS Travel (versão com servidor). ` +
+          `Para CADA destino da lista abaixo, pesquise na web (Decolar, KAYAK, Google Flights e sites/agregadores de hotéis) o menor preço atual de voo ida e volta saindo de Fortaleza (CE) e a diária média atual de hospedagem, e ao final chame a ação savePriceRefresh com um item por destino contendo: destId, flightPrice (número em R$, ou null se não encontrar nada confiável), flightAirline, flightStops, flightDurationH, hotelNight (diária média em R$, ou null), note (fonte e data da consulta, ex.: "Decolar, consulta em DD/MM/AAAA"). ` +
+          `Não invente preços: se não encontrar um valor confiável para um destino, envie null nos campos dele. Destinos:\n${list}`,
+      });
+      return { status };
+    },
+  }),
+
+  savePriceRefresh: defineAction({
+    description:
+      "Saves the results of the weekly price research task into the destination catalog (flight snapshot and average nightly rate), keeping stored values wherever the research found nothing.",
+    request: z.object({
+      updates: z
+        .array(
+          z.object({
+            destId: z.string().max(20),
+            flightPrice: z.number().positive().max(1000000).nullable(),
+            flightAirline: z.string().max(60).nullable(),
+            flightStops: z.number().int().min(0).max(5).nullable(),
+            flightDurationH: z.number().positive().max(60).nullable(),
+            hotelNight: z.number().positive().max(100000).nullable(),
+            note: z.string().max(300).nullable(),
+          }),
+        )
+        .max(30),
+    }),
+    response: z.object({ saved: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const known = new Set((await db.select().from(schema.destinations)).map((d) => d.id));
+      const updates = args.updates.filter((u) => known.has(u.destId));
+      let saved = 0;
+      const status = await finishBackgroundRefresh(ctx, PRICE_REFRESH, {
+        data: updates,
+        label: "preços",
+        isEmpty: (data) => data.length === 0,
+        save: async (data) => {
+          for (const u of data) {
+            const rows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, u.destId));
+            const row = rows[0];
+            if (!row) continue;
+            const patch: Partial<typeof schema.destinations.$inferInsert> = {};
+            if (u.hotelNight !== null) patch.hotelDia = u.hotelNight;
+            if (u.flightPrice !== null) {
+              const snap = row.snapJson
+                ? (JSON.parse(row.snapJson) as { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string })
+                : { preco: 0, cia: "", esc: 0, dur: 0, idaTxt: "", voltaTxt: "" };
+              snap.preco = u.flightPrice;
+              if (u.flightAirline) snap.cia = u.flightAirline;
+              if (u.flightStops !== null) snap.esc = u.flightStops;
+              if (u.flightDurationH !== null) snap.dur = u.flightDurationH;
+              patch.snapJson = JSON.stringify(snap);
+            }
+            if (Object.keys(patch).length > 0) {
+              await db.update(schema.destinations).set(patch).where(eq(schema.destinations.id, u.destId));
+              saved += 1;
+            }
+          }
+        },
+      });
+      void status;
+      ctx.invalidateQueries();
+      return { saved };
+    },
+  }),
+
+  ownerExportRailway: defineAction({
+    description:
+      "Owner-only: generates the Railway migration package from the live database — a PostgreSQL script (schema + every destination, hotel, establishment, client account, search, option request and reservation record) plus a JSON backup of the same data, ready to import into the Railway PostgreSQL database for axis-viaje.com.br.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      exportedAt: z.string().nullable(),
+      counts: z.object({
+        destinations: z.number(),
+        hotels: z.number(),
+        establishments: z.number(),
+        clients: z.number(),
+        searches: z.number(),
+        optionRequests: z.number(),
+        reservationRecords: z.number(),
+      }),
+      postgresSql: z.string(),
+      dataJson: z.string(),
+    }),
+    async handler(ctx, args) {
+      const empty = {
+        ok: false,
+        error: "Sessão do proprietário inválida. Entre de novo.",
+        exportedAt: null,
+        counts: { destinations: 0, hotels: 0, establishments: 0, clients: 0, searches: 0, optionRequests: 0, reservationRecords: 0 },
+        postgresSql: "",
+        dataJson: "",
+      };
+      if (!(await isOwner(ctx, args.token))) return empty;
+      const db = ctx.db<typeof schema>();
+      const [destinations, hotels, establishments, clients, searches, optionRequests, reservationRecords, ownerHash] =
+        await Promise.all([
+          db.select().from(schema.destinations),
+          db.select().from(schema.hotels),
+          db.select().from(schema.establishments),
+          db.select().from(schema.clients),
+          db.select().from(schema.searches),
+          db.select().from(schema.optionRequests),
+          db.select().from(schema.reservationRecords),
+          getSetting(db, "owner_hash"),
+        ]);
+
+      const s = (v: string | null | undefined): string =>
+        v === null || v === undefined ? "NULL" : `'${v.replace(/'/g, "''")}'`;
+      const n = (v: number | null | undefined): string =>
+        v === null || v === undefined || Number.isNaN(v) ? "NULL" : String(v);
+      const t = (v: Date): string => `'${v.toISOString()}'`;
+
+      const lines: string[] = [
+        "-- AXIS Travel — pacote de migração para o Railway (PostgreSQL)",
+        `-- Gerado em ${new Date().toISOString()} a partir do banco atual do app.`,
+        "-- Como usar: no Railway, abra o serviço PostgreSQL → aba Data/Query (ou conecte com psql usando a DATABASE_URL pública) e execute este arquivo inteiro, uma única vez, ANTES do primeiro deploy do app.",
+        "-- Sessões de login não são migradas (cada cliente entra de novo com e-mail e senha, que são preservados).",
+        "-- Chaves de API não são exportadas: depois do deploy, cole-as de novo na Área do Proprietário.",
+        "",
+        "BEGIN;",
+        "",
+        "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS clients (id SERIAL PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, whatsapp TEXT NOT NULL, home_city TEXT NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, client_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT);",
+        "CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, voucher TEXT, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT);",
+        "CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, ticket DOUBLE PRECISION, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT);",
+        "CREATE TABLE IF NOT EXISTS searches (id SERIAL PRIMARY KEY, client_id INTEGER, client_name TEXT, origin_label TEXT NOT NULL, macro TEXT NOT NULL, micro_text TEXT, teto DOUBLE PRECISION NOT NULL, diarias INTEGER NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, transport TEXT NOT NULL, best_dest_id TEXT, best_score DOUBLE PRECISION, best_verdict TEXT, created_at TIMESTAMPTZ NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS option_requests (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, dest_id TEXT NOT NULL, dest_name TEXT NOT NULL, profile TEXT NOT NULL, note TEXT, created_at TIMESTAMPTZ NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, hotel_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL);",
+        "",
+      ];
+      if (ownerHash) {
+        lines.push(
+          `INSERT INTO settings (key, value) VALUES ('owner_hash', ${s(ownerHash)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;`,
+        );
+      }
+      for (const d of destinations) {
+        lines.push(
+          `INSERT INTO destinations (id, name, micro, lat, lon, hotel_dia, alim_dia, taxa_fixa, taxa_dia, taxa_unica, voo_base, voo_km, road_json, pop, desloc, nota, fit_json, snap_json, snap_fr, snap_hrec, snap_note, transfer_h, busca, img, alt) VALUES (${s(d.id)}, ${s(d.name)}, ${s(d.micro)}, ${n(d.lat)}, ${n(d.lon)}, ${n(d.hotelDia)}, ${n(d.alimDia)}, ${n(d.taxaFixa)}, ${n(d.taxaDia)}, ${n(d.taxaUnica)}, ${n(d.vooBase)}, ${n(d.vooKm)}, ${s(d.roadJson)}, ${n(d.pop)}, ${n(d.desloc)}, ${n(d.nota)}, ${s(d.fitJson)}, ${s(d.snapJson)}, ${n(d.snapFr)}, ${n(d.snapHrec)}, ${s(d.snapNote)}, ${n(d.transferH)}, ${s(d.busca)}, ${s(d.img)}, ${s(d.alt)}) ON CONFLICT (id) DO NOTHING;`,
+        );
+      }
+      for (const h of hotels) {
+        lines.push(
+          `INSERT INTO hotels (id, dest_id, name, tipo, diaria, nota, aval, fonte_nota, voucher, apelidos, site, reserva, tel, whats, whats_msg, email, agoda, endereco, lat, lon, pq) VALUES (${n(h.id)}, ${s(h.destId)}, ${s(h.name)}, ${s(h.tipo)}, ${n(h.diaria)}, ${n(h.nota)}, ${n(h.aval)}, ${s(h.fonteNota)}, ${s(h.voucher)}, ${s(h.apelidos)}, ${s(h.site)}, ${s(h.reserva)}, ${s(h.tel)}, ${s(h.whats)}, ${s(h.whatsMsg)}, ${s(h.email)}, ${s(h.agoda)}, ${s(h.endereco)}, ${n(h.lat)}, ${n(h.lon)}, ${s(h.pq)});`,
+        );
+      }
+      for (const e of establishments) {
+        lines.push(
+          `INSERT INTO establishments (id, dest_id, name, tipo, r_ext, n_aval, ticket, parceiro, voucher, fluxo, pq) VALUES (${n(e.id)}, ${s(e.destId)}, ${s(e.name)}, ${s(e.tipo)}, ${n(e.rExt)}, ${n(e.nAval)}, ${n(e.ticket)}, ${n(e.parceiro)}, ${s(e.voucher)}, ${n(e.fluxo)}, ${s(e.pq)});`,
+        );
+      }
+      for (const c of clients) {
+        lines.push(
+          `INSERT INTO clients (id, code, name, email, whatsapp, home_city, motivation, profile, password_hash, created_at) VALUES (${n(c.id)}, ${s(c.code)}, ${s(c.name)}, ${s(c.email)}, ${s(c.whatsapp)}, ${s(c.homeCity)}, ${s(c.motivation)}, ${s(c.profile)}, ${s(c.passwordHash)}, ${t(c.createdAt)}) ON CONFLICT (email) DO NOTHING;`,
+        );
+      }
+      for (const x of searches) {
+        lines.push(
+          `INSERT INTO searches (id, client_id, client_name, origin_label, macro, micro_text, teto, diarias, motivation, profile, transport, best_dest_id, best_score, best_verdict, created_at) VALUES (${n(x.id)}, ${n(x.clientId)}, ${s(x.clientName)}, ${s(x.originLabel)}, ${s(x.macro)}, ${s(x.microText)}, ${n(x.teto)}, ${n(x.diarias)}, ${s(x.motivation)}, ${s(x.profile)}, ${s(x.transport)}, ${s(x.bestDestId)}, ${n(x.bestScore)}, ${s(x.bestVerdict)}, ${t(x.createdAt)});`,
+        );
+      }
+      for (const r of optionRequests) {
+        lines.push(
+          `INSERT INTO option_requests (id, code, client_id, client_name, dest_id, dest_name, profile, note, created_at) VALUES (${n(r.id)}, ${s(r.code)}, ${n(r.clientId)}, ${s(r.clientName)}, ${s(r.destId)}, ${s(r.destName)}, ${s(r.profile)}, ${s(r.note)}, ${t(r.createdAt)});`,
+        );
+      }
+      for (const r of reservationRecords) {
+        lines.push(
+          `INSERT INTO reservation_records (id, code, client_id, client_name, hotel_id, hotel_name, dest_id, channel, checkin, checkout, diaria, nights, total, commission_pct, commission_value, voucher_code, status, created_at) VALUES (${n(r.id)}, ${s(r.code)}, ${n(r.clientId)}, ${s(r.clientName)}, ${n(r.hotelId)}, ${s(r.hotelName)}, ${s(r.destId)}, ${s(r.channel)}, ${s(r.checkin)}, ${s(r.checkout)}, ${n(r.diaria)}, ${n(r.nights)}, ${n(r.total)}, ${n(r.commissionPct)}, ${n(r.commissionValue)}, ${s(r.voucherCode)}, ${s(r.status)}, ${t(r.createdAt)});`,
+        );
+      }
+      lines.push(
+        "",
+        "SELECT setval(pg_get_serial_sequence('clients','id'), COALESCE((SELECT MAX(id) FROM clients), 1));",
+        "SELECT setval(pg_get_serial_sequence('hotels','id'), COALESCE((SELECT MAX(id) FROM hotels), 1));",
+        "SELECT setval(pg_get_serial_sequence('establishments','id'), COALESCE((SELECT MAX(id) FROM establishments), 1));",
+        "SELECT setval(pg_get_serial_sequence('searches','id'), COALESCE((SELECT MAX(id) FROM searches), 1));",
+        "SELECT setval(pg_get_serial_sequence('option_requests','id'), COALESCE((SELECT MAX(id) FROM option_requests), 1));",
+        "SELECT setval(pg_get_serial_sequence('reservation_records','id'), COALESCE((SELECT MAX(id) FROM reservation_records), 1));",
+        "",
+        "COMMIT;",
+        "",
+      );
+
+      const dataJson = JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          destinations,
+          hotels,
+          establishments,
+          clients: clients.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
+          searches: searches.map((x) => ({ ...x, createdAt: x.createdAt.toISOString() })),
+          optionRequests: optionRequests.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+          reservationRecords: reservationRecords.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+        },
+        null,
+        2,
+      );
+
+      return {
+        ok: true,
+        error: null,
+        exportedAt: new Date().toISOString(),
+        counts: {
+          destinations: destinations.length,
+          hotels: hotels.length,
+          establishments: establishments.length,
+          clients: clients.length,
+          searches: searches.length,
+          optionRequests: optionRequests.length,
+          reservationRecords: reservationRecords.length,
+        },
+        postgresSql: lines.join("\n"),
+        dataJson,
+      };
+    },
+  }),
+} satisfies ActionsModule;

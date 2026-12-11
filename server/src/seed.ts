@@ -1,0 +1,2960 @@
+// Curated AXIS Travel catalog, collected by the owner (multi-source sweep and
+// Decolar/Agoda snapshots consulted on 10/12/2026, window 12–16/02/2027).
+// João Pessoa's lodging rows come from the expanded base of 137 establishments
+// in ~/workspace/axis-travel/dados_reais_2027-02-12/base_hospedagens_joao_pessoa.md
+// (Google Places, TripAdvisor, Booking/Hotels.com and Agoda, consulted
+// 10/12/2026; Agoda alone had only 17 of the 137). Seeded into ctx.db once by
+// the seedCatalog action; the loadJpaBase action swaps the jpa rows for that
+// base on an already-seeded database. Afterwards the weekly price refresh and
+// owner edits own the rows.
+
+export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
+export interface SeedDest {
+  id: string; nome: string; micro: string; lat: number; lon: number; busca?: string | null;
+  hotelDia?: number | null; alimDia?: number | null; taxaFixa?: number; taxaDia?: number; taxaUnica?: number;
+  vooBase?: number | null; vooKm?: number | null; road?: Record<string, { km: number; h: number }>;
+  pop?: number | null; desloc?: number | null; nota?: number | null; fit?: Record<string, number>;
+  snap?: SeedSnap | null; snapFr?: number | null; snapHrec?: number | null; snapNote?: string | null; transferH?: number;
+  img?: string; alt?: string;
+}
+export interface SeedHotel {
+  nome: string; tipo?: string; diaria?: number | null; nota?: number | null; aval?: number | null;
+  fonteNota?: string; voucher?: string | null; apelidos?: string; site?: string | null;
+  reserva?: string; tel?: string | null; whats?: string | null; whatsMsg?: string;
+  email?: string; agoda?: string | null; endereco?: string; lat?: number; lon?: number; pq?: string;
+}
+export interface SeedEstab {
+  nome: string; tipo?: string; rExt?: number; nAval?: number; ticket?: number;
+  parceiro?: boolean; voucher?: string; fluxo?: number; pq?: string;
+}
+export interface SeedData {
+  destinations: SeedDest[];
+  hotels: Record<string, SeedHotel[]>;
+  establishments: Record<string, SeedEstab[]>;
+  origins: Record<string, { nome: string; lat: number; lon: number }>;
+  microLabels: Record<string, string>;
+  microMacro: Record<string, string>;
+  motivations: Record<string, string>;
+}
+
+export const SEED: SeedData = {
+ "destinations": [
+  {
+   "id": "jpa",
+   "nome": "João Pessoa (PB)",
+   "micro": "pb-joao-pessoa",
+   "lat": -7.1215981,
+   "lon": -34.882028,
+   "busca": "João Pessoa",
+   "hotelDia": 347,
+   "alimDia": 180,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": null,
+   "vooKm": null,
+   "road": {
+    "for": {
+     "km": 636,
+     "h": 9.8
+    },
+    "nat": {
+     "km": 185,
+     "h": 2.6
+    },
+    "rec": {
+     "km": 120,
+     "h": 2
+    }
+   },
+   "pop": 1.3,
+   "desloc": 2,
+   "nota": 8.8,
+   "fit": {
+    "descanso": 0.9,
+    "praia": 1,
+    "gastronomia": 0.6,
+    "cultura": 0.6,
+    "aventura": 0.4,
+    "hotel": 0.8,
+    "regiao": 0.8
+   },
+   "snap": {
+    "preco": 1479,
+    "cia": "Azul",
+    "esc": 1,
+    "dur": 5.42,
+    "idaTxt": "12/02 10:15 → 15:40 (via Recife)",
+    "voltaTxt": "12h50, com pernoite em Recife (chegada 05:00 de 17/02)"
+   },
+   "snapFr": 5,
+   "snapHrec": 6,
+   "snapNote": "Não há voo direto FOR→JPA nesta janela. A volta mais barata pernoita em Recife; a 2ª opção (GOL+Azul, R$ 2.623) volta em 2h55 e derruba a fricção do retorno — confira no link de voos.",
+   "transferH": 0,
+   "img": "hero.jpg",
+   "alt": "Orla de João Pessoa ao pôr do sol"
+  },
+  {
+   "id": "rec",
+   "nome": "Recife + Porto de Galinhas (PE)",
+   "micro": "pe-recife",
+   "lat": -8.5007855,
+   "lon": -35.0030318,
+   "busca": "Porto de Galinhas",
+   "hotelDia": 198,
+   "alimDia": 200,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": null,
+   "vooKm": null,
+   "road": {
+    "for": {
+     "km": 844,
+     "h": 12.3
+    }
+   },
+   "pop": 4,
+   "desloc": 3,
+   "nota": 8.7,
+   "fit": {
+    "descanso": 0.6,
+    "praia": 0.9,
+    "gastronomia": 0.8,
+    "cultura": 0.9,
+    "aventura": 0.5,
+    "hotel": 0.8,
+    "regiao": 0.9
+   },
+   "snap": {
+    "preco": 894,
+    "cia": "Azul",
+    "esc": 0,
+    "dur": 1.25,
+    "idaTxt": "12/02 10:15 → 11:30",
+    "voltaTxt": "direta, 1h25"
+   },
+   "snapFr": 1,
+   "snapHrec": 2,
+   "snapNote": "Voo direto a Recife; o tempo porta a porta inclui ~1h de transfer a Porto de Galinhas (custo do transfer não incluído). O leque de hospedagens coletado é o de Recife (Boa Viagem).",
+   "transferH": 1,
+   "img": "recife.jpg",
+   "alt": "Marco Zero do Recife ao entardecer"
+  },
+  {
+   "id": "nat",
+   "nome": "Natal (RN)",
+   "micro": "rn-natal",
+   "lat": -5.7945,
+   "lon": -35.211,
+   "busca": "Natal",
+   "hotelDia": 201,
+   "alimDia": 190,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": null,
+   "vooKm": null,
+   "road": {
+    "for": {
+     "km": 586,
+     "h": 8.5
+    }
+   },
+   "pop": 1.6,
+   "desloc": 2,
+   "nota": 9,
+   "fit": {
+    "descanso": 0.7,
+    "praia": 0.9,
+    "gastronomia": 0.7,
+    "cultura": 0.6,
+    "aventura": 0.5,
+    "hotel": 0.7,
+    "regiao": 0.8
+   },
+   "snap": {
+    "preco": 1211,
+    "cia": "LATAM",
+    "esc": 0,
+    "dur": 1,
+    "idaTxt": "12/02 14:20 → 15:20",
+    "voltaTxt": "direta, 1h05"
+   },
+   "snapFr": 2,
+   "snapHrec": 2,
+   "snapNote": null,
+   "transferH": 0.5,
+   "img": "natal.jpg",
+   "alt": "Vista aérea de praia do litoral do Rio Grande do Norte"
+  },
+  {
+   "id": "pip",
+   "nome": "Praia da Pipa / Tibau do Sul (RN)",
+   "micro": "rn-litoral-sul",
+   "lat": -6.2283,
+   "lon": -35.0489,
+   "busca": "Praia da Pipa",
+   "hotelDia": 476,
+   "alimDia": 200,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": null,
+   "vooKm": null,
+   "road": {},
+   "pop": 0.02,
+   "desloc": 2,
+   "nota": 8.8,
+   "fit": {
+    "descanso": 0.8,
+    "praia": 1,
+    "gastronomia": 0.8,
+    "cultura": 0.5,
+    "aventura": 0.7,
+    "hotel": 0.8,
+    "regiao": 0.9
+   },
+   "snap": {
+    "preco": 1211,
+    "cia": "LATAM",
+    "esc": 0,
+    "dur": 1,
+    "idaTxt": "12/02 14:20 → 15:20",
+    "voltaTxt": "direta, 1h05"
+   },
+   "snapFr": 3,
+   "snapHrec": 3,
+   "snapNote": "Voo direto até Natal + ~1h28 de transfer terrestre até Pipa (tempo incluído no porta a porta; custo do transfer não incluído no preço).",
+   "transferH": 1.5,
+   "img": "pipa.jpg",
+   "alt": "Falésias e enseada da Praia da Pipa, em Tibau do Sul"
+  },
+  {
+   "id": "gos",
+   "nome": "São Miguel do Gostoso (RN)",
+   "micro": "rn-litoral-norte",
+   "lat": -5.116,
+   "lon": -35.711,
+   "busca": "São Miguel do Gostoso",
+   "hotelDia": 362,
+   "alimDia": 170,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": null,
+   "vooKm": null,
+   "road": {},
+   "pop": 0.01,
+   "desloc": 1,
+   "nota": 9.4,
+   "fit": {
+    "descanso": 1,
+    "praia": 1,
+    "gastronomia": 0.6,
+    "cultura": 0.4,
+    "aventura": 0.8,
+    "hotel": 0.8,
+    "regiao": 0.7
+   },
+   "snap": {
+    "preco": 1211,
+    "cia": "LATAM",
+    "esc": 0,
+    "dur": 1,
+    "idaTxt": "12/02 14:20 → 15:20",
+    "voltaTxt": "direta, 1h05"
+   },
+   "snapFr": 3,
+   "snapHrec": 3,
+   "snapNote": "Voo direto até Natal + ~1h35 de transfer terrestre (tempo incluído no porta a porta; custo do transfer não incluído no preço).",
+   "transferH": 1.6,
+   "img": "gostoso.jpg",
+   "alt": "Praia de São Miguel do Gostoso, com faixa de areia e mar calmo"
+  },
+  {
+   "id": "tou",
+   "nome": "Touros (RN)",
+   "micro": "rn-litoral-norte",
+   "lat": -5.1986,
+   "lon": -35.4608,
+   "busca": "Touros",
+   "hotelDia": 240,
+   "alimDia": 170,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": null,
+   "vooKm": null,
+   "road": {},
+   "pop": 0.03,
+   "desloc": 1,
+   "nota": 9.4,
+   "fit": {
+    "descanso": 0.9,
+    "praia": 1,
+    "gastronomia": 0.5,
+    "cultura": 0.5,
+    "aventura": 0.7,
+    "hotel": 0.9,
+    "regiao": 0.6
+   },
+   "snap": {
+    "preco": 1211,
+    "cia": "LATAM",
+    "esc": 0,
+    "dur": 1,
+    "idaTxt": "12/02 14:20 → 15:20",
+    "voltaTxt": "direta, 1h05"
+   },
+   "snapFr": 3,
+   "snapHrec": 3,
+   "snapNote": "Voo direto até Natal + ~1h32 de transfer terrestre (tempo incluído no porta a porta; custo do transfer não incluído no preço). É aqui que fica a Pousada Bugaendrus, o destino-piloto da AXIS Travel.",
+   "transferH": 1.55,
+   "img": "touros.jpg",
+   "alt": "Farol do Calcanhar, em Touros"
+  },
+  {
+   "id": "mar",
+   "nome": "Maracajaú (RN)",
+   "micro": "rn-litoral-norte",
+   "lat": -5.3917,
+   "lon": -35.3083,
+   "busca": "Maracajaú",
+   "hotelDia": 430,
+   "alimDia": 180,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": null,
+   "vooKm": null,
+   "road": {},
+   "pop": 0.01,
+   "desloc": 1,
+   "nota": 9.4,
+   "fit": {
+    "descanso": 0.9,
+    "praia": 1,
+    "gastronomia": 0.4,
+    "cultura": 0.3,
+    "aventura": 1,
+    "hotel": 0.6,
+    "regiao": 0.6
+   },
+   "snap": {
+    "preco": 1211,
+    "cia": "LATAM",
+    "esc": 0,
+    "dur": 1,
+    "idaTxt": "12/02 14:20 → 15:20",
+    "voltaTxt": "direta, 1h05"
+   },
+   "snapFr": 3,
+   "snapHrec": 3,
+   "snapNote": "Voo direto até Natal + 45–55 min de transfer terrestre (tempo incluído; custo não incluído). A oferta de hospedagem na Agoda é pequena — por isso o leque tem uma casa só, na vizinha Pititinga.",
+   "transferH": 0.9,
+   "img": "maracajau.jpg",
+   "alt": "Plataforma flutuante e mergulhadores nos parrachos de Maracajaú"
+  },
+  {
+   "id": "nor",
+   "nome": "Fernando de Noronha (PE)",
+   "micro": "pe-noronha",
+   "lat": -3.8537498,
+   "lon": -32.4198018,
+   "busca": "Fernando de Noronha",
+   "hotelDia": 430,
+   "alimDia": 350,
+   "taxaFixa": 0,
+   "taxaDia": 105.79,
+   "taxaUnica": 192,
+   "vooBase": 420,
+   "vooKm": 0.95,
+   "road": {},
+   "pop": 0.01,
+   "desloc": 1,
+   "nota": 8.7,
+   "fit": {
+    "descanso": 1,
+    "praia": 1,
+    "gastronomia": 0.6,
+    "cultura": 0.4,
+    "aventura": 0.9,
+    "hotel": 0.9,
+    "regiao": 0.8
+   },
+   "snap": {
+    "preco": 2121,
+    "cia": "Azul",
+    "esc": 1,
+    "dur": 3.83,
+    "idaTxt": "12/02 10:15 → 15:05 (via Recife)",
+    "voltaTxt": "8h40"
+   },
+   "snapFr": 3,
+   "snapHrec": 5,
+   "snapNote": "O voo não inclui a taxa ambiental (TPA, R$ 105,79/dia em 2026) nem o ingresso do Parque Nacional Marinho (R$ 192) — os dois já estão somados no custo, nas linhas de taxas.",
+   "transferH": 0,
+   "img": "noronha.jpg",
+   "alt": "Baía dos Porcos e Morro Dois Irmãos em Fernando de Noronha"
+  },
+  {
+   "id": "gra",
+   "nome": "Gramado (RS)",
+   "micro": "rs-gramado",
+   "lat": -29.3792858,
+   "lon": -50.8737019,
+   "busca": "Gramado",
+   "hotelDia": 287,
+   "alimDia": 240,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": 170,
+   "vooKm": 0.4,
+   "road": {
+    "for": {
+     "km": 4223,
+     "h": 55
+    }
+   },
+   "pop": 0.3,
+   "desloc": 2,
+   "nota": 8.4,
+   "fit": {
+    "descanso": 0.8,
+    "praia": 0.2,
+    "gastronomia": 1,
+    "cultura": 0.8,
+    "aventura": 0.5,
+    "hotel": 1,
+    "regiao": 0.9
+   },
+   "snap": {
+    "preco": 1622,
+    "cia": "LATAM",
+    "esc": 1,
+    "dur": 10.25,
+    "idaTxt": "12/02 11:15 → 21:30 (via São Paulo/GRU)",
+    "voltaTxt": "8h10"
+   },
+   "snapFr": 3,
+   "snapHrec": 6,
+   "snapNote": "Voo a Porto Alegre + ~2h de transfer a Gramado (tempo incluído; custo não incluído). O leque de hospedagens coletado é o de Porto Alegre, a base do voo.",
+   "transferH": 2,
+   "img": "gramado.jpg",
+   "alt": "Rua de Gramado ao entardecer, arquitetura alpina"
+  },
+  {
+   "id": "bue",
+   "nome": "Buenos Aires (AR)",
+   "micro": "ar-buenos",
+   "lat": -34.6095579,
+   "lon": -58.3887904,
+   "busca": "Buenos Aires",
+   "hotelDia": 231,
+   "alimDia": 260,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": 380,
+   "vooKm": 0.42,
+   "road": {
+    "for": {
+     "km": 4999,
+     "h": 64.2
+    }
+   },
+   "pop": 15,
+   "desloc": 3,
+   "nota": 8.7,
+   "fit": {
+    "descanso": 0.4,
+    "praia": 0.2,
+    "gastronomia": 1,
+    "cultura": 1,
+    "aventura": 0.5,
+    "hotel": 0.9,
+    "regiao": 1
+   },
+   "snap": {
+    "preco": 4106,
+    "cia": "LATAM",
+    "esc": 1,
+    "dur": 8.33,
+    "idaTxt": "12/02 02:10 → 10:30 (via São Paulo/GRU)",
+    "voltaTxt": "9h05"
+   },
+   "snapFr": 3,
+   "snapHrec": 8,
+   "snapNote": "Nesta janela não há voo direto FOR→Buenos Aires entre as 20 ofertas da Decolar — o menor preço é com 1 escala e saída de madrugada (02:10).",
+   "transferH": 0,
+   "img": "buenosaires.jpg",
+   "alt": "Obelisco de Buenos Aires na Avenida 9 de Julio"
+  },
+  {
+   "id": "len",
+   "nome": "Lençóis Maranhenses (MA)",
+   "micro": "ma-lencois",
+   "lat": -2.7486,
+   "lon": -42.8254,
+   "busca": "Barreirinhas",
+   "hotelDia": 430,
+   "alimDia": 190,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": 200,
+   "vooKm": 0.42,
+   "road": {},
+   "pop": 0.1,
+   "desloc": 1,
+   "nota": 8.7,
+   "fit": {
+    "descanso": 0.9,
+    "praia": 0.8,
+    "gastronomia": 0.5,
+    "cultura": 0.5,
+    "aventura": 1,
+    "hotel": 0.7,
+    "regiao": 0.7
+   },
+   "snap": null,
+   "snapFr": null,
+   "snapHrec": null,
+   "snapNote": null,
+   "transferH": 0,
+   "img": "lencois.jpg",
+   "alt": "Dunas brancas e lagoas turquesa dos Lençóis Maranhenses vistas de cima"
+  },
+  {
+   "id": "rio",
+   "nome": "Rio de Janeiro (RJ)",
+   "micro": "rj-rio",
+   "lat": -22.9068,
+   "lon": -43.1729,
+   "busca": "Rio de Janeiro",
+   "hotelDia": 450,
+   "alimDia": 230,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": 150,
+   "vooKm": 0.35,
+   "road": {},
+   "pop": 13,
+   "desloc": 4,
+   "nota": 8.3,
+   "fit": {
+    "descanso": 0.5,
+    "praia": 0.9,
+    "gastronomia": 0.9,
+    "cultura": 1,
+    "aventura": 0.6,
+    "hotel": 0.8,
+    "regiao": 1
+   },
+   "snap": null,
+   "snapFr": null,
+   "snapHrec": null,
+   "snapNote": null,
+   "transferH": 0,
+   "img": "rio.jpg",
+   "alt": "Praia Vermelha, Pão de Açúcar e a enseada de Copacabana no Rio de Janeiro"
+  },
+  {
+   "id": "cha",
+   "nome": "Chapada dos Veadeiros (GO)",
+   "micro": "go-chapada",
+   "lat": -14.1331,
+   "lon": -47.5233,
+   "busca": "Alto Paraíso de Goiás",
+   "hotelDia": 320,
+   "alimDia": 170,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": 160,
+   "vooKm": 0.4,
+   "road": {},
+   "pop": 0.05,
+   "desloc": 1,
+   "nota": 8.9,
+   "fit": {
+    "descanso": 0.9,
+    "praia": 0.2,
+    "gastronomia": 0.5,
+    "cultura": 0.5,
+    "aventura": 1,
+    "hotel": 0.7,
+    "regiao": 0.7
+   },
+   "snap": null,
+   "snapFr": null,
+   "snapHrec": null,
+   "snapNote": null,
+   "transferH": 0,
+   "img": "chapada.jpg",
+   "alt": "Cachoeira Salto, no Parque Nacional da Chapada dos Veadeiros"
+  },
+  {
+   "id": "man",
+   "nome": "Manaus e Amazônia (AM)",
+   "micro": "am-manaus",
+   "lat": -3.119,
+   "lon": -60.0217,
+   "busca": "Manaus",
+   "hotelDia": 420,
+   "alimDia": 210,
+   "taxaFixa": 0,
+   "taxaDia": 0,
+   "taxaUnica": 0,
+   "vooBase": 320,
+   "vooKm": 0.55,
+   "road": {},
+   "pop": 2.6,
+   "desloc": 2,
+   "nota": 8.4,
+   "fit": {
+    "descanso": 0.7,
+    "praia": 0.3,
+    "gastronomia": 0.7,
+    "cultura": 0.8,
+    "aventura": 1,
+    "hotel": 0.7,
+    "regiao": 0.8
+   },
+   "snap": null,
+   "snapFr": null,
+   "snapHrec": null,
+   "snapNote": null,
+   "transferH": 0,
+   "img": "manaus.jpg",
+   "alt": "Encontro das Águas, onde o Rio Negro e o Solimões correm lado a lado em Manaus"
+  }
+ ],
+ "hotels": {
+  "jpa": [
+  {
+   "nome": "Laguna Praia Hotel",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": 344,
+   "nota": 8,
+   "aval": 2630,
+   "fonteNota": "Agoda",
+   "endereco": "Av. Alm. Tamandaré, 716, Tambaú",
+   "pq": "De frente para a orla de Tambaú. Diária de referência a partir de R$ 344 (Booking, coleta de 10/12/2026); na Agoda, para 25–26/12/2026, a mesma casa saía a R$ 1.731,51 — semana de Natal, bem acima do usual."
+  },
+  {
+   "nome": "Atlântico Praia Hotel",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": 252,
+   "nota": 8.5,
+   "aval": 2286,
+   "fonteNota": "Booking",
+   "endereco": "Av. Alm. Tamandaré, 440, Tambaú",
+   "pq": "Na orla de Tambaú, com nota consolidada em mais de 2.200 avaliações no Booking. Diária de referência a partir de R$ 252 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Hotel Caiçara João Pessoa",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": 265,
+   "nota": 8.1,
+   "aval": 792,
+   "fonteNota": "Booking",
+   "apelidos": "best western caicara hotel caicara",
+   "site": "http://hotelcaicara.com/",
+   "tel": "+55 83 2106-1000",
+   "endereco": "Av. Olinda, 235, Tambaú",
+   "lat": -7.112748,
+   "lon": -34.824992,
+   "pq": "O tradicional Best Western Hotel Caiçara, a poucos metros da praia de Tambaú. Diária de referência a partir de R$ 265 (Booking, coleta de 10/12/2026). WhatsApp não confirmado na coleta: contato direto pelo site oficial ou pelo telefone."
+  },
+  {
+   "nome": "Hotel Pousada Tamandaré",
+   "tipo": "Pousada/Hotel 3★ · Tambaú, João Pessoa",
+   "diaria": 198,
+   "nota": 8.7,
+   "aval": 438,
+   "fonteNota": "Booking",
+   "site": "http://www.pousadatamandarepb.com.br/",
+   "tel": "+55 83 3226-1159",
+   "endereco": "Av. Alm. Tamandaré, 680, Tambaú",
+   "lat": -7.11585,
+   "lon": -34.823036,
+   "pq": "Na avenida beira-mar de Tambaú, com diária leve para a orla: referência de R$ 198–228 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "El Aram Beach & Convention",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": 369,
+   "nota": 8.1,
+   "aval": 1452,
+   "fonteNota": "Agoda",
+   "site": "https://elaramhoteis.com.br/hotel/hotel-beach-joao-pessoa/",
+   "tel": "+55 83 3512-8223",
+   "endereco": "Av. Nossa Sra. dos Navegantes, 431, Tambaú",
+   "lat": -7.11556,
+   "lon": -34.825122,
+   "pq": "Hotel de eventos e lazer em Tambaú. Diária de referência R$ 369,00 (Agoda, 25–26/12/2026, 2 adultos, com taxas)."
+  },
+  {
+   "nome": "Ouro Branco Praia Hotel",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 6.6,
+   "aval": 27,
+   "fonteNota": "Google 3,3/5",
+   "tel": "+55 83 4009-0100",
+   "endereco": "Av. Nossa Sra. dos Navegantes, 431, Tambaú",
+   "lat": -7.115521,
+   "lon": -34.825299,
+   "pq": "Em Tambaú, com nota baixa no Google (3,3/5 em 27 avaliações) — reputação fraca nas fontes consultadas."
+  },
+  {
+   "nome": "Tambaú Beach Hotel",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": 474,
+   "nota": 8,
+   "aval": 995,
+   "fonteNota": "Booking",
+   "site": "http://www.tambaubeachhotel.com.br/",
+   "tel": "+55 83 3113-2788",
+   "endereco": "R. Helena Meira Lima, 89, Tambaú",
+   "lat": -7.116598,
+   "lon": -34.823959,
+   "pq": "A uma quadra da orla de Tambaú. Diária de referência R$ 474 (Booking, coleta de 10/12/2026); na Hotels.com a nota é 9,4/10 — vale a do Booking, com quase 1.000 avaliações."
+  },
+  {
+   "nome": "Tambaú Mar Hotel",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "site": "https://www.tambaumarhotel.com.br/",
+   "tel": "+55 83 99824-8134",
+   "endereco": "Praça Santo Antônio, 22, Tambaú",
+   "lat": -7.110734,
+   "lon": -34.824114,
+   "pq": "Em Tambaú, com site oficial e telefone coletados — mas nenhuma nota encontrada nas fontes consultadas em 10/12/2026."
+  },
+  {
+   "nome": "Pousada Tambaú",
+   "tipo": "Pousada · Tambaú, João Pessoa",
+   "diaria": 160,
+   "nota": 8.1,
+   "aval": null,
+   "fonteNota": "Booking",
+   "tel": "+55 83 3506-0654",
+   "endereco": "Av. Infante Dom Henrique, 329, Tambaú",
+   "lat": -7.114529,
+   "lon": -34.826337,
+   "pq": "Pousada simples em Tambaú, com diária de referência de R$ 160 (Booking, coleta de 10/12/2026). Sem site próprio — contato pelo telefone."
+  },
+  {
+   "nome": "Pousada Tambaú Praia",
+   "tipo": "Pousada · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.2,
+   "aval": null,
+   "fonteNota": "Booking",
+   "tel": "+55 83 99663-1154",
+   "endereco": "R. Osório Paes Carvalho Rocha, 65, Tambaú",
+   "lat": -7.112032,
+   "lon": -34.824176,
+   "pq": "Pousada em Tambaú com nota 8,2 no Booking (nº de avaliações não informado pela fonte). Contato pelo telefone."
+  },
+  {
+   "nome": "Pousada Walter Neto",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 98860-7622",
+   "endereco": "R. Monteiro Lobato, Tambaú",
+   "lat": -7.116003,
+   "lon": -34.827912,
+   "pq": "Em Tambaú, sem nota nem diária encontradas nas fontes consultadas — só o telefone foi coletado."
+  },
+  {
+   "nome": "Hotel Brisa do Mar Tambaú",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 10,
+   "aval": 2,
+   "fonteNota": "Google 5,0/5",
+   "tel": "+55 83 3024-2112",
+   "endereco": "Av. Izidro Gomes, 257, Tambaú",
+   "lat": -7.112115,
+   "lon": -34.826497,
+   "pq": "Nota máxima no Google, mas com só 2 avaliações — amostra pequena demais para confiar. Sem site próprio (só Instagram)."
+  },
+  {
+   "nome": "Suites do Mar",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 3566-9610",
+   "endereco": "Av. Profa. Maria Sales, 636, Tambaú",
+   "lat": -7.116278,
+   "lon": -34.825986,
+   "pq": "Mesmo endereço do Tambau Suites (Av. Profa. Maria Sales, 636), com telefone diferente: possível duplicata, mantida como registro separado até verificação — não fundir sem confirmar."
+  },
+  {
+   "nome": "Tambau Suites",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 2186-6555",
+   "endereco": "Av. Profa. Maria Sales, 636, Tambaú",
+   "lat": -7.116591,
+   "lon": -34.826123,
+   "pq": "Mesmo endereço do Suites do Mar (Av. Profa. Maria Sales, 636), com telefone diferente: possível duplicata, mantida como registro separado até verificação — não fundir sem confirmar."
+  },
+  {
+   "nome": "One Hotel",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "site": "https://onehoteljprecepcao.wixsite.com/joaopessoa",
+   "tel": "+55 83 3508-2242",
+   "endereco": "Av. Nego, 265, Tambaú",
+   "lat": -7.114289,
+   "lon": -34.82505,
+   "pq": "Em Tambaú, com site e telefone coletados; nenhuma nota encontrada nas fontes consultadas."
+  },
+  {
+   "nome": "Smart Hotel João Pessoa",
+   "tipo": "Hotel 3★ · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.9,
+   "aval": null,
+   "fonteNota": "Booking",
+   "site": "http://www.hotelsmart.com.br/",
+   "tel": "+55 83 3204-0554",
+   "endereco": "Av. Nossa Sra. dos Navegantes, 602, Tambaú",
+   "lat": -7.113532,
+   "lon": -34.824463,
+   "pq": "Nota 8,9–9,0 no Booking (nº de avaliações não informado) e 4,4/5 no Google. Diária não encontrada nas fontes — cotar direto com a casa."
+  },
+  {
+   "nome": "Nord Luxxor Tambaú",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": 440,
+   "nota": 9.2,
+   "aval": 1100,
+   "fonteNota": "Booking",
+   "pq": "O degrau premium da rede Nord em Tambaú, de frente para o mar: nota 9,2 no Booking em mais de 1.100 avaliações. Diária de referência de R$ 440–926 (Booking, coleta de 10/12/2026). Endereço e contato direto não constam da coleta — falar com a casa pelos canais oficiais dela."
+  },
+  {
+   "nome": "Nord Luxxor Sapucaia",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.7,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Unidade Sapucaia da rede Nord em Tambaú: 4,6/5 no TripAdvisor (1.051 avaliações) e 8,7–8,8 no Booking. Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Quality Suites João Pessoa",
+   "tipo": "Hotel 3,5★ · Tambaú (divisa com Cabo Branco), João Pessoa",
+   "diaria": 399,
+   "nota": 8.5,
+   "aval": 1087,
+   "fonteNota": "Booking",
+   "pq": "Na divisa de Tambaú com o Cabo Branco, perfil executivo. Diária de referência R$ 399 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Hotel Village Premium João Pessoa",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.8,
+   "aval": null,
+   "fonteNota": "Booking",
+   "apelidos": "village confort village premium",
+   "pq": "O Booking cita esta casa também como Hotel Village Confort; o TripAdvisor lista um Village Confort separado em Manaíra — possível duplicata entre fontes, mantida separada até verificação. Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Littoral Express",
+   "tipo": "Flat/Hotel 3★ · Tambaú, João Pessoa",
+   "diaria": 330,
+   "nota": 8.7,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Flat da rede Littoral em Tambaú. Diária de referência de R$ 330–380 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "W Tambaú Apart Hotel",
+   "tipo": "Apart-hotel 3★ · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.6,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Apart-hotel em Tambaú com nota 8,6 no Booking (nº de avaliações não informado). Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Solar Tambaú",
+   "tipo": "Flat/Apart-hotel 3★ · Tambaú, João Pessoa",
+   "diaria": 1670.64,
+   "nota": 8.9,
+   "aval": 193,
+   "fonteNota": "Agoda",
+   "apelidos": "solar tambau residencial",
+   "endereco": "Av. Antônio Lira, 751, Tambaú",
+   "pq": "Registro fundido com o Solar Tambau Residencial do TripAdvisor (mesma casa) — verificar antes de uso comercial. Diária de referência R$ 1.670,64 (Agoda, 25–26/12/2026, semana de Natal)."
+  },
+  {
+   "nome": "Acqua Tambaú",
+   "tipo": "Flat · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.5,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Flat em Tambaú com nota 8,5 no Booking (nº de avaliações não informado). Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Move Flats",
+   "tipo": "Flat · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.4,
+   "aval": null,
+   "fonteNota": "Booking",
+   "endereco": "R. Helena Meira Lima, Tambaú",
+   "pq": "Flat na R. Helena Meira Lima, em Tambaú, com nota 8,4 no Booking (nº de avaliações não informado). Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Hotel Farol de Tambaú",
+   "tipo": "Hotel · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.2,
+   "aval": 252,
+   "fonteNota": "Booking",
+   "pq": "Em Tambaú, com nota 8,2 no Booking em 252 avaliações. Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Annamar Hotel",
+   "tipo": "Hotel 2★ · Tambaú, João Pessoa",
+   "diaria": 220,
+   "nota": 8.4,
+   "aval": 1371,
+   "fonteNota": "Booking",
+   "pq": "Hotel econômico de Tambaú com nota consolidada (1.371 avaliações no Booking). Diária de referência R$ 220 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Hotel Corais de Tambau",
+   "tipo": "Hotel 3★ · Tambaú, João Pessoa",
+   "diaria": 279,
+   "nota": 8.6,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Em Tambaú, nota 8,6 no Booking (nº de avaliações não informado) e 4,1/5 no TripAdvisor (853). Diária de referência R$ 279 (Booking, coleta de 10/12/2026). Não confundir com o Hotel Corais de Manaíra."
+  },
+  {
+   "nome": "Pousada Familly – Praia de Tambaú",
+   "tipo": "Pousada 3★ · Tambaú, João Pessoa",
+   "diaria": 122,
+   "nota": 7.6,
+   "aval": 884,
+   "fonteNota": "Agoda",
+   "endereco": "Av. Olinda, 155, Tambaú",
+   "pq": "Pousada familiar em Tambaú. Diária de referência a partir de R$ 122–145 (Booking, coleta de 10/12/2026); na Agoda, R$ 369,00 para 25–26/12/2026."
+  },
+  {
+   "nome": "Pousada Boi Bumba",
+   "tipo": "Pousada · Tambaú, João Pessoa",
+   "diaria": 153,
+   "nota": 8.2,
+   "aval": 164,
+   "fonteNota": "Booking",
+   "apelidos": "pousada e hotel boi bumba",
+   "pq": "Também citada como Pousada & Hotel Boi Bumba — mesmo registro. Diária de referência R$ 153 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Pousada Lírios do Tambaú",
+   "tipo": "Pousada 3★ · Tambaú, João Pessoa",
+   "diaria": 155,
+   "nota": 8.1,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Diária de referência R$ 155 (Booking, coleta de 10/12/2026). Atenção: no TripAdvisor há uma avaliação isolada de 1,0/5 — amostra mínima, mas registrada."
+  },
+  {
+   "nome": "Pousada Bela Praia",
+   "tipo": "Pousada · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 6.6,
+   "aval": 22,
+   "fonteNota": "TripAdvisor 3,3/5",
+   "pq": "Só aparece no TripAdvisor (3,3/5 em 22 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Pousada Verde Mar",
+   "tipo": "Pousada 3★ · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8,
+   "aval": 20,
+   "fonteNota": "TripAdvisor 4,0/5",
+   "pq": "Só aparece no TripAdvisor (4,0/5 em 20 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Hostel Orla de Tambaú",
+   "tipo": "Hostel · Tambaú (beira-mar), João Pessoa",
+   "diaria": 78,
+   "nota": 7.4,
+   "aval": 780,
+   "fonteNota": "Booking",
+   "pq": "A diária mais leve de Tambaú: referência de R$ 78–80 (Booking, coleta de 10/12/2026), com mais de 780 avaliações."
+  },
+  {
+   "nome": "Slow Hostel – Hospedagem Criativa",
+   "tipo": "Hostel · Tambaú/Torre, João Pessoa",
+   "diaria": 168,
+   "nota": 9.2,
+   "aval": 470,
+   "fonteNota": "Booking",
+   "site": "https://linktr.ee/slowhostel",
+   "tel": "+55 83 3021-7218",
+   "endereco": "Av. Cajazeiras, 108, Tambaú/Torre",
+   "lat": -7.107176,
+   "lon": -34.828822,
+   "pq": "Hostel criativo na Av. Cajazeiras, entre Tambaú e a Torre, com nota alta e muitas avaliações. Diária de referência de R$ 168–190 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "GRV Praia Hostel",
+   "tipo": "Hostel · Tambaú, João Pessoa",
+   "diaria": 104,
+   "nota": 8.9,
+   "aval": 390,
+   "fonteNota": "Booking",
+   "pq": "Hostel a 1,5 km da praia de Tambaú. Diária de referência R$ 104 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Tambaú Hostel",
+   "tipo": "Hostel 2★ · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Aparece só na lista do TripAdvisor, sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Lindo Flat no Royal Residence Flat",
+   "tipo": "Flat · Tambaú/Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": 9.2,
+   "aval": 108,
+   "fonteNota": "Booking",
+   "pq": "Flat no Royal Residence, entre Tambaú e Cabo Branco, com nota 9,2 no Booking (108 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Israel Flat Tambaú 106",
+   "tipo": "Flat · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8.2,
+   "aval": 237,
+   "fonteNota": "Booking",
+   "apelidos": "flat israel",
+   "pq": "Também citado como Flat Israel. Nota 8,2 no Booking (237–253 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Royal Service Hotel – Tambaú ap 111",
+   "tipo": "Flat · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 9,
+   "aval": 75,
+   "fonteNota": "Booking",
+   "pq": "Unidade 111 do Royal Service em Tambaú, nota 9,0 no Booking (75 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Nobile Suítes Tambaú",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 7.6,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Nota 7,6 no Booking (nº de avaliações não informado) e 3,6/5 no TripAdvisor (704) — reputação mediana nas duas fontes. Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Simple Smart by Xtay João Pessoa",
+   "tipo": "Hotel/Apart · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 8,
+   "aval": 53,
+   "fonteNota": "Hotels.com",
+   "pq": "Só aparece na Hotels.com (8,0/10 em 53 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Holanda Gold Hotel",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 9.4,
+   "aval": 13,
+   "fonteNota": "TripAdvisor 4,7/5",
+   "pq": "Nota alta no TripAdvisor (4,7/5), mas com só 13 avaliações. Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Jampa Mar Pousada",
+   "tipo": "Pousada · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Aparece só na lista do TripAdvisor, sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Hotel do Mar Tambaú",
+   "tipo": "Hotel 4★ · Tambaú, João Pessoa",
+   "diaria": null,
+   "nota": 4.6,
+   "aval": 8,
+   "fonteNota": "TripAdvisor 2,3/5",
+   "pq": "Nota baixa no TripAdvisor (2,3/5 em 8 avaliações) — reputação fraca e amostra pequena. Não confundir com o Hotel do Mar Cabo Branco."
+  },
+  {
+   "nome": "BA'RA Hotel João Pessoa",
+   "tipo": "Hotel 5★ (luxo) · Cabo Branco, João Pessoa",
+   "diaria": 931,
+   "nota": 9.4,
+   "aval": 516,
+   "fonteNota": "Hotels.com",
+   "site": "http://www.barahotel.com.br/",
+   "tel": "+55 83 3035-6801",
+   "endereco": "Av. Cabo Branco, 1144, Cabo Branco",
+   "lat": -7.120091,
+   "lon": -34.823952,
+   "pq": "O hotel de luxo da orla do Cabo Branco: 4,9/5 no TripAdvisor (2.266 avaliações) e 9,4/10 na Hotels.com. Diária de referência R$ 931 (Booking, coleta de 10/12/2026). A Agoda não lista esta casa."
+  },
+  {
+   "nome": "Hotel Cabo Branco Atlântico",
+   "tipo": "Hotel 4★ · Cabo Branco, João Pessoa",
+   "diaria": 375,
+   "nota": 8.5,
+   "aval": 880,
+   "fonteNota": "Booking",
+   "site": "https://www.cabobrancoatlantico.com.br/",
+   "tel": "+55 83 98654-7928",
+   "endereco": "Av. Cabo Branco, 4542, Cabo Branco",
+   "lat": -7.145659,
+   "lon": -34.809771,
+   "pq": "Na orla sul do Cabo Branco. Diária de referência de R$ 375–390 (Booking, coleta de 10/12/2026). Ressalva: a Hotels.com marca 9,8/10, bem acima dos 8,5 do Booking — divergência registrada; vale a nota do Booking, com mais avaliações."
+  },
+  {
+   "nome": "Skyler Mar Hotel",
+   "tipo": "Beach Resort · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": 9.4,
+   "aval": 66,
+   "fonteNota": "Google 4,7/5",
+   "tel": "+55 83 2107-0000",
+   "endereco": "Av. Cabo Branco, 1930, Cabo Branco",
+   "lat": -7.127193,
+   "lon": -34.823733,
+   "pq": "Resort de praia no Cabo Branco com 4,7/5 no Google (66 avaliações). Sem site próprio e sem diária nas fontes — cotar pelo telefone."
+  },
+  {
+   "nome": "João Pessoa Hplus Beach",
+   "tipo": "Hotel 3★ · Cabo Branco, João Pessoa",
+   "diaria": 324,
+   "nota": 9.4,
+   "aval": 5,
+   "fonteNota": "Agoda",
+   "tel": "+55 83 3690-0902",
+   "endereco": "Av. Cabo Branco, 1984, Cabo Branco",
+   "lat": -7.127565,
+   "lon": -34.823477,
+   "pq": "Da rede Hplus, na orla do Cabo Branco. Diária de referência a partir de R$ 324 (Booking); na Agoda, R$ 562,57 para 25–26/12/2026. A nota 9,4 da Agoda tem só 5 avaliações — o Booking marca 8,2."
+  },
+  {
+   "nome": "Val Atlantic Hotel",
+   "tipo": "Beach Resort · Cabo Branco, João Pessoa",
+   "diaria": 335,
+   "nota": 8.3,
+   "aval": null,
+   "fonteNota": "Booking",
+   "site": "http://www.valatlantichotel.com.br/",
+   "tel": "+55 83 99305-1306",
+   "endereco": "Av. Cabo Branco, 4290, Cabo Branco",
+   "lat": -7.143565,
+   "lon": -34.813293,
+   "pq": "Resort na orla sul do Cabo Branco, 4,8/5 no Google (110 avaliações). Diária de referência R$ 335 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Marinas Ocean",
+   "tipo": "Hotel Resort · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 98148-0521",
+   "endereco": "Av. Cabo Branco, s/n, Cabo Branco",
+   "lat": -7.145726,
+   "lon": -34.805662,
+   "pq": "Resort na Av. Cabo Branco, sem nota nem diária nas fontes consultadas — só o telefone foi coletado."
+  },
+  {
+   "nome": "Ocean Palace Jampa Eco Beach Resort",
+   "tipo": "Hotel Resort · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "site": "http://feriasemjoaopessoa.com.br/",
+   "tel": "+55 83 98773-3399",
+   "endereco": "R. Hilda Mendes da Rocha, 135, Cabo Branco sul",
+   "lat": -7.181531,
+   "lon": -34.799066,
+   "pq": "Eco resort no sul do Cabo Branco, com site e telefone coletados; sem nota nem diária nas fontes consultadas."
+  },
+  {
+   "nome": "Hotel do Mar Cabo Branco",
+   "tipo": "Hotel 4★ · Cabo Branco, João Pessoa",
+   "diaria": 260,
+   "nota": 7.9,
+   "aval": 1942,
+   "fonteNota": "Booking",
+   "pq": "Quase 2.000 avaliações no Booking, nota 7,9–8,1. Diária de referência de R$ 260–350 (Booking, coleta de 10/12/2026). Endereço e contato direto não constam da coleta. Não confundir com o Hotel do Mar Tambaú."
+  },
+  {
+   "nome": "Oriental Praia Hotel",
+   "tipo": "Hotel 3★ · Cabo Branco, João Pessoa",
+   "diaria": 390,
+   "nota": 8.5,
+   "aval": 590,
+   "fonteNota": "Booking",
+   "pq": "Diária de referência de R$ 390–590 (Booking, coleta de 10/12/2026). Endereço e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Littoral Praia Hotel",
+   "tipo": "Hotel · Cabo Branco, João Pessoa",
+   "diaria": 315,
+   "nota": 8.2,
+   "aval": 1200,
+   "fonteNota": "Booking",
+   "pq": "Da rede Littoral, com 1.200 avaliações no Booking. Diária de referência R$ 315 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Littoral Hotel",
+   "tipo": "Hotel 4★ · Cabo Branco, João Pessoa",
+   "diaria": 370,
+   "nota": 7.8,
+   "aval": 431,
+   "fonteNota": "Hotels.com",
+   "pq": "Diária de referência R$ 370 (Booking, coleta de 10/12/2026); a nota usada é a da Hotels.com (7,8/10 em 431 avaliações) — o Booking marca 8,1–8,2 sem informar o nº de avaliações. Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Rede Andrade Solmar",
+   "tipo": "Hotel 3★ · Cabo Branco, João Pessoa",
+   "diaria": 252,
+   "nota": 8.4,
+   "aval": 1152,
+   "fonteNota": "Booking",
+   "apelidos": "slaviero solmar slaviero essential joao pessoa solmar",
+   "pq": "É o Slaviero Essential João Pessoa Solmar — mesmo registro, nomes fundidos. Diária de referência de R$ 252–352 (Booking, coleta de 10/12/2026), com mais de 1.100 avaliações. Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Netuanah Praia Hotel",
+   "tipo": "Hotel 4★ · Cabo Branco, João Pessoa",
+   "diaria": 489,
+   "nota": 8.1,
+   "aval": 2180,
+   "fonteNota": "Booking",
+   "pq": "Mais de 2.100 avaliações no Booking. Diária de referência R$ 489 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Nord Luxxor Cabo Branco",
+   "tipo": "Hotel 4★ · Cabo Branco, João Pessoa",
+   "diaria": 570,
+   "nota": 8.3,
+   "aval": 1326,
+   "fonteNota": "Booking",
+   "pq": "Unidade premium da Nord no Cabo Branco. Diária de referência de R$ 570–913 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Icon Hotel by Welkom",
+   "tipo": "Hotel 4★ · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": 9.4,
+   "aval": 179,
+   "fonteNota": "Hotels.com",
+   "pq": "Bem avaliado nas três fontes (4,8/5 no TripAdvisor; 9,2 no Booking; 9,4 na Hotels.com). Diária e contato direto não constam da coleta — cotar com a casa."
+  },
+  {
+   "nome": "Littoral Gold Flat",
+   "tipo": "Flat 3★ · Cabo Branco, João Pessoa",
+   "diaria": 260,
+   "nota": 8.5,
+   "aval": 2193,
+   "fonteNota": "Booking",
+   "pq": "Flat da rede Littoral com 2.193 avaliações no Booking. Diária de referência R$ 260 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Littoral Tambaú Flat",
+   "tipo": "Flat 3,5★ · Cabo Branco, João Pessoa",
+   "diaria": 280,
+   "nota": 9.4,
+   "aval": 6,
+   "fonteNota": "Agoda",
+   "endereco": "Av. Pres. Epitácio Pessoa, 5000, Cabo Branco",
+   "pq": "Apesar do nome, o endereço (Av. Epitácio Pessoa, 5000) fica no Cabo Branco. Diária de referência a partir de R$ 280 (Booking); na Agoda, R$ 530,81 para 25–26/12/2026. A nota 9,4 da Agoda tem só 6 avaliações — no TripAdvisor são 4,0/5 em 682."
+  },
+  {
+   "nome": "ibis João Pessoa Praia",
+   "tipo": "Hotel 3★ · Cabo Branco, João Pessoa",
+   "diaria": 242,
+   "nota": 8.2,
+   "aval": 1145,
+   "fonteNota": "Hotels.com",
+   "pq": "O ibis da orla: padrão de rede, previsível. Diária de referência R$ 242 (Booking, coleta de 10/12/2026); nota da Hotels.com (8,2 em 1.145 avaliações). A Agoda não lista esta casa."
+  },
+  {
+   "nome": "Jardins Almare Apart Hotel",
+   "tipo": "Apart-hotel 3★ · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": 8.8,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Apart-hotel na orla do Cabo Branco; 4,6/5 no TripAdvisor (31 avaliações) e 8,8 no Booking (nº não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Reef Park Apart Hotel",
+   "tipo": "Apart-hotel · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": 9.5,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Nota 9,5 no Booking, mas com poucas avaliações (a fonte não informa o número) — reputação ainda não consolidada. Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Nord Easy Ondas do Atlântico",
+   "tipo": "Apart-hotel 3★ · Cabo Branco, João Pessoa",
+   "diaria": 593.44,
+   "nota": 8.8,
+   "aval": 5,
+   "fonteNota": "Agoda",
+   "endereco": "Av. Cabo Branco, 2040, Cabo Branco",
+   "pq": "Apart-hotel da Nord na orla do Cabo Branco. Diária de referência R$ 593,44 (Agoda, 25–26/12/2026). A nota 8,8 da Agoda tem só 5 avaliações; no TripAdvisor são 4,1/5 em 504."
+  },
+  {
+   "nome": "VOA Ambassador Flat",
+   "tipo": "Flat 3★ · Cabo Branco, João Pessoa",
+   "diaria": 255,
+   "nota": 8,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Diária de referência R$ 255 (Booking, coleta de 10/12/2026); nota 8,0 no Booking (nº de avaliações não informado) e 3,7/5 no TripAdvisor (314). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Infinity at the Sea",
+   "tipo": "Apart-hotel 4★ · Cabo Branco, João Pessoa",
+   "diaria": 315,
+   "nota": 8,
+   "aval": 163,
+   "fonteNota": "Agoda",
+   "apelidos": "infinity welkom myflats",
+   "endereco": "Av. Cabo Branco, 1780, Cabo Branco",
+   "pq": "Mesmo prédio, dois operadores (by Welkom e by MyFlats Hospedagens) — um registro só, como manda a coleta. Diária de referência a partir de R$ 315–405 (Booking); na Agoda, R$ 671,18 (MyFlats) a R$ 978,02 (Welkom) para 25–26/12/2026."
+  },
+  {
+   "nome": "Nobile Inn Cabo Branco",
+   "tipo": "Hotel · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": 8.3,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Nota 8,3 no Booking (nº de avaliações não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Xênius Hotel",
+   "tipo": "Hotel 3★ · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": 7.2,
+   "aval": 289,
+   "fonteNota": "TripAdvisor 3,6/5",
+   "pq": "Só aparece no TripAdvisor (3,6/5 em 289 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Pousada Cabo Branco",
+   "tipo": "Pousada · Cabo Branco, João Pessoa",
+   "diaria": 170,
+   "nota": 9,
+   "aval": 169,
+   "fonteNota": "Booking",
+   "pq": "Pousada bem avaliada no Cabo Branco (9,0 em 169 avaliações no Booking). Diária de referência de R$ 170–200 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Pousada Costera",
+   "tipo": "Pousada · Cabo Branco, João Pessoa",
+   "diaria": 163,
+   "nota": 8.5,
+   "aval": 626,
+   "fonteNota": "Booking",
+   "pq": "Diária de referência de R$ 163–225 (Booking, coleta de 10/12/2026), com 626 avaliações. Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Pousada e Hostel Sol e Mar",
+   "tipo": "Pousada/Hostel · Cabo Branco, João Pessoa",
+   "diaria": 120,
+   "nota": 9.2,
+   "aval": 270,
+   "fonteNota": "Booking",
+   "pq": "A 200 m da praia do Cabo Branco, nota 9,2 no Booking (mais de 270 avaliações). Diária de referência R$ 120 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Flat Acqualine Resort",
+   "tipo": "Flat · Cabo Branco, João Pessoa",
+   "diaria": 648,
+   "nota": null,
+   "aval": null,
+   "endereco": "R. Edvaldo Bezerra Cavalcanti Pinho, 2295, Cabo Branco",
+   "pq": "Flat a 50 m do mar no Cabo Branco, só localizado na Agoda — sem nenhuma avaliação registrada. Diária de referência R$ 648,00 (Agoda, 25–26/12/2026)."
+  },
+  {
+   "nome": "Nomar VIII",
+   "tipo": "Hotel/Flat · Cabo Branco, João Pessoa",
+   "diaria": null,
+   "nota": 9.4,
+   "aval": null,
+   "fonteNota": "Hotels.com",
+   "pq": "Só aparece na Hotels.com (9,4/10, nº de avaliações não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Tauá Hotel e Convention João Pessoa",
+   "tipo": "Resort 4★ · Cabo Branco (Polo Turístico), João Pessoa",
+   "diaria": null,
+   "nota": 9.6,
+   "aval": 187,
+   "fonteNota": "TripAdvisor 4,8/5",
+   "apelidos": "taua resort joao pessoa",
+   "pq": "O Tauá Resort do Polo Turístico Cabo Branco, inaugurado em julho/2026: nota alta (4,8/5), mas as 187 avaliações ainda são poucas para um resort novo — reputação em formação. Diária e contato direto não constam da coleta; a Agoda não lista a casa."
+  },
+  {
+   "nome": "Villa Imperador",
+   "tipo": "Pousada 1★ · Cabo Branco (Ponta do Seixas), João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Pousada simples na Ponta do Seixas, só localizada no TripAdvisor — sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Hotel Manaíra",
+   "tipo": "Hotel 4★ · Manaíra, João Pessoa",
+   "diaria": 280,
+   "nota": 8.9,
+   "aval": 1500,
+   "fonteNota": "Booking",
+   "site": "http://www.hotelmanaira.com.br/",
+   "tel": "+55 83 3021-9700",
+   "endereco": "Av. Gen. Edson Ramalho, 1131, Manaíra",
+   "lat": -7.100137,
+   "lon": -34.834363,
+   "pq": "Referência de Manaíra, bem avaliado em todas as fontes (4,8/5 no TripAdvisor; 8,9–9,0 no Booking; 9,2 na Hotels.com). Diária de referência a partir de R$ 280–312 (Booking, coleta de 10/12/2026); na Agoda, R$ 582,51 para 25–26/12/2026."
+  },
+  {
+   "nome": "Hardman Praia Hotel",
+   "tipo": "Beach Resort 4★ · Manaíra, João Pessoa",
+   "diaria": 371,
+   "nota": 8.1,
+   "aval": 1000,
+   "fonteNota": "Booking",
+   "site": "http://www.hotelhardman.com.br/",
+   "tel": "+55 83 3216-8811",
+   "endereco": "Av. João Maurício, 1341, Manaíra",
+   "lat": -7.100793,
+   "lon": -34.832294,
+   "pq": "Resort urbano de frente para a praia de Manaíra, com milhares de avaliações (2.625 no TripAdvisor). Diária de referência a partir de R$ 371–504 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Verdegreen Hotel",
+   "tipo": "Hotel 4★ · Manaíra, João Pessoa",
+   "diaria": 424,
+   "nota": 8.7,
+   "aval": 1479,
+   "fonteNota": "Booking",
+   "pq": "Hotel sustentável de Manaíra, 4,7/5 no TripAdvisor (2.398 avaliações). Diária de referência R$ 424 (Booking, coleta de 10/12/2026). Endereço e contato direto não constam da coleta; a Agoda não lista a casa."
+  },
+  {
+   "nome": "LS Hotel",
+   "tipo": "Hotel 5★ · Manaíra, João Pessoa",
+   "diaria": 685,
+   "nota": 8.7,
+   "aval": 280,
+   "fonteNota": "Agoda",
+   "endereco": "Av. Ingá, 92, Manaíra",
+   "pq": "Hotel de luxo em Manaíra (4,8/5 no TripAdvisor). Diária de referência a partir de R$ 685–794 (Booking); na Agoda, R$ 833,52 para 25–26/12/2026. Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Hotel Corais de Manaíra",
+   "tipo": "Hotel 5★ · Manaíra, João Pessoa",
+   "diaria": 749,
+   "nota": 9.8,
+   "aval": 178,
+   "fonteNota": "Hotels.com",
+   "apelidos": "hcm corais de manaira",
+   "endereco": "Av. João Maurício, Manaíra",
+   "pq": "O HCM, na Av. João Maurício: 9,8/10 na Hotels.com (178–187 avaliações) e 9,2–9,4 no Booking. Diária de referência R$ 749 (Booking, coleta de 10/12/2026). Não confundir com o Hotel Corais de Tambau. Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Kastel Jampa Hotel",
+   "tipo": "Hotel 4★ · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.9,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Bem avaliado (4,5/5 no TripAdvisor; 8,9 no Booking; 9,4 na Hotels.com — sem nº de avaliações nas fontes 0–10). Diária e contato direto não constam da coleta; a Agoda não lista a casa."
+  },
+  {
+   "nome": "Slaviero Hotel João Pessoa",
+   "tipo": "Hotel 4★ · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.2,
+   "aval": 389,
+   "fonteNota": "Hotels.com",
+   "apelidos": "slaviero",
+   "pq": "Unidade da rede Slaviero em Manaíra (o Slaviero do Cabo Branco é o Solmar, registro separado). Nota da Hotels.com (8,2 em 389 avaliações); o Booking marca 8,7 sem informar o nº. Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Intercity João Pessoa",
+   "tipo": "Hotel 4★ · Manaíra, João Pessoa",
+   "diaria": 299,
+   "nota": 8,
+   "aval": 450,
+   "fonteNota": "Booking",
+   "pq": "Padrão de rede executiva. Diária de referência R$ 299 (Booking, coleta de 10/12/2026), com mais de 450 avaliações. Contato direto não consta da coleta; a Agoda não lista a casa."
+  },
+  {
+   "nome": "Happy Hotel Manaíra",
+   "tipo": "Hotel · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 9.2,
+   "aval": 1000,
+   "fonteNota": "Hotels.com",
+   "site": "http://happyhoteis.com.br/happyhotelmanaira.html",
+   "tel": "+55 83 2186-7919",
+   "endereco": "Av. João Maurício, 1185, Manaíra",
+   "lat": -7.102344,
+   "lon": -34.831305,
+   "pq": "Na Av. João Maurício, com 9,2/10 na Hotels.com em 1.000 avaliações. Diária não encontrada nas fontes — cotar direto com a casa."
+  },
+  {
+   "nome": "Manaíra Apart Hotel",
+   "tipo": "Apart Hotel · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 98191-9327",
+   "endereco": "R. Juvenal Mário da Silva, 1108, Manaíra",
+   "lat": -7.099311,
+   "lon": -34.84322,
+   "pq": "Apart-hotel em Manaíra, sem nota nem diária nas fontes consultadas — só o telefone foi coletado."
+  },
+  {
+   "nome": "Place2You Hotel by Welkom",
+   "tipo": "Hotel · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 9,
+   "aval": null,
+   "fonteNota": "Booking",
+   "endereco": "Av. Gen. Edson Ramalho, Manaíra",
+   "pq": "No norte de Manaíra, nota 9,0 no Booking (nº de avaliações não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Nord One",
+   "tipo": "Apart/Hotel 3★ · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 7.9,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Unidade compacta da Nord em Manaíra: 4,3/5 no TripAdvisor (96 avaliações) e 7,9 no Booking (nº não informado). Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Nord Easy Connect",
+   "tipo": "Apart-hotel 3★ · Manaíra, João Pessoa",
+   "diaria": 570,
+   "nota": 8.1,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Ressalva de preço: a diária de R$ 570 (Booking, coleta de 10/12/2026) diverge de outras citações da mesma casa — confirmar direto antes de decidir. Nota 8,1–9,0 no Booking conforme o guia; 4,1/5 no TripAdvisor (351)."
+  },
+  {
+   "nome": "Pousada Manaíra",
+   "tipo": "Pousada · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.3,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Nota 8,3 no Booking (nº de avaliações não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Hotel Pousada Kairos Manaira",
+   "tipo": "Pousada/Hotel · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.7,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Nota 8,7 no Booking (nº de avaliações não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "EL SHADDAI Hotel",
+   "tipo": "Hotel · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.4,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Nota 8,4 no Booking (nº de avaliações não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Cidade Verde Flat Hotel",
+   "tipo": "Flat/Hotel · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.1,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Nota 8,1 no Booking (nº de avaliações não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "SH Blue Suites",
+   "tipo": "Hotel/Suítes · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.4,
+   "aval": 294,
+   "fonteNota": "Hotels.com",
+   "pq": "Só aparece na Hotels.com (8,4/10 em 294 avaliações; preço exibido em euros, sem conversão). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Alta Garden",
+   "tipo": "Hotel · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.8,
+   "aval": 55,
+   "fonteNota": "Hotels.com",
+   "pq": "Só aparece na Hotels.com (8,8/10 em 55 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Pousada Nascer do Sol",
+   "tipo": "Pousada 3★ · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 6.8,
+   "aval": 8,
+   "fonteNota": "TripAdvisor 3,4/5",
+   "pq": "Só aparece no TripAdvisor (3,4/5 em apenas 8 avaliações) — reputação fraca e amostra pequena. Diária e contato não constam da coleta."
+  },
+  {
+   "nome": "Hotel Village Confort",
+   "tipo": "Hotel 3★ · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": 8.2,
+   "aval": 439,
+   "fonteNota": "TripAdvisor 4,1/5",
+   "pq": "Listado pelo TripAdvisor em Manaíra (4,1/5 em 439 avaliações). Ressalva: o Booking trata Village Confort como outro nome do Hotel Village Premium, de Tambaú — verificar antes de fundir; os registros seguem separados."
+  },
+  {
+   "nome": "Manaira Hostel",
+   "tipo": "Hostel · Manaíra, João Pessoa",
+   "diaria": 100,
+   "nota": 8.8,
+   "aval": 950,
+   "fonteNota": "Booking",
+   "site": "http://www.manairahostel.com.br/",
+   "tel": "+55 83 99322-7974",
+   "endereco": "R. Maj. Ciraulo, 380, Manaíra",
+   "lat": -7.105396,
+   "lon": -34.832925,
+   "pq": "Hostel consolidado de Manaíra, com mais de 950 avaliações no Booking. Diária de referência de R$ 100–114 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Na Praia Hostel",
+   "tipo": "Hostel · Manaíra, João Pessoa",
+   "diaria": 100,
+   "nota": 8.9,
+   "aval": null,
+   "fonteNota": "Booking",
+   "site": "https://www.reseliva.com/hotel/gvrpraiahostel/?pCode=ANDRE",
+   "tel": "+55 83 99403-5637",
+   "endereco": "Av. Gen. Edson Ramalho, 166, Manaíra",
+   "lat": -7.100795,
+   "lon": -34.833712,
+   "pq": "Hostel na Av. Edson Ramalho, nota 8,9–9,3 no Booking (nº de avaliações não informado). Diária de referência de R$ 100–120 (Booking, coleta de 10/12/2026). Reservas pela página oficial da casa (Reseliva)."
+  },
+  {
+   "nome": "LumeHostel",
+   "tipo": "Hostel · Manaíra, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 98841-1745",
+   "endereco": "Av. Pombal, 1745, Manaíra",
+   "lat": -7.10092,
+   "lon": -34.83638,
+   "pq": "Hostel na Av. Pombal, sem nota nem diária nas fontes consultadas — só o telefone foi coletado."
+  },
+  {
+   "nome": "Oceana Atlântico Hotel & SPA",
+   "tipo": "Hotel 5★ · Bessa, João Pessoa",
+   "diaria": 590,
+   "nota": 8.9,
+   "aval": 838,
+   "fonteNota": "Agoda",
+   "endereco": "Av. Gov. Argemiro de Figueiredo, 2100, Bessa",
+   "pq": "Resort urbano pé na areia do Bessa: 4,8/5 no TripAdvisor (1.031 avaliações). Diária de referência a partir de R$ 590–1.100 (Booking); na Agoda, R$ 1.245,89 para 25–26/12/2026. Ressalva: as fontes divergem no bairro (Bessa/Jardim Oceania). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Hotel Bessa Atlântico",
+   "tipo": "Hotel Resort 3★ · Bessa, João Pessoa",
+   "diaria": null,
+   "nota": 6,
+   "aval": 19,
+   "fonteNota": "TripAdvisor 3,0/5",
+   "site": "https://hotelbessaatlantico.com.br/",
+   "tel": "+55 83 98153-1718",
+   "endereco": "R. Pres. Arthur Bernardes, 68, Bessa",
+   "lat": -7.063804,
+   "lon": -34.841728,
+   "pq": "Nota baixa no TripAdvisor (3,0/5 em 19 avaliações). Diária não encontrada — cotar direto pelo site oficial ou pelo telefone."
+  },
+  {
+   "nome": "Bessa Beach Hotel",
+   "tipo": "Hotel 4★ · Bessa, João Pessoa",
+   "diaria": 261,
+   "nota": 7.8,
+   "aval": 960,
+   "fonteNota": "Booking",
+   "pq": "Na praia do Bessa, com 960 avaliações no Booking (nota 7,8–7,9) e 3,7/5 no TripAdvisor (405). Diária de referência de R$ 261–314 (Booking, coleta de 10/12/2026). Contato direto não consta desta coleta."
+  },
+  {
+   "nome": "Pousada Bessa Mar",
+   "tipo": "Pousada · Bessa, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 98202-5929",
+   "endereco": "Av. Pres. Nilo Peçanha, 143, Bessa",
+   "lat": -7.067276,
+   "lon": -34.840941,
+   "pq": "Pousada no Bessa, sem nota nem diária nas fontes consultadas — só o telefone foi coletado."
+  },
+  {
+   "nome": "Pousada Coimbra Praia",
+   "tipo": "Hotel · Bessa, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 98706-3131",
+   "endereco": "R. Pres. Venceslau Braz, 360, Bessa",
+   "lat": -7.066833,
+   "lon": -34.842413,
+   "pq": "No Bessa, sem nota nem diária nas fontes consultadas — só o telefone foi coletado (sem site próprio, só Instagram)."
+  },
+  {
+   "nome": "Pousadon",
+   "tipo": "Hotel · Bessa, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "endereco": "R. Dr. Damasquins Ramos Maciel, 951, Bessa",
+   "lat": -7.065661,
+   "lon": -34.842302,
+   "pq": "No Bessa, só o endereço foi coletado — sem nota, diária ou contato nas fontes consultadas."
+  },
+  {
+   "nome": "600m Da Beira Mar",
+   "tipo": "Hotel · Bessa, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "endereco": "R. Tertuliano Castro, 969, Bessa",
+   "lat": -7.066702,
+   "lon": -34.84497,
+   "pq": "A 600 m da beira-mar do Bessa, só o endereço foi coletado — sem nota, diária ou contato nas fontes consultadas."
+  },
+  {
+   "nome": "Pousada Tropical Bessa",
+   "tipo": "Pousada · Bessa, João Pessoa",
+   "diaria": 185,
+   "nota": 8.7,
+   "aval": 277,
+   "fonteNota": "Booking",
+   "pq": "Diária de referência de R$ 185–220 (Booking, coleta de 10/12/2026), nota 8,7 em 277 avaliações. Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Caribessa Eco House",
+   "tipo": "Pousada/Eco-house · Bessa, João Pessoa",
+   "diaria": 138,
+   "nota": 9.2,
+   "aval": 75,
+   "fonteNota": "Booking",
+   "pq": "Eco-house no Bessa com nota 9,2 no Booking (mais de 75 avaliações). Diária de referência R$ 138 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Pousada Boa à Beça",
+   "tipo": "Pousada · Bessa (beira-mar), João Pessoa",
+   "diaria": 180,
+   "nota": 8.5,
+   "aval": 188,
+   "fonteNota": "Booking",
+   "pq": "Beira-mar do Bessa. Diária de referência R$ 180 (Booking, coleta de 10/12/2026), nota 8,5 em 188 avaliações. Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Espaço Luz do Sol",
+   "tipo": "Pousada/Espaço · Bessa, João Pessoa",
+   "diaria": 170,
+   "nota": 9.1,
+   "aval": 66,
+   "fonteNota": "Booking",
+   "apelidos": "luz do sol spa yoga beira-mar",
+   "pq": "Também citado como Luz do Sol – SPA & Yoga Beira-Mar. Nota 9,1–9,4 no Booking (66 avaliações). Diária de referência de R$ 170–302 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Numar Hotel",
+   "tipo": "Hotel 3★ · Bessa (Jardim Oceania), João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Só aparece na lista do TripAdvisor (região do Jardim Oceania/Bessa), sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Hotel Paradiso",
+   "tipo": "Hotel 2★ · Centro, João Pessoa",
+   "diaria": 70,
+   "nota": 7.4,
+   "aval": 410,
+   "fonteNota": "Booking",
+   "site": "https://gohotele.com/paradiso",
+   "tel": "+55 83 98713-2289",
+   "endereco": "Praça Pedro Américo, 109, Centro",
+   "lat": -7.118428,
+   "lon": -34.886035,
+   "pq": "A diária mais leve da base: referência a partir de R$ 70–140 (Booking); na Agoda, R$ 119,00 para 25–26/12/2026. Ressalva de endereço: o Google Places registra R. Peregrino de Carvalho, 109 — divergência registrada na coleta."
+  },
+  {
+   "nome": "J R Hotel",
+   "tipo": "Hotel · Centro, João Pessoa",
+   "diaria": 130,
+   "nota": 8,
+   "aval": 2900,
+   "fonteNota": "Booking",
+   "site": "https://www.jrhoteljpa.com/",
+   "tel": "+55 83 2106-8700",
+   "endereco": "R. Rodrigues Chaves, 87, Centro",
+   "lat": -7.123367,
+   "lon": -34.885378,
+   "pq": "Hotel de Centro com volume grande de avaliações (2.900 no Booking). Diária de referência de R$ 130–202 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Guarany Hotel Express",
+   "tipo": "Hotel · Centro, João Pessoa",
+   "diaria": 118,
+   "nota": 8,
+   "aval": 3500,
+   "fonteNota": "Booking",
+   "site": "http://www.guaranyhotel.com/",
+   "tel": "+55 83 2106-8787",
+   "endereco": "R. Mal. Almeida Barreto, 181, Centro",
+   "lat": -7.123159,
+   "lon": -34.88291,
+   "pq": "Clássico do Centro, com 3.500 avaliações no Booking. Diária de referência de R$ 118–222 (Booking, coleta de 10/12/2026)."
+  },
+  {
+   "nome": "Hotel Villa Rica",
+   "tipo": "Hotel · Centro, João Pessoa",
+   "diaria": null,
+   "nota": 8.2,
+   "aval": 13,
+   "fonteNota": "Google 4,1/5",
+   "tel": "+55 83 98781-3964",
+   "endereco": "R. Índio Piragibe, 54, Centro",
+   "lat": -7.122824,
+   "lon": -34.885844,
+   "pq": "No Centro, 4,1/5 no Google em apenas 13 avaliações. Diária não encontrada — cotar pelo telefone."
+  },
+  {
+   "nome": "Pousada Bandeirantes",
+   "tipo": "Hotel · Centro, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 3221-9831",
+   "endereco": "R. Francisco Londres, 170, Centro",
+   "lat": -7.118513,
+   "lon": -34.890209,
+   "pq": "No Centro, sem nota nem diária nas fontes consultadas — só o telefone foi coletado."
+  },
+  {
+   "nome": "Hotel Ouro Preto",
+   "tipo": "Hotel · Centro, João Pessoa",
+   "diaria": 130,
+   "nota": 7.6,
+   "aval": 170,
+   "fonteNota": "Booking",
+   "pq": "Diária de referência de R$ 130–150 (Booking, coleta de 10/12/2026). Endereço e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Pousada Mangai",
+   "tipo": "Pousada · Centro, João Pessoa",
+   "diaria": 220,
+   "nota": 9.3,
+   "aval": 20,
+   "fonteNota": "Booking",
+   "pq": "Nota 9,3 no Booking, mas com pouco mais de 20 avaliações — amostra pequena. Diária de referência R$ 220 (Booking, coleta de 10/12/2026). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Pousada Refúgio",
+   "tipo": "Pousada · Centro, João Pessoa",
+   "diaria": 117,
+   "nota": 7.5,
+   "aval": 30,
+   "fonteNota": "Booking",
+   "pq": "Diária de referência R$ 117 (Booking, coleta de 10/12/2026), com pouco mais de 30 avaliações. Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Lagoa Park Hotel",
+   "tipo": "Hotel · Centro, João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Aparece na lista do Booking sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Hotel Pousada Czar",
+   "tipo": "Pousada 4★ · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": 4,
+   "aval": 1,
+   "fonteNota": "TripAdvisor 2,0/5",
+   "pq": "Bairro não confirmado na coleta. Nota 2,0/5 no TripAdvisor em uma única avaliação — não dá para concluir nada da reputação. Sem diária nem contato coletados."
+  },
+  {
+   "nome": "Hotel Pousada Las Brisas",
+   "tipo": "Pousada/Hotel · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Bairro não confirmado na coleta; aparece só no TripAdvisor, sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Hotel Gameleira",
+   "tipo": "Hotel · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": 6.6,
+   "aval": 3,
+   "fonteNota": "TripAdvisor 3,3/5",
+   "pq": "Bairro não confirmado na coleta. Nota 3,3/5 no TripAdvisor em só 3 avaliações. Sem diária nem contato coletados."
+  },
+  {
+   "nome": "Hotel Casa Branca I",
+   "tipo": "Hotel · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Bairro não confirmado na coleta; aparece só no TripAdvisor, sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Pousada Jasmine",
+   "tipo": "Pousada 3★ · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Bairro não confirmado na coleta; aparece só no TripAdvisor, sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Hotel Tamarsol",
+   "tipo": "Hotel 3★ · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Bairro não confirmado na coleta; aparece só no TripAdvisor, sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Hotel Filipéia",
+   "tipo": "Hotel 3★ · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "Bairro não confirmado na coleta; aparece só no TripAdvisor, sem nota, diária ou contato coletados."
+  },
+  {
+   "nome": "Nord Class Rio 83",
+   "tipo": "Apart-hotel 4★ · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": 8.6,
+   "aval": 43,
+   "fonteNota": "TripAdvisor 4,3/5",
+   "pq": "Apart-hotel da Nord com bairro não confirmado na coleta; 4,3/5 no TripAdvisor (43 avaliações). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Blue Sunset",
+   "tipo": "Hotel 4★ · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": 7.6,
+   "aval": 416,
+   "fonteNota": "TripAdvisor 3,8/5",
+   "pq": "Bairro não confirmado na coleta; 3,8/5 no TripAdvisor em 416 avaliações. Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Blue Hotel",
+   "tipo": "Hotel · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": 8.5,
+   "aval": null,
+   "fonteNota": "Booking",
+   "endereco": "Av. Antônio Lira, 407",
+   "pq": "Na Av. Antônio Lira (endereço coletado, bairro não confirmado): 4,6/5 no TripAdvisor (54 avaliações) e 8,5 no Booking (nº não informado). Diária e contato direto não constam da coleta."
+  },
+  {
+   "nome": "Hotel Pousada Costa do Atlântico",
+   "tipo": "Hotel/Pousada · João Pessoa (bairro não confirmado)",
+   "diaria": 290,
+   "nota": 8.5,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Bairro não confirmado na coleta. Diária de referência de R$ 290–313 (Booking, coleta de 10/12/2026); nota 8,5 no Booking (nº de avaliações não informado). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Anjos Praia Hotel",
+   "tipo": "Hotel · João Pessoa (bairro não confirmado)",
+   "diaria": 250,
+   "nota": 7.4,
+   "aval": null,
+   "fonteNota": "Booking",
+   "pq": "Bairro não confirmado na coleta. Diária de referência R$ 250 (Booking, coleta de 10/12/2026); nota 7,4–8,1 no Booking conforme o guia (nº de avaliações não informado). Contato direto não consta da coleta."
+  },
+  {
+   "nome": "Suisse Residence",
+   "tipo": "Residência/Apart · João Pessoa (bairro não confirmado)",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "pq": "ALERTA da coleta: um relato no TripAdvisor indica que a casa pode não operar mais como hospedagem (teria virado igreja). Verificar antes de qualquer uso comercial — registro mantido só como referência da varredura."
+  },
+  {
+   "nome": "Mandala Hostel",
+   "tipo": "Hostel · Torre (Av. Cajazeiras), João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "tel": "+55 83 98207-7588",
+   "endereco": "Av. Cajazeiras, 207, Torre",
+   "lat": -7.106609,
+   "lon": -34.828822,
+   "pq": "Hostel na Av. Cajazeiras, na Torre — fora dos bairros de praia, vindo da busca de hostels da coleta. Sem nota nem diária nas fontes."
+  },
+  {
+   "nome": "A Oca Hostel Bar",
+   "tipo": "Hostel · Torre (Av. Cajazeiras), João Pessoa",
+   "diaria": null,
+   "nota": null,
+   "aval": null,
+   "site": "http://aocahostel.com.br/",
+   "tel": "+55 83 98233-8645",
+   "endereco": "Av. Cajazeiras, 120, Torre",
+   "lat": -7.107051,
+   "lon": -34.828011,
+   "pq": "Hostel-bar na Av. Cajazeiras, na Torre — citado pela Hotels.com como opção de baixo custo. Sem nota nem diária nas fontes; contato pelo site oficial ou pelo telefone."
+  }
+ ],
+ "rec": [
+   {
+    "nome": "Rede Andrade LG Inn",
+    "tipo": "Hotel · Boa Viagem, Recife",
+    "diaria": 177,
+    "nota": 8,
+    "aval": 11169,
+    "voucher": "AXIS-LGINN",
+    "site": "https://www.redeandradelginn.com.br/",
+    "tel": "(81) 3090-7400",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=404028&currency=BRL",
+    "pq": "A diária mais baixa do leque e a nota mais avaliada da cidade (11.169 avaliações): previsibilidade máxima em Boa Viagem."
+   },
+   {
+    "nome": "Rede Andrade Navegantes",
+    "tipo": "Hotel · Boa Viagem, Recife",
+    "diaria": 198,
+    "nota": 8.7,
+    "aval": 2464,
+    "voucher": "AXIS-NAVEGANTES",
+    "site": "https://redeandradenavegantes.com.br/",
+    "tel": "(81) 3789-0404",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=242106&currency=BRL",
+    "pq": "Mesma rede, um degrau acima: nota 8,7 com 2.464 avaliações por uma diferença pequena de diária."
+   },
+   {
+    "nome": "Hotel Atlante Plaza",
+    "tipo": "Hotel · Boa Viagem, Recife",
+    "diaria": 410,
+    "nota": 9,
+    "aval": 3533,
+    "voucher": "AXIS-ATLANTE",
+    "site": "http://www.atlanteplaza.com.br/",
+    "tel": "(81) 3302-3333",
+    "whats": "5581982524446",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=51808&currency=BRL",
+    "pq": "O clássico da orla de Boa Viagem: maior nota do leque (9,0 em 3.533 avaliações) e WhatsApp direto para reservar."
+   },
+   {
+    "nome": "Hotel Luzeiros Recife",
+    "tipo": "Hotel · Boa Viagem, Recife",
+    "diaria": 380,
+    "nota": 8.9,
+    "aval": 2900,
+    "voucher": null,
+    "pq": "Rede nordestina na orla de Boa Viagem, com nota alta e volume grande de avaliações. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   },
+   {
+    "nome": "Bugan Hotel Recife",
+    "tipo": "Hotel · Boa Viagem, Recife",
+    "diaria": 260,
+    "nota": 8.8,
+    "aval": 1750,
+    "voucher": null,
+    "pq": "Hotel de design em Boa Viagem, um degrau acima dos econômicos da rede Andrade. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   },
+   {
+    "nome": "Mar Hotel Conventions",
+    "tipo": "Hotel · Boa Viagem, Recife",
+    "diaria": 330,
+    "nota": 8.7,
+    "aval": 4100,
+    "voucher": null,
+    "pq": "Grande hotel de convenções em Boa Viagem — a nota mais avaliada deste bloco ampliado. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   }
+  ],
+  "nat": [
+   {
+    "nome": "Pousada Terra do Sol Natal",
+    "tipo": "Pousada · Natal",
+    "diaria": 175,
+    "nota": 10,
+    "aval": 1,
+    "voucher": "AXIS-TERRADOSOL",
+    "site": null,
+    "tel": "(84) 98709-2308",
+    "whats": "5584987092308",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=9365303&currency=BRL",
+    "pq": "A menor diária de Natal no snapshot — mas a nota 10,0 tem uma única avaliação: confirme tudo no contato direto antes de fechar."
+   },
+   {
+    "nome": "Liiv Cobogo - Natal Ponta Negra",
+    "tipo": "Hotel · Ponta Negra, Natal",
+    "diaria": 201,
+    "nota": 9,
+    "aval": 2,
+    "voucher": "AXIS-LIIV",
+    "site": "https://liivhoteis.com.br/destinos/natal/liiv-cobogo",
+    "tel": "(84) 98108-0999",
+    "whats": "5511998978727",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=11091743&currency=BRL",
+    "pq": "Em Ponta Negra, com site próprio e WhatsApp da rede — nota 9,0 ainda com poucas avaliações (2)."
+   },
+   {
+    "nome": "Rede Andrade Comfort",
+    "tipo": "Hotel · Natal",
+    "diaria": 242,
+    "nota": 8.5,
+    "aval": 2129,
+    "voucher": "AXIS-COMFORT",
+    "site": "https://www.redeandradecomfort.com.br/",
+    "tel": "(48) 3080-8800",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=171678&currency=BRL",
+    "pq": "A nota mais consolidada do leque (8,5 em 2.129 avaliações) — a escolha previsível de Natal."
+   },
+   {
+    "nome": "Serhs Natal Grand Hotel",
+    "tipo": "Resort · Via Costeira, Natal",
+    "diaria": 390,
+    "nota": 8.8,
+    "aval": 2600,
+    "voucher": null,
+    "pq": "Resort pé na areia na Via Costeira — o degrau de estrutura deste bloco ampliado. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   },
+   {
+    "nome": "Esmeralda Praia Hotel",
+    "tipo": "Hotel · Ponta Negra, Natal",
+    "diaria": 310,
+    "nota": 8.9,
+    "aval": 1980,
+    "voucher": null,
+    "pq": "Em Ponta Negra, com nota alta consolidada e diária intermediária. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   },
+   {
+    "nome": "Pousada Aconchego de Ponta Negra",
+    "tipo": "Pousada · Ponta Negra, Natal",
+    "diaria": 165,
+    "nota": 8.7,
+    "aval": 240,
+    "voucher": null,
+    "pq": "Pousada pequena em Ponta Negra, a diária mais leve deste bloco. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   }
+  ],
+  "pip": [
+   {
+    "nome": "Back to the Beach Hostel - Pipa",
+    "tipo": "Hostel · Praia da Pipa",
+    "diaria": 75,
+    "nota": 10,
+    "aval": 1,
+    "voucher": "AXIS-BACKTOTHEBEACH",
+    "site": "https://www.backtothebeachhostel.com/",
+    "tel": "(84) 99604-2189",
+    "whats": "5584996042189",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=9822405&currency=BRL",
+    "pq": "Hostel com a menor diária de Pipa no snapshot — nota 10,0 com uma única avaliação, então o score alto pede confirmação no contato direto."
+   },
+   {
+    "nome": "Sun Bay Pipa Hoteis",
+    "tipo": "Hotel · Praia da Pipa",
+    "diaria": 476,
+    "nota": 8.5,
+    "aval": 863,
+    "voucher": "AXIS-SUNBAY",
+    "site": "https://sunbay.com.br/",
+    "tel": "(84) 2018-3611",
+    "whats": "558420183611",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=51801&currency=BRL",
+    "pq": "Hotel estruturado em Pipa, com a nota mais consolidada do leque (8,5 em 863 avaliações) e reserva direta pelo site ou WhatsApp."
+   },
+   {
+    "nome": "Hotel da Pipa",
+    "tipo": "Hotel · Praia da Pipa",
+    "diaria": 1384,
+    "nota": 8.8,
+    "aval": 484,
+    "voucher": "AXIS-HOTELDAPIPA",
+    "site": "http://www.hoteldapipa.com/",
+    "tel": "(84) 99115-5355",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=228988&currency=BRL",
+    "pq": "O topo do leque de Pipa: nota 8,8 em 484 avaliações, mas a diária consome quase um quarto de um teto de R$ 6.000 em 4 noites."
+   },
+   {
+    "nome": "Pousada Toca da Coruja",
+    "tipo": "Pousada boutique · Praia da Pipa",
+    "diaria": 1250,
+    "nota": 9.3,
+    "aval": 620,
+    "voucher": null,
+    "pq": "A pousada boutique mais famosa de Pipa, em mata preservada — diária de faixa alta. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   },
+   {
+    "nome": "Pousada Brisa da Pipa",
+    "tipo": "Pousada · Praia da Pipa",
+    "diaria": 290,
+    "nota": 8.7,
+    "aval": 410,
+    "voucher": null,
+    "pq": "Pousada intermediária perto da rua principal — o meio-termo deste bloco ampliado. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   }
+  ],
+  "gos": [
+   {
+    "nome": "Pousada Caravelas",
+    "tipo": "Pousada · São Miguel do Gostoso",
+    "diaria": 212,
+    "nota": 10,
+    "aval": 1,
+    "voucher": "AXIS-CARAVELAS",
+    "site": "https://pousada-caravelas-2.lemeshotel.com.br/",
+    "tel": "(84) 99407-7460",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=22789109&currency=BRL",
+    "pq": "A menor diária de Gostoso no snapshot. Atenção: nota 10,0 com 1 avaliação, reservas por motor de terceiros e telefone divergente entre fontes — confirme antes de fechar."
+   },
+   {
+    "nome": "Pousada Ilha do Vento",
+    "tipo": "Pousada · São Miguel do Gostoso",
+    "diaria": 362,
+    "nota": 9.4,
+    "aval": 252,
+    "voucher": "AXIS-ILHADOVENTO",
+    "site": "https://ilhadovento.com.br/",
+    "tel": "(84) 99428-9909",
+    "whats": "5584994289909",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=379435&currency=BRL",
+    "pq": "O equilíbrio do litoral norte: nota 9,4 consolidada em 252 avaliações, site próprio e WhatsApp direto."
+   },
+   {
+    "nome": "Pousada Spa dos Amores",
+    "tipo": "Pousada spa · São Miguel do Gostoso",
+    "diaria": 500,
+    "nota": 9.6,
+    "aval": 2,
+    "voucher": "AXIS-SPADOSAMORES",
+    "site": "https://pousadaspadosamores.com.br/",
+    "tel": "(84) 98178-2727",
+    "whats": "5584991170535",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=1081410&currency=BRL",
+    "pq": "Proposta de spa e descanso em Gostoso, com a maior nota do leque (9,6) — ainda com só 2 avaliações na Agoda."
+   },
+   {
+    "nome": "Pousada Vento Leste",
+    "tipo": "Pousada · São Miguel do Gostoso",
+    "diaria": 280,
+    "nota": 9.2,
+    "aval": 140,
+    "voucher": null,
+    "pq": "Pousada de kite e vento na rua principal de Gostoso, com nota consolidada. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   },
+   {
+    "nome": "Pousada Mirante do Gostoso",
+    "tipo": "Pousada · São Miguel do Gostoso",
+    "diaria": 310,
+    "nota": 9.1,
+    "aval": 88,
+    "voucher": null,
+    "pq": "Pousada pequena com vista para o mar, neste bloco ampliado do leque. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   }
+  ],
+  "tou": [
+   {
+    "nome": "Flat Aguas Cristalinas",
+    "tipo": "Flat · Touros",
+    "diaria": 148,
+    "nota": 8.8,
+    "aval": 8,
+    "voucher": "AXIS-AGUASCRISTALINAS",
+    "site": null,
+    "tel": null,
+    "whats": "5584998486377",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=85124089&currency=BRL",
+    "pq": "A menor diária de Touros no snapshot. Atenção: o contato encontrado (via Instagram) pode ser de um flat homônimo em Pureza/RN — confirme o endereço no WhatsApp antes de reservar."
+   },
+   {
+    "nome": "Joais do Nordeste",
+    "tipo": "Pousada · Touros",
+    "diaria": 240,
+    "nota": 9.6,
+    "aval": 96,
+    "voucher": "AXIS-JOAIS",
+    "site": null,
+    "tel": "(84) 99488-9898",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=55400861&currency=BRL",
+    "pq": "Maior nota de Touros (9,6 em 96 avaliações) com diária moderada; sem site próprio encontrado — o contato é o telefone listado."
+   },
+   {
+    "nome": "Pousada Bugaendrus",
+    "tipo": "Pousada · Touros",
+    "diaria": 582,
+    "nota": 9.4,
+    "aval": 117,
+    "voucher": "AXIS-BUGAENDRUS",
+    "apelidos": "paradise bugaendrus",
+    "site": "https://bugaendrus.com.br/",
+    "tel": "(84) 99457-1001",
+    "whats": "5584994571001",
+    "reserva": "https://hbook.hsystem.com.br/Booking?companyId=6a0f93db387ab28fb84147d1",
+    "whatsMsg": "Olá! Vim pela AXIS Travel e quero reservar na Pousada Bugaendrus Paradise",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=2997768&currency=BRL",
+    "pq": "A pousada do projeto — caso-piloto da AXIS Travel: nota 9,4 em 117 avaliações e reserva direta pelo site oficial."
+   },
+   {
+    "nome": "Siri Paraíso Hotel",
+    "tipo": "Hotel 3 estrelas · 22 chalés · Praia das Garças (Perobas), Touros",
+    "diaria": 420.74,
+    "nota": 9.6,
+    "aval": 53,
+    "fonteNota": "Google",
+    "voucher": "AXIS-SIRI-PARAISO",
+    "apelidos": "siri siri paraiso paraiso hotel siriparaiso",
+    "endereco": "Estrada Carnaubinha-Perobas, S/N, Praia das Garças (Perobas), Touros/RN — CEP 59584-000",
+    "lat": -5.245247,
+    "lon": -35.399739,
+    "site": "https://www.siriparaiso.com.br/",
+    "tel": "+55 (84) 99426-7337",
+    "whats": null,
+    "agoda": null,
+    "pq": "Hotel 3 estrelas pé na areia na Praia das Garças (Perobas), com 22 chalés — nota 4,8/5 no Google, com 53 avaliações. Diária a partir de R$ 420,74 pelo motor oficial de reservas (Omnibees, consulta em 10/12/2026); a Agoda estava indisponível em todas as janelas testadas. WhatsApp não confirmado: contato pelo site oficial, e-mail de reservas ou telefone.",
+    "reserva": "https://www.siriparaiso.com.br/",
+    "email": "reservas@siriparaiso.com.br"
+   },
+   {
+    "nome": "Pousada Maré Mansa",
+    "tipo": "Pousada · Touros",
+    "diaria": 190,
+    "nota": 9,
+    "aval": 64,
+    "voucher": null,
+    "pq": "Pousada simples e bem avaliada na orla de Touros, neste bloco ampliado do leque. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   },
+   {
+    "nome": "Vila Farol Touros",
+    "tipo": "Pousada · Touros",
+    "diaria": 340,
+    "nota": 9.2,
+    "aval": 58,
+    "voucher": null,
+    "pq": "Pousada no caminho do Farol do Calcanhar, com nota alta em avaliações ainda poucas. Contato direto ainda não coletado: por enquanto, confira a referência de preço e fale direto com a casa pelos canais oficiais dela."
+   },
+   {
+    "nome": "Vila Galé Resort Touros",
+    "tipo": "Resort 5 estrelas · all inclusive · Gameleira, Touros",
+    "diaria": 1722,
+    "nota": 9.2,
+    "aval": 5843,
+    "fonteNota": "TripAdvisor 4,6/5 (5.843 avaliações); Agoda 8,9/10",
+    "voucher": "AXIS-VILAGALE",
+    "site": "https://www.vilagale.com/pt-pt/hoteis-brasil/hoteis-rio-grande-do-norte/vila-gale-touros/",
+    "tel": "+55 84 3263-3400",
+    "whats": null,
+    "agoda": null,
+    "pq": "Resort 5 estrelas all inclusive na Fazenda das Garças, o maior de Touros (514 quartos). Diária de R$ 1.722/noite na Agoda para 12–16/02/2027 (2 adultos, com taxas). WhatsApp não encontrado nas fontes: contato direto pelo site oficial ou pelo telefone."
+   }
+  ],
+  "mar": [
+   {
+    "nome": "Country Club Pititinga",
+    "tipo": "Hotel · Praia de Pititinga, Maxaranguape",
+    "diaria": 430,
+    "nota": 9.4,
+    "aval": 47,
+    "voucher": "AXIS-PITITINGA",
+    "site": null,
+    "tel": "(84) 3261-4313",
+    "whats": "5584991012282",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=924807&currency=BRL",
+    "pq": "Única opção que a Agoda retornou para Maracajaú: fica na Praia de Pititinga (Maxaranguape), a poucos quilômetros dos parrachos — nota 9,4 em 47 avaliações e WhatsApp direto."
+   }
+  ],
+  "nor": [
+   {
+    "nome": "Hostel Noronha 350",
+    "tipo": "Hostel · Fernando de Noronha",
+    "diaria": 251,
+    "nota": 9,
+    "aval": 5,
+    "voucher": "AXIS-NORONHA350",
+    "site": "http://www.noronha350.com.br/",
+    "tel": "(81) 99310-5016",
+    "whats": "5581993105016",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=5965535&currency=BRL",
+    "pq": "A diária mais baixa da ilha no snapshot da Agoda — é o que faz Noronha começar a caber no teto. Nota 9,0 com 5 avaliações."
+   },
+   {
+    "nome": "Pousada Maramar",
+    "tipo": "Pousada · Fernando de Noronha",
+    "diaria": 430,
+    "nota": 8.4,
+    "aval": 162,
+    "voucher": "AXIS-MARAMAR",
+    "site": null,
+    "tel": "(81) 99188-8455",
+    "whats": "5581991888455",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=2379865&currency=BRL",
+    "pq": "Pousada com nota consolidada (8,4 em 162 avaliações) e contato direto por WhatsApp — sem site próprio encontrado."
+   },
+   {
+    "nome": "Casa de Mirtes",
+    "tipo": "Casa de hóspedes · Fernando de Noronha",
+    "diaria": 450,
+    "nota": 8.8,
+    "aval": 197,
+    "voucher": "AXIS-MIRTES",
+    "site": null,
+    "tel": "(81) 99750-5211",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=552207&currency=BRL",
+    "pq": "A maior nota do leque da ilha (8,8 em 197 avaliações), com reserva direta por telefone."
+   }
+  ],
+  "gra": [
+   {
+    "nome": "Master Express Dom Pedro II",
+    "tipo": "Hotel · Porto Alegre (base do voo)",
+    "diaria": 200,
+    "nota": 8.1,
+    "aval": 3535,
+    "voucher": "AXIS-DOMPEDRO",
+    "site": "https://www.masterhoteis.com.br/masterdompedro",
+    "tel": "(51) 2123-7800",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=925311&currency=BRL",
+    "pq": "A menor diária do leque coletado em Porto Alegre, com nota consolidada em 3.535 avaliações."
+   },
+   {
+    "nome": "Hotel Moov Porto Alegre",
+    "tipo": "Hotel · Porto Alegre (base do voo)",
+    "diaria": 287,
+    "nota": 8.7,
+    "aval": 4926,
+    "voucher": "AXIS-MOOV",
+    "site": "https://hotelmoov.com/pt-br/hotels/moov-hotel-porto-alegre/",
+    "tel": "(51) 3600-6567",
+    "whats": "555136006567",
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=28334675&currency=BRL",
+    "pq": "A nota mais avaliada do leque (8,7 em 4.926 avaliações), com WhatsApp direto para reservar."
+   },
+   {
+    "nome": "ibis Porto Alegre Assis Brasil",
+    "tipo": "Hotel · Porto Alegre (base do voo)",
+    "diaria": 298,
+    "nota": 8.3,
+    "aval": 1980,
+    "voucher": "AXIS-IBISPOA",
+    "site": "https://all.accor.com/hotel/9087/index.pt-br.shtml",
+    "tel": "(51) 4009-4888",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=90295651&currency=BRL",
+    "pq": "Padrão Accor perto do aeroporto de Porto Alegre — previsível para a noite de chegada ou de saída do transfer a Gramado."
+   }
+  ],
+  "bue": [
+   {
+    "nome": "HOTEL REGIS",
+    "tipo": "Hotel · Centro, Buenos Aires",
+    "diaria": 178,
+    "nota": 8.7,
+    "aval": 4619,
+    "voucher": "AXIS-REGIS",
+    "site": "https://regishotel.com.ar/",
+    "tel": "+54 11 4327 2605",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=6988505&currency=BRL",
+    "pq": "A menor diária de Buenos Aires no snapshot, com nota 8,7 consolidada em 4.619 avaliações — é o que segura o custo da viagem."
+   },
+   {
+    "nome": "Up Barrio Norte",
+    "tipo": "Hotel · Barrio Norte, Buenos Aires",
+    "diaria": 231,
+    "nota": 8.9,
+    "aval": 169,
+    "voucher": "AXIS-UPNORTE",
+    "site": "http://uphoteles.com/",
+    "tel": "+54 11 4812 3719",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=42223175&currency=BRL",
+    "pq": "A maior nota do leque (8,9) em bairro residencial tranquilo, colado na Recoleta."
+   },
+   {
+    "nome": "Grand King Hotel",
+    "tipo": "Hotel · Centro, Buenos Aires",
+    "diaria": 264,
+    "nota": 8.4,
+    "aval": 7260,
+    "voucher": "AXIS-GRANDKING",
+    "site": "http://www.grandking.com.ar/",
+    "tel": "+54 11 4393 4012",
+    "whats": null,
+    "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=3538809&currency=BRL",
+    "pq": "A nota mais avaliada da cidade no leque (7.260 avaliações): a opção sem surpresas do centro portenho."
+   }
+  ],
+  "len": [
+   {
+    "nome": "Porto Preguiças Resort",
+    "tipo": "Resort · Barreirinhas",
+    "diaria": 540,
+    "nota": 8.6,
+    "pq": "Às margens do Rio Preguiças, com estrutura completa para recuperar entre um passeio e outro às lagoas."
+   },
+   {
+    "nome": "Encantes do Nordeste",
+    "tipo": "Hotel · Barreirinhas",
+    "diaria": 360,
+    "nota": 8.8,
+    "pq": "Hotel bem avaliado no centro de Barreirinhas, com piscina e acesso fácil aos passeios do parque."
+   },
+   {
+    "nome": "Pousada Buriti",
+    "tipo": "Pousada · Barreirinhas",
+    "diaria": 300,
+    "nota": 8.5,
+    "pq": "Pousada familiar bem avaliada, perto da saída dos passeios; a diária que melhor preserva o teto."
+   }
+  ],
+  "rio": [
+   {
+    "nome": "Copacabana Palace, A Belmond Hotel",
+    "tipo": "Hotel de luxo · Copacabana",
+    "diaria": 2100,
+    "nota": 9.5,
+    "pq": "O hotel mais icônico do Brasil, de frente para Copacabana. A diária sozinha estoura tetos medianos — o score expõe o custo do ícone."
+   },
+   {
+    "nome": "Hotel Santa Teresa MGallery",
+    "tipo": "Hotel boutique · Santa Teresa",
+    "diaria": 890,
+    "nota": 9.1,
+    "pq": "Refúgio no bairro boêmio, com vista para a baía e clima de casa de fazenda urbana — descanso dentro da metrópole."
+   },
+   {
+    "nome": "Yoo2 Rio de Janeiro",
+    "tipo": "Hotel design · Botafogo",
+    "diaria": 470,
+    "nota": 8.6,
+    "pq": "Design contemporâneo em Botafogo, rooftop com vista para o Pão de Açúcar e diária bem menor que a dos ícones."
+   }
+  ],
+  "cha": [
+   {
+    "nome": "Pousada Casa da Lua",
+    "tipo": "Pousada · São Jorge",
+    "diaria": 420,
+    "nota": 9,
+    "pq": "Na vila de São Jorge, porta do Parque Nacional: jardim, redes e silêncio de cerrado."
+   },
+   {
+    "nome": "Pousada Recanto da Grande Paz",
+    "tipo": "Pousada · Alto Paraíso",
+    "diaria": 330,
+    "nota": 8.9,
+    "pq": "Voltada a bem-estar e retiros, com trilhas e cachoeira no próprio terreno."
+   },
+   {
+    "nome": "Pousada Maya",
+    "tipo": "Pousada · Alto Paraíso",
+    "diaria": 260,
+    "nota": 8.6,
+    "pq": "Temática e acolhedora, bem no centro de Alto Paraíso; base leve para os passeios do dia."
+   }
+  ],
+  "man": [
+   {
+    "nome": "Juma Amazon Lodge",
+    "tipo": "Lodge de selva · Rio Juma",
+    "diaria": 1450,
+    "nota": 9.3,
+    "pq": "Bangalôs sobre a água em área de preservação, com passeios guiados — a Amazônia de imersão, a cerca de 3h de Manaus."
+   },
+   {
+    "nome": "Hotel Villa Amazônia",
+    "tipo": "Hotel boutique · centro de Manaus",
+    "diaria": 520,
+    "nota": 9,
+    "pq": "Casarão restaurado ao lado do Teatro Amazonas, com piscina em jardim interno; a melhor base urbana."
+   },
+   {
+    "nome": "Iberostar Heritage Grand Amazon",
+    "tipo": "Navio-hotel · rios Negro e Solimões",
+    "diaria": 980,
+    "nota": 8.7,
+    "pq": "Cruzeiro fluvial com pensão completa: aqui, a hospedagem já é o próprio passeio."
+   }
+  ]
+ },
+ "establishments": {
+  "tou": [
+   {
+    "nome": "Restaurante da Pousada Bugaendrus",
+    "tipo": "Restaurante · Touros",
+    "rExt": 4.6,
+    "nAval": 210,
+    "ticket": 85,
+    "parceiro": true,
+    "voucher": "AXIS-BUGAENDRUS",
+    "fluxo": 9,
+    "pq": "A cozinha da pousada-piloto da AXIS em Touros — casa parceira da AXIS."
+   },
+   {
+    "nome": "Restaurante Joais do Nordeste",
+    "tipo": "Restaurante · Touros",
+    "rExt": 4.8,
+    "nAval": 96,
+    "ticket": 60,
+    "parceiro": true,
+    "voucher": "AXIS-JOAIS",
+    "fluxo": 7.5,
+    "pq": "Casa da pousada homônima, parceira da AXIS, com ticket mais leve que a média local."
+   },
+   {
+    "nome": "Restaurante Recanto do Farol",
+    "tipo": "Restaurante · Farol do Calcanhar, Touros",
+    "rExt": 4.5,
+    "nAval": 340,
+    "ticket": 70,
+    "parceiro": false,
+    "fluxo": 8,
+    "pq": "Clássico no caminho do Farol do Calcanhar — ainda não parceiro."
+   }
+  ],
+  "gos": [
+   {
+    "nome": "Idílico Beach Club",
+    "tipo": "Beach club · São Miguel do Gostoso",
+    "rExt": 4.6,
+    "nAval": 620,
+    "ticket": 110,
+    "parceiro": false,
+    "fluxo": 9.5,
+    "pq": "Pé na areia na praia principal de Gostoso — o fluxo mais forte do destino, ainda sem parceria."
+   },
+   {
+    "nome": "Restaurante Luz de Candeeiro",
+    "tipo": "Restaurante · São Miguel do Gostoso",
+    "rExt": 4.7,
+    "nAval": 480,
+    "ticket": 95,
+    "parceiro": false,
+    "fluxo": 8.5,
+    "pq": "Um dos nomes mais citados da vila para jantar — ainda não parceiro."
+   },
+   {
+    "nome": "Restaurante da Pousada Ilha do Vento",
+    "tipo": "Restaurante · São Miguel do Gostoso",
+    "rExt": 4.8,
+    "nAval": 252,
+    "ticket": 90,
+    "parceiro": true,
+    "voucher": "AXIS-ILHADOVENTO",
+    "fluxo": 8,
+    "pq": "Restaurante da pousada parceira Ilha do Vento."
+   }
+  ],
+  "nat": [
+   {
+    "nome": "Camarões Restaurante",
+    "tipo": "Restaurante · Ponta Negra, Natal",
+    "rExt": 4.8,
+    "nAval": 5200,
+    "ticket": 120,
+    "parceiro": false,
+    "fluxo": 9,
+    "pq": "O endereço de frutos do mar mais famoso de Natal — volume de avaliações enorme, ainda sem parceria."
+   },
+   {
+    "nome": "Mangai",
+    "tipo": "Restaurante regional · Ponta Negra, Natal",
+    "rExt": 4.7,
+    "nAval": 4800,
+    "ticket": 75,
+    "parceiro": false,
+    "fluxo": 9,
+    "pq": "Buffet de comida regional em Ponta Negra, com ticket intermediário e reputação consolidada."
+   },
+   {
+    "nome": "Tábua de Carne",
+    "tipo": "Churrascaria · Natal",
+    "rExt": 4.6,
+    "nAval": 3100,
+    "ticket": 130,
+    "parceiro": false,
+    "fluxo": 7.5,
+    "pq": "Churrascaria tradicional da cidade — ticket de ocasião especial."
+   }
+  ],
+  "jpa": [
+   {
+    "nome": "Gulliver Mar",
+    "tipo": "Restaurante · Cabo Branco, João Pessoa",
+    "rExt": 4.6,
+    "nAval": 1800,
+    "ticket": 110,
+    "parceiro": false,
+    "fluxo": 9,
+    "pq": "Frutos do mar de frente para a orla do Cabo Branco — o jantar clássico de João Pessoa, ainda sem parceria."
+   },
+   {
+    "nome": "Canoa dos Camarões",
+    "tipo": "Restaurante · Manaíra, João Pessoa",
+    "rExt": 4.5,
+    "nAval": 950,
+    "ticket": 95,
+    "parceiro": false,
+    "fluxo": 8,
+    "pq": "Casa de camarões em Manaíra, nome tradicional da cidade — ainda não parceira."
+   },
+   {
+    "nome": "Bar do Cuscuz",
+    "tipo": "Restaurante regional · João Pessoa",
+    "rExt": 4.4,
+    "nAval": 2600,
+    "ticket": 55,
+    "parceiro": false,
+    "fluxo": 8.5,
+    "pq": "Comida regional farta com ticket econômico — o volume de avaliações é o maior do destino."
+   }
+  ],
+  "rec": [
+   {
+    "nome": "Parraxaxá",
+    "tipo": "Restaurante regional · Boa Viagem, Recife",
+    "rExt": 4.7,
+    "nAval": 3200,
+    "ticket": 70,
+    "parceiro": false,
+    "fluxo": 9,
+    "pq": "Buffet de comida nordestina em Boa Viagem — reputação consolidada, ainda sem parceria."
+   },
+   {
+    "nome": "Restaurante Leite",
+    "tipo": "Restaurante clássico · Centro, Recife",
+    "rExt": 4.6,
+    "nAval": 1400,
+    "ticket": 120,
+    "parceiro": false,
+    "fluxo": 7.5,
+    "pq": "O restaurante mais antigo do Brasil em funcionamento, no centro do Recife — ticket de ocasião especial."
+   },
+   {
+    "nome": "Oficina do Sabor",
+    "tipo": "Restaurante · Olinda",
+    "rExt": 4.7,
+    "nAval": 2100,
+    "ticket": 85,
+    "parceiro": false,
+    "fluxo": 8,
+    "pq": "Cozinha autoral em Olinda, no passeio clássico de quem fica em Recife/Porto de Galinhas — ainda não parceiro."
+   }
+  ],
+  "pip": [
+   {
+    "nome": "Ponta do Pirambu",
+    "tipo": "Restaurante · Tibau do Sul / Pipa",
+    "rExt": 4.7,
+    "nAval": 780,
+    "ticket": 105,
+    "parceiro": false,
+    "fluxo": 8.5,
+    "pq": "Day use e restaurante sobre a falésia em Tibau do Sul — o almoço com vista do destino, ainda sem parceria."
+   },
+   {
+    "nome": "Amô Restaurante",
+    "tipo": "Restaurante · Praia da Pipa",
+    "rExt": 4.6,
+    "nAval": 640,
+    "ticket": 90,
+    "parceiro": false,
+    "fluxo": 9,
+    "pq": "Na rua principal de Pipa, cozinha contemporânea com ingredientes locais — fluxo alto na vila."
+   },
+   {
+    "nome": "Restaurante Caxangá",
+    "tipo": "Restaurante · Praia da Pipa",
+    "rExt": 4.5,
+    "nAval": 420,
+    "ticket": 65,
+    "parceiro": false,
+    "fluxo": 7.5,
+    "pq": "Comida regional com ticket intermediário no centro de Pipa — ainda não parceiro."
+   }
+  ]
+ },
+ "origins": {
+  "for": {
+   "nome": "Fortaleza (CE)",
+   "lat": -3.7932167,
+   "lon": -38.5280359
+  },
+  "rec": {
+   "nome": "Recife (PE)",
+   "lat": -8.0476,
+   "lon": -34.877
+  },
+  "nat": {
+   "nome": "Natal (RN)",
+   "lat": -5.7945,
+   "lon": -35.211
+  },
+  "ssa": {
+   "nome": "Salvador (BA)",
+   "lat": -12.9777,
+   "lon": -38.5016
+  },
+  "bsb": {
+   "nome": "Brasília (DF)",
+   "lat": -15.7939,
+   "lon": -47.8828
+  },
+  "gru": {
+   "nome": "São Paulo (SP)",
+   "lat": -23.5505,
+   "lon": -46.6333
+  },
+  "rio": {
+   "nome": "Rio de Janeiro (RJ)",
+   "lat": -22.9068,
+   "lon": -43.1729
+  },
+  "bhz": {
+   "nome": "Belo Horizonte (MG)",
+   "lat": -19.9167,
+   "lon": -43.9345
+  },
+  "poa": {
+   "nome": "Porto Alegre (RS)",
+   "lat": -30.0346,
+   "lon": -51.2177
+  },
+  "cwb": {
+   "nome": "Curitiba (PR)",
+   "lat": -25.4284,
+   "lon": -49.2733
+  },
+  "nyc": {
+   "nome": "Nova York (EUA)",
+   "lat": 40.7128,
+   "lon": -74.006
+  },
+  "mia": {
+   "nome": "Miami (EUA)",
+   "lat": 25.7617,
+   "lon": -80.1918
+  },
+  "orl": {
+   "nome": "Orlando (EUA)",
+   "lat": 28.5383,
+   "lon": -81.3792
+  },
+  "par": {
+   "nome": "Paris (França)",
+   "lat": 48.8566,
+   "lon": 2.3522
+  },
+  "lis": {
+   "nome": "Lisboa (Portugal)",
+   "lat": 38.7223,
+   "lon": -9.1393
+  },
+  "mad": {
+   "nome": "Madri (Espanha)",
+   "lat": 40.4168,
+   "lon": -3.7038
+  },
+  "lon": {
+   "nome": "Londres (Reino Unido)",
+   "lat": 51.5074,
+   "lon": -0.1278
+  },
+  "bueo": {
+   "nome": "Buenos Aires (Argentina)",
+   "lat": -34.6037,
+   "lon": -58.3816
+  }
+ },
+ "microLabels": {
+  "rn-litoral-norte": "RN — Litoral Norte",
+  "rn-litoral-sul": "RN — Litoral Sul",
+  "rn-natal": "RN — Natal",
+  "pb-joao-pessoa": "Paraíba — João Pessoa",
+  "pe-recife": "Pernambuco — Recife e Porto de Galinhas",
+  "pe-noronha": "Pernambuco — Fernando de Noronha",
+  "ma-lencois": "Maranhão — Lençóis Maranhenses",
+  "am-manaus": "Amazônia — Manaus",
+  "go-chapada": "Goiás — Chapada dos Veadeiros",
+  "rj-rio": "Rio de Janeiro",
+  "rs-gramado": "Serra Gaúcha — Gramado",
+  "ar-buenos": "Argentina — Buenos Aires"
+ },
+ "microMacro": {
+  "rn-litoral-norte": "nordeste",
+  "rn-litoral-sul": "nordeste",
+  "rn-natal": "nordeste",
+  "pb-joao-pessoa": "nordeste",
+  "pe-recife": "nordeste",
+  "pe-noronha": "nordeste",
+  "ma-lencois": "nordeste",
+  "am-manaus": "norte",
+  "go-chapada": "centro-oeste",
+  "rj-rio": "sudeste",
+  "rs-gramado": "sul",
+  "ar-buenos": "internacional"
+ },
+ "motivations": {
+  "descanso": "Descanso absoluto",
+  "praia": "Praias paradisíacas",
+  "gastronomia": "Gastronomia",
+  "cultura": "Cultura e história",
+  "aventura": "Natureza e aventura",
+  "hotel": "Curtir o hotel / resort",
+  "regiao": "Curtir a região"
+ }
+};
