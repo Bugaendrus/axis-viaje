@@ -1,20 +1,23 @@
-// AXIS Travel — server actions.
+// AXIS Travel — server actions (standalone version).
 //
+// The same actions the app has always exposed, dispatched over HTTP by
+// server.ts (POST /actions, JSON in, JSON out) against PostgreSQL.
 // Everything the client sees comes from here; everything the owner tracks is
-// written here: client accounts (scrypt-hashed passwords, server sessions),
+// written here: client accounts (PBKDF2-hashed passwords, server sessions),
 // searches and direct-booking records. API keys live in the settings table
 // and are only ever read inside these handlers — never returned to the page.
 
 import {
-defineAction,
-finishBackgroundRefresh,
-refreshStatus,
-refreshStatusSchema,
-startBackgroundRefresh,
-z,
-type ActionsModule,
-type Ctx,
-} from "@hatch/space-sdk";
+  defineAction,
+  finishBackgroundRefresh,
+  refreshStatus,
+  refreshStatusSchema,
+  startBackgroundRefresh,
+  z,
+  type ActionsModule,
+  type Ctx,
+  type Db,
+} from "./runtime";
 import { asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { SEED } from "./seed";
@@ -98,7 +101,7 @@ function newToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-type Db = ReturnType<Ctx["db"]>;
+// Db (PostgreSQL via Drizzle) comes from ./runtime.
 
 async function getSetting(db: Db, key: string): Promise<string | null> {
   const rows = await db.select().from(schema.settings).where(eq(schema.settings.key, key));
