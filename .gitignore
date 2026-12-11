@@ -1,0 +1,12 @@
+node_modules/
+.bun-cache/
+client/dist/
+client/dist-cvm/
+server/dist/
+dist/
+.env
+.env.local
+*.log
+.DS_Store
+.tsbuildinfo
+*.tsbuildinfo
