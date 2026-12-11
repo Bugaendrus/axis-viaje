@@ -38,6 +38,9 @@ export type Client = NonNullable<ApiResponse<typeof api, "getSession">["client"]
 export type TripResult = ApiResponse<typeof api, "searchTrip">["results"][number];
 export type Hotel = ApiResponse<typeof api, "listHotels">["hotels"][number];
 export type Estab = ApiResponse<typeof api, "listEstablishments">["establishments"][number];
+export type Tour = ApiResponse<typeof api, "listTours">["tours"][number];
+export type Itinerary = ApiResponse<typeof api, "buildItinerary">;
+export type ItineraryItem = Itinerary["items"][number];
 export type RouteData = ApiResponse<typeof api, "planRoute">;
 export type OwnerData = ApiResponse<typeof api, "ownerData">;
 
