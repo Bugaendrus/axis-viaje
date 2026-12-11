@@ -1,4 +1,4 @@
-// Curated AXIS Travel catalog, collected by the owner (multi-source sweep and
+// Curated Axis Viaje catalog, collected by the owner (multi-source sweep and
 // Decolar/Agoda snapshots consulted on 10/12/2026, window 12–16/02/2027).
 // João Pessoa's lodging rows come from the expanded base of 137 establishments
 // in ~/workspace/axis-travel/dados_reais_2027-02-12/base_hospedagens_joao_pessoa.md
@@ -331,7 +331,7 @@ export const SEED: SeedData = {
    },
    "snapFr": 3,
    "snapHrec": 3,
-   "snapNote": "Voo direto até Natal + ~1h32 de transfer terrestre (tempo incluído no porta a porta; custo do transfer não incluído no preço). É aqui que fica a Pousada Bugaendrus, o destino-piloto da AXIS Travel.",
+   "snapNote": "Voo direto até Natal + ~1h32 de transfer terrestre (tempo incluído no porta a porta; custo do transfer não incluído no preço). É aqui que fica a Pousada Bugaendrus, o destino-piloto da Axis Viaje.",
    "transferH": 1.55,
    "img": "touros.jpg",
    "alt": "Farol do Calcanhar, em Touros"
@@ -2365,9 +2365,9 @@ export const SEED: SeedData = {
     "tel": "(84) 99457-1001",
     "whats": "5584994571001",
     "reserva": "https://hbook.hsystem.com.br/Booking?companyId=6a0f93db387ab28fb84147d1",
-    "whatsMsg": "Olá! Vim pela AXIS Travel e quero reservar na Pousada Bugaendrus Paradise",
+    "whatsMsg": "Olá! Vim pela Axis Viaje e quero reservar na Pousada Bugaendrus Paradise",
     "agoda": "https://www.agoda.com/en-us/partners/partnersearch.aspx?site_id=1977059&checkin=2027-02-12&checkout=2027-02-16&NumberOfAdults=1&NumberOfChildren=0&NumberOfRooms=1&childages=&hid=2997768&currency=BRL",
-    "pq": "A pousada do projeto — caso-piloto da AXIS Travel: nota 9,4 em 117 avaliações e reserva direta pelo site oficial."
+    "pq": "A pousada do projeto — caso-piloto da Axis Viaje: nota 9,4 em 117 avaliações e reserva direta pelo site oficial."
    },
    {
     "nome": "Siri Paraíso Hotel",
@@ -2664,7 +2664,7 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-BUGAENDRUS",
     "fluxo": 9,
-    "pq": "A cozinha da pousada-piloto da AXIS em Touros — casa parceira da AXIS.",
+    "pq": "A cozinha da pousada-piloto da Axis Viaje em Touros — casa parceira da Axis Viaje.",
     "site": "https://bugaendrus.com.br/",
     "whats": "5584994571001",
     "tel": "(84) 99457-1001",
@@ -2679,7 +2679,7 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-JOAIS",
     "fluxo": 7.5,
-    "pq": "Casa da pousada homônima, parceira da AXIS, com ticket mais leve que a média local. Ressalva: na verificação de 11/12/2026, o Joais do Nordeste consta online como hospedagem (Rua Potengi, 06, Touros) e não foi localizado restaurante/cardápio próprio — confirmar com a casa antes de divulgar."
+    "pq": "Casa da pousada homônima, parceira da Axis Viaje, com ticket mais leve que a média local. Ressalva: na verificação de 11/12/2026, o Joais do Nordeste consta online como hospedagem (Rua Potengi, 06, Touros) e não foi localizado restaurante/cardápio próprio — confirmar com a casa antes de divulgar."
    },
    {
     "nome": "Restaurante Recanto do Farol",

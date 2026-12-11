@@ -1,4 +1,4 @@
-// Minimal action runtime for the standalone AXIS Travel server.
+// Minimal action runtime for the standalone Axis Viaje server.
 //
 // Replaces the Muse platform SDK with plain public building blocks:
 // actions are zod-validated request/response contracts dispatched over

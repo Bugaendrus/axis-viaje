@@ -1,4 +1,4 @@
-// AXIS Travel — server actions (standalone version).
+// Axis Viaje — server actions (standalone version).
 //
 // The same actions the app has always exposed, dispatched over HTTP by
 // server.ts (POST /actions, JSON in, JSON out) against PostgreSQL.
@@ -475,7 +475,7 @@ function notaHotel(
   const notaAxis = (50 * sExt + 15 * aParc + 20 * fTarifa + 15 * lAcesso) / 100;
   const ressalvas: string[] = [];
   if (nAval < 30) ressalvas.push(`Poucas avaliações externas (${nAval}) — a reputação entra no cálculo com cautela.`);
-  if (!h.voucher) ressalvas.push("Ainda não é parceiro AXIS — a indicação é registrada, mas a comissão depende de acordo com a casa.");
+  if (!h.voucher) ressalvas.push("Ainda não é parceiro Axis Viaje — a indicação é registrada, mas a comissão depende de acordo com a casa.");
   if (h.diaria === null) ressalvas.push("Diária não encontrada nas fontes consultadas — o preço é cotado direto com a casa.");
   if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para este estabelecimento.");
   return { notaAxis: Math.round(notaAxis * 100) / 100, band, ressalvas };
@@ -520,7 +520,7 @@ function notaTour(t: TourRow, ticketBand: number): { notaAxis: number; ressalvas
   const ressalvas: string[] = [];
   if (t.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
   else if (nAval < 50) ressalvas.push(`Poucas avaliações externas (${nAval}) — reputação tratada com cautela.`);
-  if (!t.parceiro) ressalvas.push("Ainda não é parceiro AXIS — a indicação é registrada, mas a comissão depende de acordo com a operadora.");
+  if (!t.parceiro) ressalvas.push("Ainda não é parceiro Axis Viaje — a indicação é registrada, mas a comissão depende de acordo com a operadora.");
   if (t.preco === null) ressalvas.push("Preço não publicado pela operadora — cotação no contato direto.");
   if (t.precoTipo === "veiculo") ressalvas.push("Preço publicado por veículo, não por pessoa.");
   if (!t.site && !t.whats && !t.tel) ressalvas.push("Contato direto ainda não coletado para esta operadora.");
@@ -921,6 +921,69 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
   return { tours: tours.length, menuItems: menu.length, establishmentsAdded };
 }
 
+// Brand rename (11/12/2026): the app's brand is "Axis Viaje" — "AXIS Travel"
+// already had an owner. Stored catalog texts written before the rename
+// (destination notes, hotel/restaurant/tour descriptions, prefilled WhatsApp
+// messages) are rewritten in place. The AXIS method name (Nota AXIS, Score
+// AXIS) and the internal record codes (AXIS-*, REG-AXIS, CLI-AXIS, PED-AXIS,
+// ROT-AXIS) are identifiers, not the brand, and stay untouched. Idempotent:
+// runs on every seedCatalog call (i.e. every standalone boot) and is a no-op
+// once no stored text mentions the old brand.
+const BRAND_REPLACEMENTS: Array<[string, string]> = [
+  ["AXIS Travel", "Axis Viaje"],
+  ["base curada da AXIS", "base curada da Axis Viaje"],
+  ["a AXIS registra", "a Axis Viaje registra"],
+  ["equipe AXIS cadastra", "equipe Axis Viaje cadastra"],
+  ["registrado na AXIS", "registrado na Axis Viaje"],
+  ["parceiro AXIS", "parceiro Axis Viaje"],
+  ["Parceiro AXIS", "Parceiro Axis Viaje"],
+  ["pousada-piloto da AXIS", "pousada-piloto da Axis Viaje"],
+  ["casa parceira da AXIS", "casa parceira da Axis Viaje"],
+  ["parceira da AXIS,", "parceira da Axis Viaje,"],
+];
+
+function rebrandText(text: string | null): string | null {
+  if (!text) return text;
+  let out = text;
+  for (const [from, to] of BRAND_REPLACEMENTS) out = out.split(from).join(to);
+  return out;
+}
+
+async function applyBrandRename(db: Db): Promise<number> {
+  let updated = 0;
+  for (const d of await db.select().from(schema.destinations)) {
+    const snapNote = rebrandText(d.snapNote);
+    if (snapNote !== d.snapNote) {
+      await db.update(schema.destinations).set({ snapNote }).where(eq(schema.destinations.id, d.id));
+      updated += 1;
+    }
+  }
+  for (const h of await db.select().from(schema.hotels)) {
+    const pq = rebrandText(h.pq);
+    const whatsMsg = rebrandText(h.whatsMsg);
+    if (pq !== h.pq || whatsMsg !== h.whatsMsg) {
+      await db.update(schema.hotels).set({ pq, whatsMsg }).where(eq(schema.hotels.id, h.id));
+      updated += 1;
+    }
+  }
+  for (const e of await db.select().from(schema.establishments)) {
+    const pq = rebrandText(e.pq);
+    if (pq !== e.pq) {
+      await db.update(schema.establishments).set({ pq }).where(eq(schema.establishments.id, e.id));
+      updated += 1;
+    }
+  }
+  for (const t of await db.select().from(schema.tours)) {
+    const pq = rebrandText(t.pq);
+    const descricao = rebrandText(t.descricao);
+    if (pq !== t.pq || descricao !== t.descricao) {
+      await db.update(schema.tours).set({ pq, descricao }).where(eq(schema.tours.id, t.id));
+      updated += 1;
+    }
+  }
+  return updated;
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -938,6 +1001,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const existing = await db.select().from(schema.destinations);
       if (existing.length > 0) {
+        await applyBrandRename(db);
         const loaded = await seedToursMenus(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -1555,7 +1619,7 @@ export const Actions = {
           const ressalvas: string[] = [];
           if (e.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
           else if ((e.nAval ?? 0) < 50) ressalvas.push(`Poucas avaliações externas (${e.nAval ?? 0}) — reputação tratada com cautela.`);
-          if (!e.parceiro) ressalvas.push("Ainda não é parceiro AXIS — a indicação é registrada, mas a comissão depende de acordo com a casa.");
+          if (!e.parceiro) ressalvas.push("Ainda não é parceiro Axis Viaje — a indicação é registrada, mas a comissão depende de acordo com a casa.");
           if (e.fluxo === null) ressalvas.push("Distância ao seu roteiro ainda não medida.");
           if (menu.length === 0) ressalvas.push("Cardápio a confirmar com a casa — nenhum prato/preço publicado foi coletado para esta casa.");
           else if (menu.every((m) => m.preco === null)) ressalvas.push("Pratos publicados sem preços — valores a confirmar com a casa.");
@@ -1665,7 +1729,7 @@ export const Actions = {
       ctx.invalidateQueries();
       const message =
         hotel.whatsMsg ??
-        `Olá! Vim pela AXIS Travel (código ${voucherCode}) e quero reservar na ${hotel.name}. Pode me passar a disponibilidade?`;
+        `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar na ${hotel.name}. Pode me passar a disponibilidade?`;
       return { ok: true, error: null, code, voucherCode, message, nights, total };
     },
   }),
@@ -1722,7 +1786,7 @@ export const Actions = {
       });
       ctx.invalidateQueries();
       const dateTxt = args.date ? ` para o dia ${args.date.split("-").reverse().join("/")}` : "";
-      const message = `Olá! Vim pela AXIS Travel (código ${voucherCode}) e quero reservar o passeio "${tour.name}"${dateTxt}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode me passar a disponibilidade e o valor final?`;
+      const message = `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar o passeio "${tour.name}"${dateTxt}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode me passar a disponibilidade e o valor final?`;
       return { ok: true, error: null, code, voucherCode, message, total };
     },
   }),
@@ -1780,7 +1844,7 @@ export const Actions = {
         status: "indicado",
       });
       ctx.invalidateQueries();
-      const message = `Olá! Vim pela AXIS Travel (código ${voucherCode}) e quero reservar uma mesa no ${estab.name} no dia ${args.date.split("-").reverse().join("/")}, às ${args.time}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode confirmar a disponibilidade?`;
+      const message = `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar uma mesa no ${estab.name} no dia ${args.date.split("-").reverse().join("/")}, às ${args.time}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode confirmar a disponibilidade?`;
       return { ok: true, error: null, code, voucherCode, message, total };
     },
   }),
@@ -2561,7 +2625,7 @@ export const Actions = {
 
   ownerSaveTour: defineAction({
     description:
-      "Owner-only: creates or edits a tour in the catalog (the AXIS team registers tours on behalf of operators; partners never edit their own listing).",
+      "Owner-only: creates or edits a tour in the catalog (the Axis Viaje team registers tours on behalf of operators; partners never edit their own listing).",
     request: z.object({
       token: z.string().max(200),
       id: z.number().int().positive().nullable(),
@@ -2646,7 +2710,7 @@ export const Actions = {
 
   ownerSaveEstablishment: defineAction({
     description:
-      "Owner-only: creates or edits a restaurant/bar in the catalog, including direct contacts and the menu source note (the AXIS team registers establishments; partners never edit their own listing).",
+      "Owner-only: creates or edits a restaurant/bar in the catalog, including direct contacts and the menu source note (the Axis Viaje team registers establishments; partners never edit their own listing).",
     request: z.object({
       token: z.string().max(200),
       id: z.number().int().positive().nullable(),
@@ -2826,7 +2890,7 @@ export const Actions = {
         label: "preços",
         expectsAction: "savePriceRefresh",
         message:
-          `Atualize os preços de referência do app AXIS Travel (versão com servidor). ` +
+          `Atualize os preços de referência do app Axis Viaje (versão com servidor). ` +
           `Para CADA destino da lista abaixo, pesquise na web (Decolar, KAYAK, Google Flights e sites/agregadores de hotéis) o menor preço atual de voo ida e volta saindo de Fortaleza (CE) e a diária média atual de hospedagem, e ao final chame a ação savePriceRefresh com um item por destino contendo: destId, flightPrice (número em R$, ou null se não encontrar nada confiável), flightAirline, flightStops, flightDurationH, hotelNight (diária média em R$, ou null), note (fonte e data da consulta, ex.: "Decolar, consulta em DD/MM/AAAA"). ` +
           `Não invente preços: se não encontrar um valor confiável para um destino, envie null nos campos dele. Destinos:\n${list}`,
       });
@@ -2948,7 +3012,7 @@ export const Actions = {
       const t = (v: Date): string => `'${v.toISOString()}'`;
 
       const lines: string[] = [
-        "-- AXIS Travel — pacote de migração para o Railway (PostgreSQL)",
+        "-- Axis Viaje — pacote de migração para o Railway (PostgreSQL)",
         `-- Gerado em ${new Date().toISOString()} a partir do banco atual do app.`,
         "-- Como usar: no Railway, abra o serviço PostgreSQL → aba Data/Query (ou conecte com psql usando a DATABASE_URL pública) e execute este arquivo inteiro, uma única vez, ANTES do primeiro deploy do app.",
         "-- Sessões de login não são migradas (cada cliente entra de novo com e-mail e senha, que são preservados).",

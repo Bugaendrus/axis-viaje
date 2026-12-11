@@ -1,4 +1,4 @@
-// Drizzle schema for AXIS Travel — PostgreSQL version (standalone deploy).
+// Drizzle schema for Axis Viaje — PostgreSQL version (standalone deploy).
 //
 // clients / sessions: real client accounts with salted password hashes and
 // server-side session tokens. destinations / hotels / establishments: the
@@ -107,7 +107,7 @@ export const establishments = pgTable("establishments", {
   cardapioUrl: text("cardapio_url"),
 });
 
-// Tours catalog per destination, registered by the AXIS team (never by the
+// Tours catalog per destination, registered by the Axis Viaje team (never by the
 // partner). Prices are only what the operator publishes: precoTipo says
 // whether the published price is per person, per vehicle or an entrance fee;
 // preco null means "sob consulta / não publicado", never an estimate.
@@ -141,7 +141,7 @@ export const tours = pgTable("tours", {
   ativo: integer("ativo").notNull().default(1),
 });
 
-// Restaurant menu items, registered by the AXIS team from the house's
+// Restaurant menu items, registered by the Axis Viaje team from the house's
 // published menu (source + consultation date on the establishment row).
 // preco null means the dish is published without a price.
 export const menuItems = pgTable("menu_items", {

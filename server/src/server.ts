@@ -1,4 +1,4 @@
-// AXIS Travel — standalone HTTP server (Bun).
+// Axis Viaje — standalone HTTP server (Bun).
 //
 // One process serves everything the published app needs:
 //   POST /actions   JSON action dispatch: { action, args } -> the action's
@@ -111,4 +111,4 @@ const server = Bun.serve({
   },
 });
 
-console.log(`AXIS Travel no ar na porta ${server.port} (ações em POST /actions).`);
+console.log(`Axis Viaje no ar na porta ${server.port} (ações em POST /actions).`);
