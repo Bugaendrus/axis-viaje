@@ -14,7 +14,12 @@ Registro.br).
 > Nenhuma funcionalidade muda para o cliente: cadastro com login,
 > pesquisa com Score AXIS (IAM-X), hospedagens com Nota AXIS e reserva
 > direta, Ir agora (mapa Leaflet/OpenStreetMap), aeroportos e a Área do
-> Proprietário continuam iguais.
+> Proprietário continuam iguais. Desde 11/12/2026 o pacote inclui também
+> **passeios** por localidade (Nota AXIS, preço publicado por pessoa/
+> veículo/entrada, contato direto com voucher interno), **restaurantes
+> com cardápio** publicado e reserva de mesa antecipada, e o **roteiro
+> dia a dia** editável a partir da pesquisa — com cadastro/edição de
+> passeios, restaurantes e cardápios na Área do Proprietário.
 
 ## O que tem neste pacote
 
@@ -22,7 +27,7 @@ Registro.br).
 |---|---|
 | `client/` | A página (React + Tailwind): telas, mapa Leaflet, fotos dos 14 destinos. |
 | `server/` | O servidor HTTP Bun (`server/src/server.ts`): despacha as ações em `POST /actions`, serve a página e lê o PostgreSQL via `DATABASE_URL`. |
-| `drizzle/0001_postgres_schema.sql` | Referência legível do schema PostgreSQL (9 tabelas). O servidor cria as tabelas sozinho na primeira subida; não é preciso executar à mão. |
+| `drizzle/0001_postgres_schema.sql` + `drizzle/0002_passeios_cardapios_roteiros.sql` | Referência legível do schema PostgreSQL (12 tabelas). O servidor cria as tabelas sozinho na primeira subida e adiciona as colunas novas em bancos existentes, sem tocar nos dados; não é preciso executar à mão. |
 | `Dockerfile` | Receita da imagem de produção (Bun): instala, compila cliente + servidor e sobe o serviço na porta `$PORT`. |
 | `railway.json` | Configuração do serviço no Railway (builder Dockerfile, restart em falha, healthcheck em `/healthz`). |
 | `.env.example` | Nomes das variáveis de ambiente a criar no Railway (sem valores reais). |
@@ -102,3 +107,38 @@ DATABASE_URL=postgres://usuario:senha@localhost:5432/axis bun run build
 DATABASE_URL=postgres://usuario:senha@localhost:5432/axis bun run start
 # http://localhost:8080 — a página e a API no mesmo processo.
 ```
+
+
+## Atualização de 11/12/2026 — passeios, cardápios e roteiros
+
+Para republicar: suba os arquivos alterados para o GitHub (o Railway faz o
+deploy sozinho). Na primeira subida da versão nova, o servidor:
+
+1. cria as tabelas `tours`, `menu_items` e `itineraries` e as colunas novas
+   de `establishments` e `reservation_records`, **sem apagar nada** do
+   banco atual (cadastros, pesquisas e registros ficam intactos);
+2. carrega uma única vez o catálogo inicial coletado em 11/12/2026 —
+   18 passeios (Touros, São Miguel do Gostoso, Maracajaú, Natal, Pipa e
+   João Pessoa) com preço publicado e fonte, cardápios onde a casa publica
+   (Camarões, Mangai, Gulliver Mar, Ponta do Pirambu, Buji; pratos sem
+   preço na Tábua de Carne e no Amô) e os restaurantes de Maracajaú
+   (O Pajé, Buji Bar da Praia, Parrachos Praia Clube). Onde não há
+   cardápio publicado, o app mostra “cardápio a confirmar com a casa” com
+   o motivo. Um marcador em `settings` garante que edições feitas depois
+   na Área do Proprietário nunca são sobrescritas.
+
+Alertas de cadastro encontrados na coleta de 11/12/2026 (já tratados no
+carregamento e visíveis como ressalva no app, para a equipe confirmar):
+“Restaurante Luz de Candeeiro” não fica em São Miguel do Gostoso (foi
+localizado em Baía Formosa/RN, fechado) — o cadastro virou “Candieiro
+Restaurante”, que existe em Gostoso; “Joais do Nordeste” consta online
+como hospedagem, sem restaurante/cardápio localizado; “Recanto do Farol”
+não foi localizado em Touros/RN (só homônimo em Itapoá/SC).
+
+O `axis-railway-import.sql`/`axis-dados-backup.json` deste pacote são do
+snapshot anterior e **não precisam ser reimportados** numa atualização —
+o banco do Railway já tem os dados e a versão nova se adapta sozinha. Para
+um banco novo do zero, importe o SQL (ou deixe o servidor semear) e a
+primeira subida completa passeios e cardápios do mesmo jeito. Para gerar
+um pacote de migração atualizado com todos os registros, use o botão
+“Gerar pacote com os dados atuais” na Área do Proprietário.
