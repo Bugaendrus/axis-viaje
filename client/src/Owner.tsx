@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshStatusLine } from "@hatch/space-sdk/client";
-import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
-import type { Actions } from "../../server/src/actions";
+import { RefreshStatusLine } from "./compat";
+import { FIELDS } from "./fields";
 import { api } from "./api";
 import {
 Field,
@@ -19,7 +18,6 @@ setOwnerToken,
 type OwnerData,
 } from "./ui";
 
-const FIELDS = actionFields<typeof Actions>();
 
 const REFRESH_TEXT = {
   refreshing: "Atualizando os preços…",
