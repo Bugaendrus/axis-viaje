@@ -3,8 +3,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { installBrandIcons } from "./ui";
+import { registerServiceWorker } from "./pwa";
 
 installBrandIcons();
+registerServiceWorker();
 import { FailureNotice, showFailureNotice } from "./compat";
 import "./theme.css";
 

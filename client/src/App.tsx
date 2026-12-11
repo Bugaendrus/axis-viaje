@@ -25,6 +25,7 @@ type Hotel,
 type TripResult,
 } from "./ui";
 import { AIRPORTS } from "./airports";
+import { InstallAppSection } from "./pwa";
 import { OwnerSection } from "./Owner";
 import { ItinerarySection, RestaurantsSection, ToursSection } from "./Modules";
 
@@ -86,6 +87,8 @@ export function App() {
             </>
           )}
         </div>
+
+        <InstallAppSection />
 
         <div ref={accountRef} className="scroll-mt-4">
           <AccountSection
