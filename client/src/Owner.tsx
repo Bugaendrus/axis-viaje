@@ -1,0 +1,604 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshStatusLine } from "@hatch/space-sdk/client";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+import { api } from "./api";
+import {
+Field,
+GhostButton,
+GoldButton,
+PROFILES,
+SectionTitle,
+fmtBRL,
+fmtDate,
+fmtDateTime,
+getOwnerToken,
+inputCls,
+setOwnerToken,
+type OwnerData,
+} from "./ui";
+
+const FIELDS = actionFields<typeof Actions>();
+
+const REFRESH_TEXT = {
+  refreshing: "Atualizando os preços…",
+  updated: "Preços atualizados em {time}",
+  lastUpdated: "Última atualização em {time}",
+  failed: "A atualização de preços falhou — os valores guardados continuam valendo.",
+  slow: "A atualização está demorando mais que o normal.",
+};
+
+export function OwnerSection({ ownerConfigured }: { ownerConfigured: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [token, setToken] = useState<string | null>(() => getOwnerToken());
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  const data = useQuery({
+    queryKey: ["ownerData", token],
+    queryFn: () => api.ownerData({ token: token ?? "" }),
+    enabled: open && token !== null,
+  });
+  const loggedIn = token !== null && data.data?.ok === true;
+
+  const setup = useMutation({
+    mutationFn: () => api.ownerSetup({ password }),
+    onSuccess: (res) => finishAuth(res),
+    onError: () => setError("Não foi possível criar a senha agora. Tente de novo."),
+  });
+  const login = useMutation({
+    mutationFn: () => api.ownerLogin({ password }),
+    onSuccess: (res) => finishAuth(res),
+    onError: () => setError("Não foi possível entrar agora. Tente de novo."),
+  });
+
+  function finishAuth(res: { ok: boolean; error: string | null; token: string | null }) {
+    if (!res.ok || !res.token) {
+      setError(res.error ?? "Senha não confere.");
+      return;
+    }
+    setError(null);
+    setPassword("");
+    setOwnerToken(res.token);
+    setToken(res.token);
+  }
+
+  if (!open) {
+    return (
+      <section className="border-t border-[var(--border)] pt-6">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="text-sm font-medium text-[var(--dim)] underline decoration-[var(--accent)] underline-offset-4"
+        >
+          Área do Proprietário
+        </button>
+        <p className="mt-1 text-xs text-[var(--dim)]">Gestão interna da AXIS Travel: cadastros, indicações, cálculo das notas e avaliação do negócio.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-5">
+      <SectionTitle sub="Acesso restrito ao proprietário, com senha verificada no servidor. Nada desta área é exibido para clientes.">
+        Área do Proprietário
+      </SectionTitle>
+
+      {!loggedIn ? (
+        <form
+          className="max-w-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ownerConfigured) login.mutate();
+            else setup.mutate();
+          }}
+        >
+          <Field
+            label={ownerConfigured ? "Senha do proprietário" : "Crie a senha do proprietário"}
+            hint={ownerConfigured ? undefined : "Primeiro acesso: defina a senha que protege cadastros, registros, o cálculo das notas e a avaliação do negócio. Mínimo de 8 caracteres."}
+          >
+            {ownerConfigured ? (
+              <input
+                {...FIELDS.ownerLogin.password}
+                className={inputCls}
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            ) : (
+              <input
+                {...FIELDS.ownerSetup.password}
+                className={inputCls}
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            )}
+          </Field>
+          <div className="mt-4 flex gap-2">
+            <GoldButton type="submit" disabled={setup.isPending || login.isPending || password.length < (ownerConfigured ? 1 : 8)}>
+              {ownerConfigured ? "Entrar" : "Criar senha e entrar"}
+            </GoldButton>
+            <GhostButton onClick={() => setOpen(false)}>Fechar</GhostButton>
+          </div>
+          {token !== null && data.data && !data.data.ok && (
+            <p role="alert" className="mt-3 text-sm text-[var(--bad)]">A sessão do proprietário expirou. Entre de novo.</p>
+          )}
+          {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
+        </form>
+      ) : (
+        <div>
+          <div className="mb-6 flex flex-wrap gap-2">
+            <GhostButton
+              onClick={() => {
+                setOwnerToken(null);
+                setToken(null);
+                queryClient.removeQueries({ queryKey: ["ownerData"] });
+              }}
+            >
+              Sair da área do proprietário
+            </GhostButton>
+          </div>
+          {data.data && <OwnerDashboard token={token} data={data.data} />}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["ownerData"] });
+  const [keys, setKeys] = useState({ mapbox: "", googlePlaces: "", duffel: "" });
+  const [keysMsg, setKeysMsg] = useState<string | null>(null);
+
+  const refresh = useMutation({
+    mutationFn: () => api.refreshPrices({}),
+    onError: () => {},
+    onSettled: invalidate,
+  });
+  const setStatus = useMutation({
+    mutationFn: (vars: { recordId: number; status: "indicado" | "confirmado" | "cancelado" }) =>
+      api.ownerSetRecordStatus({ token, recordId: vars.recordId, status: vars.status }),
+    onError: () => {},
+    onSettled: invalidate,
+  });
+  const saveKeys = useMutation({
+    mutationFn: () => api.ownerSaveApiKeys({ token, ...keys }),
+    onSuccess: (res) => {
+      setKeysMsg(res.ok ? "Chaves guardadas no servidor. Elas nunca aparecem na página do cliente." : res.error);
+      setKeys({ mapbox: "", googlePlaces: "", duffel: "" });
+    },
+    onError: () => setKeysMsg("Não foi possível guardar as chaves agora."),
+    onSettled: invalidate,
+  });
+
+  const channelLabel: Record<string, string> = {
+    whatsapp: "WhatsApp",
+    reserva: "Reservar direto",
+    site: "Site oficial",
+    telefone: "Telefone",
+    email: "E-mail",
+  };
+
+  return (
+    <div className="space-y-10">
+      {/* Totals */}
+      <div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {[
+            ["Clientes cadastrados", String(data.stats.clientCount)],
+            ["Indicações registradas", String(data.stats.recordCount)],
+            ["Pesquisas registradas", String(data.stats.searchCount)],
+            ["Pedidos de mais opções", String(data.stats.optionRequestCount)],
+            ["Comissão indicada", fmtBRL(data.stats.commissionIndicated)],
+            ["Comissão confirmada", fmtBRL(data.stats.commissionConfirmed)],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-[10px] bg-[var(--surface-2)] p-3">
+              <p className="font-display text-2xl font-bold text-[var(--accent-2)]">{value}</p>
+              <p className="text-xs text-[var(--dim)]">{label}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <GoldButton onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+            Atualizar preços agora
+          </GoldButton>
+          <RefreshStatusLine
+            status={data.priceStatus}
+            mutation={refresh}
+            className="text-sm text-[var(--dim)]"
+            text={REFRESH_TEXT}
+            locale="pt-BR"
+          />
+        </div>
+        <p className="mt-2 text-xs text-[var(--dim)]">
+          A atualização semanal roda sozinha às segundas-feiras; este botão dispara a mesma pesquisa de preços de voos e diárias. Se uma fonte falhar, o valor guardado é mantido.
+        </p>
+      </div>
+
+      {/* Reservation records */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Relatório de indicações (registros de reserva)</h3>
+        {data.records.length === 0 ? (
+          <p className="text-sm text-[var(--dim)]">Nenhuma indicação registrada ainda. Cada contato direto de um cliente com uma casa gera um registro aqui, com o voucher da casa e a comissão estimada de 9%.</p>
+        ) : (
+          <ul className="space-y-3">
+            {data.records.map((r) => (
+              <li key={r.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>{r.code} · {r.hotelName}</strong>
+                  <span className="text-[var(--dim)]">{fmtDateTime(r.createdAt)}</span>
+                </div>
+                <p className="mt-1 text-[var(--dim)]">
+                  Cliente: {r.clientName ?? "sem cadastro identificado"} · Canal: {channelLabel[r.channel] ?? r.channel} · Voucher da casa: {r.voucherCode ?? "—"}
+                </p>
+                <p className="text-[var(--dim)]">
+                  {r.checkin ? `${fmtDate(r.checkin)} → ${fmtDate(r.checkout)}` : "sem datas informadas"}
+                  {r.nights ? ` · ${r.nights} diárias` : ""}
+                  {r.total !== null ? ` · total estimado ${fmtBRL(r.total)}` : ""}
+                  {r.commissionValue !== null ? ` · comissão estimada ${fmtBRL(r.commissionValue)}` : " · comissão a calcular com a diária confirmada"}
+                </p>
+                <label className="mt-2 flex items-center gap-2">
+                  <span className="text-[var(--dim)]">Situação:</span>
+                  <select
+                    className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
+                    value={r.status}
+                    aria-label={`Situação do registro ${r.code}`}
+                    onChange={(e) => setStatus.mutate({ recordId: r.id, status: e.target.value as "indicado" | "confirmado" | "cancelado" })}
+                  >
+                    <option value="indicado">Indicado</option>
+                    <option value="confirmado">Confirmado</option>
+                    <option value="cancelado">Cancelado</option>
+                  </select>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* More-options requests */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Pedidos de mais opções de hospedagem</h3>
+        <p className="mb-3 text-sm text-[var(--dim)]">
+          Cada pedido é um cliente dizendo que o leque daquele destino está curto. É a fila que manda a ordem de ampliação da base — e, com as APIs de hospedagem contratadas, é onde a alimentação automática rende primeiro.
+        </p>
+        {data.optionRequests.length === 0 ? (
+          <p className="text-sm text-[var(--dim)]">Nenhum pedido registrado ainda. O botão “Pedir mais opções” fica no fim do leque de hospedagens de cada destino.</p>
+        ) : (
+          <ul className="space-y-2">
+            {data.optionRequests.map((r) => (
+              <li key={r.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>{r.code} · {r.destName}</strong>
+                  <span className="text-[var(--dim)]">{fmtDateTime(r.createdAt)}</span>
+                </div>
+                <p className="mt-1 text-[var(--dim)]">
+                  Cliente: {r.clientName ?? "visitante sem cadastro"} · Perfil da pesquisa: {PROFILES.find((p) => p.id === r.profile)?.label ?? r.profile}
+                </p>
+                {r.note && <p className="text-[var(--dim)]">O que procura: “{r.note}”</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Clients */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Cadastros de clientes</h3>
+        {data.clients.length === 0 ? (
+          <p className="text-sm text-[var(--dim)]">Nenhum cliente cadastrado ainda.</p>
+        ) : (
+          <ul className="space-y-2">
+            {data.clients.map((c) => (
+              <li key={c.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+                <strong>{c.code} · {c.name}</strong>
+                <p className="text-[var(--dim)]">
+                  {c.email} · WhatsApp {c.whatsapp} · Origem padrão: {c.homeCity} · desde {fmtDateTime(c.createdAt)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Searches */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Pesquisas recentes</h3>
+        {data.searches.length === 0 ? (
+          <p className="text-sm text-[var(--dim)]">Nenhuma pesquisa registrada ainda.</p>
+        ) : (
+          <ul className="space-y-2">
+            {data.searches.map((s) => (
+              <li key={s.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+                <strong>{s.clientName ?? "Visitante sem cadastro"}</strong>
+                <span className="text-[var(--dim)]"> · {fmtDateTime(s.createdAt)}</span>
+                <p className="text-[var(--dim)]">
+                  Origem: {s.originLabel} · Região: {s.microText ?? "—"} · Teto {fmtBRL(s.teto)} · {s.diarias} diárias
+                  {s.bestVerdict ? ` · Veredito: ${s.bestDestId ?? ""} ${s.bestScore?.toFixed(2) ?? ""} (${s.bestVerdict})` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Score formulas — owner only */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Como as notas são calculadas (restrito)</h3>
+        <div className="space-y-4 text-sm leading-relaxed">
+          <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
+            <p className="font-semibold text-[var(--accent-2)]">Score AXIS da viagem (IAM-X), com k = 7</p>
+            <p className="mt-1">
+              V1 deslocamento porta a porta · V2 orçamento (IP = custo/teto) · V3 densidade urbana · V4 nota da hospedagem ÷ 10 · V5 retorno (FR 1–5) · V6 recuperação em 12h · V7 motivação (média dos encaixes do destino).
+              FN = média de V1–V7 · PD = 1 − Dreal/√7 · CR = (V1·V5·V2)^⅓ · <strong>IAM-X = 0,40·FN + 0,30·PD + 0,30·CR</strong>.
+              Faixas: ≥ 0,80 APROVADO · 0,60–0,80 ALERTA · &lt; 0,60 REJEITADO. O deslocamento considera avião e terra e usa a melhor opção; com snapshot (origem Fortaleza), tempo, fricção de retorno (FR) e recuperação vêm do voo real consultado.
+            </p>
+          </div>
+          <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
+            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de hospedagem (0–10)</p>
+            <p className="mt-1">
+              Reputação externa ajustada pelo volume: C = min(1, N_aval/200); N_ajustada = 3,5·(1−C) + R_ext·C; S_ext = (N_ajustada/5)·10, com R_ext = nota externa ÷ 2.
+              <strong> Nota = (50·S_ext + 15·A_parceiro + 20·F_tarifa + 15·L_acesso)/100</strong> — A_parceiro = 10 para casa com voucher AXIS (vantagem máxima de +1,50 ponto); F_tarifa = 10 quando a diária cai na faixa escolhida pelo cliente (Econômica ≤ R$ 250 · Intermediária R$ 250–600 · Premium &gt; R$ 600), 5 na faixa vizinha, 2 na distante e 5 sem diária conhecida; L_acesso = 8 na base atual.
+            </p>
+          </div>
+          <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
+            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de restaurantes e bares (0–10)</p>
+            <p className="mt-1">
+              S_ext com N_ref = 150. <strong>Nota = (45·S_ext + 15·V_parceria + 20·O_perfil + 20·R_fluxo)/100</strong> — O_perfil compara o ticket médio com a faixa escolhida pelo cliente; R_fluxo é a proximidade ao roteiro (base curada por destino).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Business evaluation — owner only */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Avaliação do negócio (restrito)</h3>
+        <div className="space-y-3 text-sm leading-relaxed">
+          <p>
+            <strong>Tese:</strong> começar pelo Nordeste — a região nº 1 em vendas de lazer no Brasil (39% do faturamento das operadoras; R$ 7,6 bilhões de gasto de destino em 2025) — mas não ficar só em Touros: em 12 meses, estender aos hubs de volume (Salvador/Porto Seguro, Recife/Porto de Galinhas, Maceió/Maragogi, Fortaleza/Jericoacoara, Natal/Pipa). Expansão na ordem: Sudeste, Sul, Centro-Oeste, Norte e, por último, captação internacional próxima (argentinos, chilenos e uruguaios para o Brasil).
+          </p>
+          <p>
+            <strong>Receita do cenário base — só comissão de 8–10% (9% na conta):</strong> ano 1 ≈ R$ 104 mil (720 reservas, 30 parceiros, ~4.800 cadastros) · ano 3 ≈ R$ 518 mil (3.600 reservas, 150 parceiros, ~41 mil cadastros acumulados) · ano 5 ≈ R$ 1,17 milhão (8.100 reservas, 350 parceiros, ~133 mil cadastros). A comissão sozinha só sustenta a operação a partir do ano 3–5: nos anos 1–2 o negócio precisa de capital ou de receita complementar.
+          </p>
+          <p>
+            <strong>Assinatura: só como opção, nunca somada à comissão cheia do mesmo hóspede.</strong> O parceiro escolhe: plano gratuito com 9% por reserva, ou R$ 150/mês com a comissão reduzida para 5%. Líquido estimado da opção: +R$ 1.584 no ano 1, +R$ 11.880 no ano 3 e +R$ 44.640 no ano 5 — a assinatura quase não muda o resultado; o negócio se sustenta de comissão e volume.
+          </p>
+          <p>
+            <strong>Cadastro gratuito nesta fase</strong> — para clientes e para estabelecimentos — para formar volume antes de negociar a comissão de 8–10% (abaixo dos 15–25% das OTAs). Intermediar reservas exige Cadastur; LGPD e CDC se aplicam ao cadastro e às indicações.
+          </p>
+        </div>
+      </div>
+
+      {/* API keys — server-side only */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Chaves de API (guardadas no servidor)</h3>
+        <p className="mb-3 text-sm text-[var(--dim)]">
+          As chaves ficam no servidor e são usadas só pelas ações do app — nunca são enviadas à página do cliente. Preencha apenas as que você já contratou; em branco, nada muda.
+          Status atual: Mapbox {data.apiKeys.mapbox ? "configurada" : "não configurada"} · Google Places {data.apiKeys.googlePlaces ? "configurada" : "não configurada"} · Duffel {data.apiKeys.duffel ? "configurada" : "não configurada"}.
+          Enquanto não há chaves, rotas e geocodificação usam OpenStreetMap/OSRM (gratuitos) e os preços usam os snapshots coletados.
+        </p>
+        <form
+          className="grid gap-4 sm:grid-cols-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveKeys.mutate();
+          }}
+        >
+          <Field label="Mapbox (mapas e rotas)">
+            <input {...FIELDS.ownerSaveApiKeys.mapbox} className={inputCls} type="password" autoComplete="off" value={keys.mapbox} onChange={(e) => setKeys({ ...keys, mapbox: e.target.value })} aria-label="Chave Mapbox" />
+          </Field>
+          <Field label="Google Places (avaliações)">
+            <input {...FIELDS.ownerSaveApiKeys.googlePlaces} className={inputCls} type="password" autoComplete="off" value={keys.googlePlaces} onChange={(e) => setKeys({ ...keys, googlePlaces: e.target.value })} aria-label="Chave Google Places" />
+          </Field>
+          <Field label="Duffel (voos)">
+            <input {...FIELDS.ownerSaveApiKeys.duffel} className={inputCls} type="password" autoComplete="off" value={keys.duffel} onChange={(e) => setKeys({ ...keys, duffel: e.target.value })} aria-label="Chave Duffel" />
+          </Field>
+          <div className="sm:col-span-3">
+            <GoldButton type="submit" disabled={saveKeys.isPending}>Guardar chaves no servidor</GoldButton>
+            {keysMsg && <p className="mt-2 text-sm text-[var(--dim)]">{keysMsg}</p>}
+          </div>
+        </form>
+      </div>
+
+      <RailwayDeploySection token={token} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Railway publication package (owner only): live-generated PostgreSQL import
+// of every current record + the deploy guide for axis-viaje.com.br.
+
+const DOCKERFILE_TEXT = `# AXIS Travel — imagem de produção para o Railway
+FROM oven/bun:1 AS build
+WORKDIR /app
+COPY package.json bun.lock* ./
+RUN bun install --frozen-lockfile || bun install
+COPY . .
+RUN bun run build
+
+FROM oven/bun:1-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app/client/dist ./client/dist
+COPY --from=build /app/server/dist ./server/dist
+COPY --from=build /app/package.json ./package.json
+EXPOSE 8080
+CMD ["bun", "run", "server/dist/actions.js"]`;
+
+const RAILWAY_JSON_TEXT = `{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": { "builder": "DOCKERFILE", "dockerfilePath": "Dockerfile" },
+  "deploy": {
+    "numReplicas": 1,
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 10,
+    "healthcheckPath": "/",
+    "healthcheckTimeout": 30
+  }
+}`;
+
+const ENV_EXAMPLE_TEXT = `# Railway → serviço do app → Variables
+DATABASE_URL=\${{Postgres.DATABASE_URL}}
+NODE_ENV=production
+PUBLIC_URL=https://axis-viaje.com.br
+# PORT: não defina — o Railway injeta automaticamente.`;
+
+function downloadTextFile(name: string, content: string, type: string) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function RailwayDeploySection({ token }: { token: string }) {
+  const [exported, setExported] = useState<{ exportedAt: string; counts: { destinations: number; hotels: number; establishments: number; clients: number; searches: number; optionRequests: number; reservationRecords: number }; postgresSql: string; dataJson: string } | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const generate = useMutation({
+    mutationFn: () => api.ownerExportRailway({ token }),
+    onSuccess: (res) => {
+      if (!res.ok || !res.exportedAt) {
+        setExportError(res.error ?? "Não consegui gerar o pacote agora.");
+        return;
+      }
+      setExportError(null);
+      setExported({ exportedAt: res.exportedAt, counts: res.counts, postgresSql: res.postgresSql, dataJson: res.dataJson });
+    },
+    onError: () => setExportError("Não consegui gerar o pacote agora. Tente de novo."),
+  });
+
+  const envRows: [string, string][] = [
+    ["DATABASE_URL", "${{Postgres.DATABASE_URL}} — referência ao serviço Postgres do mesmo projeto; o Railway preenche o valor"],
+    ["NODE_ENV", "production"],
+    ["PUBLIC_URL", "https://axis-viaje.com.br"],
+    ["PORT", "não defina — o Railway injeta a porta sozinho"],
+  ];
+
+  const steps: { title: string; body: string }[] = [
+    {
+      title: "1. Criar o projeto no Railway",
+      body: "Em railway.com (a conta que você já acessou): New Project → Deploy from GitHub repo — suba a pasta completa do app (client/, server/, package.json e os arquivos deste pacote) para um repositório GitHub e conecte. Alternativa sem GitHub: instale a CLI (@railway/cli), rode railway login, railway init e railway up dentro da pasta do app. Confirme o plano Hobby no projeto.",
+    },
+    {
+      title: "2. Ligar o banco PostgreSQL",
+      body: "No projeto: New → Database → Add PostgreSQL. O Railway cria o serviço Postgres com volume e backup. Não crie tabelas à mão — o script de importação do passo 4 cria o schema inteiro (as mesmas 9 tabelas de hoje, convertidas para PostgreSQL). Única adaptação de código da migração: ao conectar o repositório, a camada de dados do servidor passa a ler a DATABASE_URL com o driver PostgreSQL do Drizzle (mesmo schema, mesmas regras) — todo o restante do app, telas, scores e fluxos, é exatamente o mesmo.",
+    },
+    {
+      title: "3. Configurar as variáveis de ambiente",
+      body: "No serviço do app, aba Variables, crie as variáveis da tabela abaixo. A DATABASE_URL usa a referência ${{Postgres.DATABASE_URL}} — assim o app e o banco ficam ligados e a senha do banco nunca é digitada à mão.",
+    },
+    {
+      title: "4. Importar os dados já cadastrados",
+      body: "Toque em “Gerar pacote com os dados atuais” aqui embaixo e baixe o axis-railway-import.sql. No Railway, abra o serviço Postgres → Data/Query (ou conecte com psql usando a DATABASE_PUBLIC_URL) e execute o arquivo inteiro, uma única vez, antes do primeiro deploy. Ele leva destinos, hospedagens, estabelecimentos, cadastros de clientes (com as senhas em hash — o login continua o mesmo), pesquisas, pedidos de mais opções, registros de indicação e o hash da sua senha de proprietário. Sessões abertas não migram: cada cliente entra de novo com e-mail e senha. As chaves de API não são exportadas — cole-as de novo aqui na Área do Proprietário depois do deploy.",
+    },
+    {
+      title: "5. Primeiro deploy",
+      body: "Com o Dockerfile e o railway.json na raiz do repositório, o Railway compila e sobe sozinho. Acompanhe em Deployments até ficar verde e teste na URL *.up.railway.app: cadastro, login, pesquisa com Score AXIS, reserva direta e esta Área do Proprietário — nenhuma funcionalidade muda, só o endereço e o banco.",
+    },
+    {
+      title: "6. Apontar o domínio axis-viaje.com.br",
+      body: "No Railway: serviço do app → Settings → Networking → Custom Domain — adicione axis-viaje.com.br e www.axis-viaje.com.br. O Railway mostra um registro CNAME para cada um; copie o alvo exatamente como ele mostrar. No Registro.br: seu domínio → DNS → Editar zona → crie o CNAME de www apontando para esse alvo. A raiz (@) não aceita CNAME no Registro.br: deixe o www como endereço principal e crie o redirecionamento da raiz para https://www.axis-viaje.com.br. Aguarde a propagação (de minutos a algumas horas); o Railway emite o certificado HTTPS sozinho quando o DNS confere.",
+    },
+    {
+      title: "7. Depois de publicar",
+      body: "Melhorias continuam normalmente: cada nova versão é um novo deploy do mesmo serviço (push no GitHub ou railway up) — endereço, cadastros e registros não se perdem. Antes de cobrar comissão de parceiros, providencie o Cadastur.",
+    },
+  ];
+
+  return (
+    <div>
+      <h3 className="font-display mb-3 text-xl font-semibold">Publicação no Railway — axis-viaje.com.br (restrito)</h3>
+      <p className="mb-4 text-sm leading-relaxed">
+        Pacote de deploy pronto: o mesmo app (cliente React + servidor TypeScript, sem perder nenhuma funcionalidade) para rodar no{" "}
+        <strong>Railway, plano Hobby</strong>, com os dados migrados para o <strong>PostgreSQL</strong> do próprio Railway — schema completo e todos os registros gerados aqui, com um toque —, as variáveis que ligam o app a esse banco, e o domínio{" "}
+        <strong>axis-viaje.com.br</strong> (pago e seu, no Registro.br) apontado para o serviço. Custo estimado do conjunto: ~US$ 8–9/mês. Os arquivos{" "}
+        <code>Dockerfile</code>, <code>railway.json</code> e <code>.env.example</code> acompanham o código-fonte do app na pasta{" "}
+        <code>deploy/railway/</code> e também na raiz do projeto — e você baixa cada um aqui também.
+      </p>
+
+      <div className="mb-5 rounded-[10px] border border-[var(--accent)] p-4 text-sm leading-relaxed">
+        <p className="font-semibold text-[var(--accent-2)]">Pacote físico gerado no computador — pronto para o GitHub</p>
+        <p className="mt-1">
+          A pedido seu (“faz o deploy por mim”), o pacote completo foi gravado como arquivos reais em{" "}
+          <code>~/workspace/axis-travel/deploy-railway/</code>: código-fonte completo (<code>client/</code> + <code>server/</code> +{" "}
+          <code>package.json</code>, <code>bun.lock</code>, <code>drizzle/</code> e as 14 fotos), <code>Dockerfile</code>, <code>railway.json</code>,{" "}
+          <code>.env.example</code>, <code>.gitignore</code>, <code>README.md</code> com o passo a passo GitHub → Railway → domínio, e o SQL de importação{" "}
+          <code>axis-railway-import.sql</code> gerado do banco ao vivo (14 destinos · 188 hospedagens · 18 estabelecimentos · 4 pesquisas · cadastros, pedidos e
+          registros nas tabelas, vazios até aqui) mais o backup <code>axis-dados-backup.json</code>. É essa pasta que sobe para o repositório GitHub e liga ao
+          Postgres do seu projeto no Railway (o Postgres já está Online) pela variável <code>DATABASE_URL</code>.
+        </p>
+      </div>
+
+      <ol className="space-y-3">
+        {steps.map((st) => (
+          <li key={st.title} className="rounded-[10px] bg-[var(--surface-2)] p-4 text-sm leading-relaxed">
+            <p className="font-semibold text-[var(--accent-2)]">{st.title}</p>
+            <p className="mt-1">{st.body}</p>
+          </li>
+        ))}
+      </ol>
+
+      <div className="mt-5 overflow-hidden rounded-[10px] border border-[var(--border)]">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="bg-[var(--surface-2)]">
+              <th className="px-3 py-2 font-semibold">Variável</th>
+              <th className="px-3 py-2 font-semibold">Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            {envRows.map(([k, v]) => (
+              <tr key={k} className="border-t border-[var(--border)]">
+                <td className="px-3 py-2 font-mono text-xs">{k}</td>
+                <td className="px-3 py-2 text-[var(--dim)]">{v}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-5 flex flex-wrap gap-2">
+        <GoldButton onClick={() => generate.mutate()} disabled={generate.isPending}>
+          {generate.isPending ? "Gerando o pacote…" : "Gerar pacote com os dados atuais"}
+        </GoldButton>
+        <GhostButton onClick={() => downloadTextFile("Dockerfile", DOCKERFILE_TEXT, "text/plain")}>Baixar Dockerfile</GhostButton>
+        <GhostButton onClick={() => downloadTextFile("railway.json", RAILWAY_JSON_TEXT, "application/json")}>Baixar railway.json</GhostButton>
+        <GhostButton onClick={() => downloadTextFile(".env.example", ENV_EXAMPLE_TEXT, "text/plain")}>Baixar .env.example</GhostButton>
+      </div>
+      {exportError && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{exportError}</p>}
+      {exported && (
+        <div className="mt-4 rounded-[10px] border border-[var(--ok)] p-4 text-sm">
+          <p role="status" className="text-[var(--ok)]">
+            Pacote gerado em {fmtDateTime(exported.exportedAt)} com os dados de agora: {exported.counts.destinations} destinos · {exported.counts.hotels}{" "}
+            hospedagens · {exported.counts.establishments} estabelecimentos · {exported.counts.clients} cadastros de clientes · {exported.counts.searches}{" "}
+            pesquisas · {exported.counts.optionRequests} pedidos de mais opções · {exported.counts.reservationRecords} registros de indicação.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <GoldButton onClick={() => downloadTextFile("axis-railway-import.sql", exported.postgresSql, "application/sql")}>
+              Baixar axis-railway-import.sql (PostgreSQL)
+            </GoldButton>
+            <GhostButton onClick={() => downloadTextFile("axis-dados-backup.json", exported.dataJson, "application/json")}>
+              Baixar backup dos dados (JSON)
+            </GhostButton>
+          </div>
+          <p className="mt-2 text-xs text-[var(--dim)]">
+            Gere o pacote de novo na véspera da migração para levar os cadastros e registros mais recentes. O .sql é idempotente para destinos e clientes
+            (ON CONFLICT DO NOTHING) e deve ser executado uma única vez, num banco PostgreSQL ainda vazio.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

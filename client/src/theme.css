@@ -1,0 +1,67 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700;800&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #071626;
+  --surface: #0d2438;
+  --surface-2: #10293f;
+  --text: #f3eee2;
+  --dim: #9fb2c3;
+  --border: #1e3d59;
+  --accent: #c9a227;
+  --accent-2: #e7c65c;
+  --on-accent: #0a1e33;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+  --ok: #3fa37c;
+  --warn: #d99a2b;
+  --bad: #d06a4e;
+}
+
+body {
+  background: var(--bg);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+input,
+select,
+textarea {
+  font-size: 16px; /* evita zoom automático no iOS */
+}
+
+/* Phone tap targets: at least 36px tall for standalone controls. */
+button,
+a.btn-like {
+  min-height: 36px;
+}
