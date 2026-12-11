@@ -142,3 +142,12 @@ um banco novo do zero, importe o SQL (ou deixe o servidor semear) e a
 primeira subida completa passeios e cardápios do mesmo jeito. Para gerar
 um pacote de migração atualizado com todos os registros, use o botão
 “Gerar pacote com os dados atuais” na Área do Proprietário.
+
+## Logomarca oficial (11/12/2026)
+
+A bússola dourada com arco de rota, sol nascente e ondas sobre azul-marinho,
+com AXIS VIAJE em serifada dourada, é a logomarca oficial escolhida pelo
+proprietário. Arquivos em `client/src/assets/`: `logo-axis-viaje.webp`
+(original), `logo-lockup.webp` (símbolo + nome, usado no topo da página),
+`logo-symbol.webp` (só o símbolo, rodapé) e `logo-symbol-512.png` /
+`logo-symbol-180.png` (favicon e ícone de tela inicial). Nenhuma função mudou.
