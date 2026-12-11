@@ -1,27 +1,50 @@
-import { spaceQueryClient } from "@hatch/space-sdk/client";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { FailureNotice, showFailureNotice } from "./compat";
 import "./theme.css";
 
-const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");
+// Standard React Query client with conservative defaults: queries retry a
+// couple of times and stay fresh for 30s; a successful mutation refreshes
+// the page's queries (the same refresh the server used to trigger), and a
+// failed mutation with no error handler of its own surfaces as a notice
+// at the bottom of the page instead of failing silently.
+const queryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onSuccess: (_data, _variables, _context, mutation) => {
+      if (mutation.options.onSuccess === undefined && mutation.options.onSettled === undefined) {
+        void queryClient.invalidateQueries();
+      } else {
+        void queryClient.invalidateQueries({ refetchType: "none" });
+      }
+    },
+    onError: (error, _variables, _context, mutation) => {
+      if (mutation.options.onError === undefined && mutation.options.onSettled === undefined) {
+        showFailureNotice(error);
+      }
+    },
+  }),
+  defaultOptions: {
+    queries: {
+      retry: 2,
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+const rootEl = document.getElementById("root");
 if (!rootEl) {
-  throw new Error("missing generated space root element");
+  throw new Error("missing root element");
 }
 
-// If you edit this file: keep `<QueryClientProvider client={spaceQueryClient}>`
-// wrapping the app (every space shares the SDK's QueryClient), and keep
-// BOTH the `hatch-space-root` class AND the `data-hatch-space-root`
-// attribute on the outer div. The SDK styles select on
-// `.hatch-space-root[data-hatch-space-root]` to apply mobile safe-area
-// insets (notches, gesture bars, etc.), correct viewport sizing, and the
-// hosting header/chrome offsets — dropping either breaks layout silently.
 createRoot(rootEl).render(
   <StrictMode>
-    <QueryClientProvider client={spaceQueryClient}>
-      <div className="hatch-space-root" data-hatch-space-root>
+    <QueryClientProvider client={queryClient}>
+      <div>
         <App />
+        <FailureNotice />
       </div>
     </QueryClientProvider>
   </StrictMode>,
