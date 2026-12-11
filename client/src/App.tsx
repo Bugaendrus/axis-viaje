@@ -13,7 +13,6 @@ PROFILES,
 SectionTitle,
 StatusPill,
 TRANSPORTS,
-TICKET_BANDS,
 fmtBRL,
 getClientToken,
 inputCls,
@@ -25,6 +24,7 @@ type TripResult,
 } from "./ui";
 import { AIRPORTS } from "./airports";
 import { OwnerSection } from "./Owner";
+import { ItinerarySection, RestaurantsSection, ToursSection } from "./Modules";
 
 
 const SNAPSHOT_NOTE =
@@ -392,6 +392,7 @@ function SearchSection({
   const [microNote, setMicroNote] = useState<string | null>(null);
   const [selectedDest, setSelectedDest] = useState<string | null>(null);
   const [searchedProfile, setSearchedProfile] = useState("intermediaria");
+  const [searchedParams, setSearchedParams] = useState({ nights: 4, motivation: "descanso", teto: 6000 });
   const [pinHotelId, setPinHotelId] = useState<number | null>(null);
   const [hotelQuery, setHotelQuery] = useState("");
   const [hotelMatches, setHotelMatches] = useState<{ hotelId: number; destId: string; destName: string; name: string; tipo: string | null }[]>([]);
@@ -489,6 +490,7 @@ function SearchSection({
       setBestId(res.bestId);
       setMicroNote(res.microNote);
       setSearchedProfile(profile);
+      setSearchedParams({ nights: Number(diarias) || 4, motivation, teto: Number(teto) || 6000 });
       setPinHotelId(null);
       const best = res.results.find((r) => r.destId === res.bestId) ?? res.results.find((r) => r.inScope) ?? res.results[0];
       setSelectedDest(best?.destId ?? null);
@@ -514,12 +516,6 @@ function SearchSection({
     queryFn: () => api.listHotels({ destId: selectedDest ?? "", profile: searchedProfile, pinHotelId }),
     enabled: selectedDest !== null,
   });
-  const estabs = useQuery({
-    queryKey: ["estabs", selectedDest, ticketBand],
-    queryFn: () => api.listEstablishments({ destId: selectedDest ?? "", ticketBand }),
-    enabled: selectedDest !== null,
-  });
-
   const best = results?.find((r) => r.destId === bestId) ?? null;
   const selected = results?.find((r) => r.destId === selectedDest) ?? null;
 
@@ -740,46 +736,33 @@ function SearchSection({
             />
           )}
 
-          {(estabs.data?.establishments.length ?? 0) > 0 && (
-            <div className="mt-10">
-              <SectionTitle sub="Para usar já no destino: casas ranqueadas pela Nota AXIS para a faixa de gasto escolhida.">
-                Restaurantes e bares no destino
-              </SectionTitle>
-              <div className="mb-4 max-w-xs">
-                <Field label="Faixa de gasto por pessoa">
-                  <select className={inputCls} value={ticketBand} onChange={(e) => setTicketBand(Number(e.target.value))} aria-label="Faixa de gasto por pessoa">
-                    {TICKET_BANDS.map((t) => (
-                      <option key={t.id} value={t.id}>{t.label}</option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
-              <div className="space-y-3">
-                {estabs.data?.establishments.map((e) => (
-                  <article key={e.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="font-semibold">{e.name}</h3>
-                        <p className="text-sm text-[var(--dim)]">{e.tipo} · ticket médio {fmtBRL(e.ticket)}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-display text-2xl font-bold text-[var(--accent-2)]">{e.notaAxis.toFixed(1)}</p>
-                        <p className="text-xs text-[var(--dim)]">Nota AXIS</p>
-                      </div>
-                    </div>
-                    {e.pq && <p className="mt-2 text-sm text-[var(--dim)]">{e.pq}</p>}
-                    {e.ressalvas.length > 0 && (
-                      <ul className="mt-2 space-y-1">
-                        {e.ressalvas.map((r) => (
-                          <li key={r} className="text-xs text-[var(--warn)]">Ressalva: {r}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </article>
-                ))}
-              </div>
-            </div>
-          )}
+          <ToursSection
+            key={`tours-${selectedDest}`}
+            destId={selectedDest}
+            destName={selected?.name ?? selectedDest}
+            ticketBand={ticketBand}
+            token={token}
+          />
+          <RestaurantsSection
+            key={`rest-${selectedDest}`}
+            destId={selectedDest}
+            destName={selected?.name ?? selectedDest}
+            ticketBand={ticketBand}
+            setTicketBand={setTicketBand}
+            token={token}
+          />
+          <ItinerarySection
+            key={`itin-${selectedDest}-${searchedParams.nights}-${searchedParams.motivation}`}
+            destId={selectedDest}
+            destName={selected?.name ?? selectedDest}
+            nights={searchedParams.nights}
+            motivation={searchedParams.motivation}
+            profile={searchedProfile}
+            teto={searchedParams.teto}
+            hotels={hotels.data?.hotels ?? []}
+            pinnedHotelId={pinHotelId}
+            token={token}
+          />
         </div>
       )}
     </section>

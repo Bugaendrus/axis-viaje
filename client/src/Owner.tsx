@@ -17,6 +17,7 @@ inputCls,
 setOwnerToken,
 type OwnerData,
 } from "./ui";
+import { OwnerCatalog } from "./OwnerCatalog";
 
 
 const REFRESH_TEXT = {
@@ -193,6 +194,8 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
             ["Indicações registradas", String(data.stats.recordCount)],
             ["Pesquisas registradas", String(data.stats.searchCount)],
             ["Pedidos de mais opções", String(data.stats.optionRequestCount)],
+            ["Passeios no catálogo", String(data.stats.tourCount)],
+            ["Roteiros salvos", String(data.stats.itineraryCount)],
             ["Comissão indicada", fmtBRL(data.stats.commissionIndicated)],
             ["Comissão confirmada", fmtBRL(data.stats.commissionConfirmed)],
           ].map(([label, value]) => (
@@ -233,10 +236,14 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
                   <span className="text-[var(--dim)]">{fmtDateTime(r.createdAt)}</span>
                 </div>
                 <p className="mt-1 text-[var(--dim)]">
-                  Cliente: {r.clientName ?? "sem cadastro identificado"} · Canal: {channelLabel[r.channel] ?? r.channel} · Voucher da casa: {r.voucherCode ?? "—"}
+                  {r.kind === "passeio" ? "Passeio" : r.kind === "restaurante" ? "Reserva de mesa" : "Hospedagem"} · Cliente: {r.clientName ?? "sem cadastro identificado"} · Canal: {channelLabel[r.channel] ?? r.channel} · Voucher: {r.voucherCode ?? "—"}
                 </p>
                 <p className="text-[var(--dim)]">
-                  {r.checkin ? `${fmtDate(r.checkin)} → ${fmtDate(r.checkout)}` : "sem datas informadas"}
+                  {r.eventDate
+                    ? `${fmtDate(r.eventDate)}${r.eventTime ? ` às ${r.eventTime}` : ""}${r.people ? ` · ${r.people} ${r.people === 1 ? "pessoa" : "pessoas"}` : ""}`
+                    : r.checkin
+                      ? `${fmtDate(r.checkin)} → ${fmtDate(r.checkout)}`
+                      : "sem datas informadas"}
                   {r.nights ? ` · ${r.nights} diárias` : ""}
                   {r.total !== null ? ` · total estimado ${fmtBRL(r.total)}` : ""}
                   {r.commissionValue !== null ? ` · comissão estimada ${fmtBRL(r.commissionValue)}` : " · comissão a calcular com a diária confirmada"}
@@ -280,6 +287,32 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
                   Cliente: {r.clientName ?? "visitante sem cadastro"} · Perfil da pesquisa: {PROFILES.find((p) => p.id === r.profile)?.label ?? r.profile}
                 </p>
                 {r.note && <p className="text-[var(--dim)]">O que procura: “{r.note}”</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Catalog: tours, restaurants and menus (team-registered) */}
+      <OwnerCatalog token={token} data={data} />
+
+      {/* Saved itineraries */}
+      <div>
+        <h3 className="font-display mb-3 text-xl font-semibold">Roteiros salvos pelos clientes</h3>
+        {data.itineraries.length === 0 ? (
+          <p className="text-sm text-[var(--dim)]">Nenhum roteiro salvo ainda. O gerador de roteiro fica depois do leque de hospedagens, passeios e restaurantes de cada destino.</p>
+        ) : (
+          <ul className="space-y-2">
+            {data.itineraries.map((i) => (
+              <li key={i.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>{i.code} · {i.destName}</strong>
+                  <span className="text-[var(--dim)]">{fmtDateTime(i.createdAt)}</span>
+                </div>
+                <p className="mt-1 text-[var(--dim)]">
+                  Cliente: {i.clientName ?? "visitante sem cadastro"} · {i.nights} diárias · teto {fmtBRL(i.teto)}/pessoa
+                  {i.totalEstimado !== null ? ` · total estimado ${fmtBRL(i.totalEstimado)}` : ""}
+                </p>
               </li>
             ))}
           </ul>
@@ -343,6 +376,12 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
             <p className="mt-1">
               Reputação externa ajustada pelo volume: C = min(1, N_aval/200); N_ajustada = 3,5·(1−C) + R_ext·C; S_ext = (N_ajustada/5)·10, com R_ext = nota externa ÷ 2.
               <strong> Nota = (50·S_ext + 15·A_parceiro + 20·F_tarifa + 15·L_acesso)/100</strong> — A_parceiro = 10 para casa com voucher AXIS (vantagem máxima de +1,50 ponto); F_tarifa = 10 quando a diária cai na faixa escolhida pelo cliente (Econômica ≤ R$ 250 · Intermediária R$ 250–600 · Premium &gt; R$ 600), 5 na faixa vizinha, 2 na distante e 5 sem diária conhecida; L_acesso = 8 na base atual.
+            </p>
+          </div>
+          <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
+            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de passeios (0–10)</p>
+            <p className="mt-1">
+              Mesma fórmula dos estabelecimentos: <strong>Nota = (45·S_ext + 15·V_parceria + 20·O_perfil + 20·R_fluxo)/100</strong>, com S_ext em N_ref = 150 (sem nota externa coletada, a reputação entra neutra). O O_perfil usa faixas próprias por tipo de preço publicado: por pessoa ≤ R$ 60 / R$ 60–120 / &gt; R$ 120; por veículo ≤ R$ 400 / R$ 400–800 / &gt; R$ 800; entrada ≤ R$ 30 / R$ 30–60 / &gt; R$ 60 — comparadas à faixa de gasto escolhida pelo cliente. Comissão estimada de 9% sobre o total (preço por pessoa × pessoas, ou o preço do veículo).
             </p>
           </div>
           <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
@@ -413,7 +452,7 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
 // Railway publication package (owner only): live-generated PostgreSQL import
 // of every current record + the deploy guide for axis-viaje.com.br.
 
-const DOCKERFILE_TEXT = `# AXIS Travel — imagem de produção para o Railway
+const DOCKERFILE_TEXT = `# AXIS Travel — imagem de produção para o Railway (pacote standalone)
 FROM oven/bun:1 AS build
 WORKDIR /app
 COPY package.json bun.lock* ./
@@ -428,7 +467,7 @@ COPY --from=build /app/client/dist ./client/dist
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/package.json ./package.json
 EXPOSE 8080
-CMD ["bun", "run", "server/dist/actions.js"]`;
+CMD ["bun", "run", "server/dist/server.js"]`;
 
 const RAILWAY_JSON_TEXT = `{
   "$schema": "https://railway.com/railway.schema.json",
@@ -461,7 +500,7 @@ function downloadTextFile(name: string, content: string, type: string) {
 }
 
 function RailwayDeploySection({ token }: { token: string }) {
-  const [exported, setExported] = useState<{ exportedAt: string; counts: { destinations: number; hotels: number; establishments: number; clients: number; searches: number; optionRequests: number; reservationRecords: number }; postgresSql: string; dataJson: string } | null>(null);
+  const [exported, setExported] = useState<{ exportedAt: string; counts: { destinations: number; hotels: number; establishments: number; clients: number; searches: number; optionRequests: number; reservationRecords: number; tours: number; menuItems: number; itineraries: number }; postgresSql: string; dataJson: string } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const generate = useMutation({
@@ -491,7 +530,7 @@ function RailwayDeploySection({ token }: { token: string }) {
     },
     {
       title: "2. Ligar o banco PostgreSQL",
-      body: "No projeto: New → Database → Add PostgreSQL. O Railway cria o serviço Postgres com volume e backup. Não crie tabelas à mão — o script de importação do passo 4 cria o schema inteiro (as mesmas 9 tabelas de hoje, convertidas para PostgreSQL). Única adaptação de código da migração: ao conectar o repositório, a camada de dados do servidor passa a ler a DATABASE_URL com o driver PostgreSQL do Drizzle (mesmo schema, mesmas regras) — todo o restante do app, telas, scores e fluxos, é exatamente o mesmo.",
+      body: "No projeto: New → Database → Add PostgreSQL. O Railway cria o serviço Postgres com volume e backup. Não crie tabelas à mão — o script de importação do passo 4 cria o schema inteiro (as mesmas 9 tabelas de hoje, convertidas para PostgreSQL); se o banco estiver vazio, o próprio servidor cria as tabelas na primeira subida e semeia o catálogo. O pacote é 100% standalone: o servidor é um HTTP Bun puro que lê a DATABASE_URL com o driver PostgreSQL do Drizzle (mesmo schema, mesmas regras) e a página fala com ele por fetch direto — nenhuma dependência interna de plataforma, só pacotes públicos do npm. Telas, scores e fluxos são exatamente os mesmos.",
     },
     {
       title: "3. Configurar as variáveis de ambiente",
@@ -527,15 +566,18 @@ function RailwayDeploySection({ token }: { token: string }) {
       </p>
 
       <div className="mb-5 rounded-[10px] border border-[var(--accent)] p-4 text-sm leading-relaxed">
-        <p className="font-semibold text-[var(--accent-2)]">Pacote físico gerado no computador — pronto para o GitHub</p>
+        <p className="font-semibold text-[var(--accent-2)]">Pacote físico gerado no computador — pronto para o GitHub (versão standalone)</p>
         <p className="mt-1">
-          A pedido seu (“faz o deploy por mim”), o pacote completo foi gravado como arquivos reais em{" "}
+          O primeiro deploy falhou porque o pacote antigo dependia de um pacote interno da plataforma onde este app roda — ele não existe
+          fora daqui e o <code>bun install</code> quebrava no Railway. O pacote foi refeito <strong>100% standalone</strong> e gravado como arquivos reais em{" "}
           <code>~/workspace/axis-travel/deploy-railway/</code>: código-fonte completo (<code>client/</code> + <code>server/</code> +{" "}
-          <code>package.json</code>, <code>bun.lock</code>, <code>drizzle/</code> e as 14 fotos), <code>Dockerfile</code>, <code>railway.json</code>,{" "}
-          <code>.env.example</code>, <code>.gitignore</code>, <code>README.md</code> com o passo a passo GitHub → Railway → domínio, e o SQL de importação{" "}
-          <code>axis-railway-import.sql</code> gerado do banco ao vivo (14 destinos · 188 hospedagens · 18 estabelecimentos · 4 pesquisas · cadastros, pedidos e
-          registros nas tabelas, vazios até aqui) mais o backup <code>axis-dados-backup.json</code>. É essa pasta que sobe para o repositório GitHub e liga ao
-          Postgres do seu projeto no Railway (o Postgres já está Online) pela variável <code>DATABASE_URL</code>.
+          <code>package.json</code>, <code>bun.lock</code> regenerado só com pacotes públicos do npm, <code>drizzle/</code> com o schema PostgreSQL e as 14 fotos),{" "}
+          <code>Dockerfile</code>, <code>railway.json</code>, <code>.env.example</code>, <code>.gitignore</code>, <code>README.md</code> com o passo a passo
+          GitHub → Railway → domínio, e o SQL de importação <code>axis-railway-import.sql</code> gerado do banco ao vivo (14 destinos · 188 hospedagens ·
+          18 estabelecimentos · 4 pesquisas · cadastros, pedidos e registros nas tabelas, vazios até aqui) mais o backup <code>axis-dados-backup.json</code>.
+          No pacote novo, a página usa fetch direto + React Query (mapa em Leaflet/OpenStreetMap) e o servidor é um HTTP Bun puro com Drizzle +
+          PostgreSQL pela variável <code>DATABASE_URL</code> — as mesmas funcionalidades e os mesmos dados. É essa pasta que sobe para o repositório
+          GitHub e liga ao Postgres do seu projeto no Railway (o Postgres já está Online).
         </p>
       </div>
 
@@ -581,7 +623,7 @@ function RailwayDeploySection({ token }: { token: string }) {
           <p role="status" className="text-[var(--ok)]">
             Pacote gerado em {fmtDateTime(exported.exportedAt)} com os dados de agora: {exported.counts.destinations} destinos · {exported.counts.hotels}{" "}
             hospedagens · {exported.counts.establishments} estabelecimentos · {exported.counts.clients} cadastros de clientes · {exported.counts.searches}{" "}
-            pesquisas · {exported.counts.optionRequests} pedidos de mais opções · {exported.counts.reservationRecords} registros de indicação.
+            pesquisas · {exported.counts.optionRequests} pedidos de mais opções · {exported.counts.reservationRecords} registros de indicação · {exported.counts.tours} passeios · {exported.counts.menuItems} pratos de cardápio · {exported.counts.itineraries} roteiros salvos.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <GoldButton onClick={() => downloadTextFile("axis-railway-import.sql", exported.postgresSql, "application/sql")}>
