@@ -1,6 +1,6 @@
-// AXIS Travel modules: Passeios, Restaurantes com cardápio e reserva de
+// Axis Viaje modules: Passeios, Restaurantes com cardápio e reserva de
 // mesa, and the editable day-by-day Roteiro. All data comes from the server
-// catalog (registered by the AXIS team); prices/dishes are only what the
+// catalog (registered by the Axis Viaje team); prices/dishes are only what the
 // houses publish — where nothing was collected, the card says so and why.
 
 import { useState } from "react";
@@ -56,14 +56,14 @@ export function ToursSection({
 
   return (
     <div className="mt-10">
-      <SectionTitle sub={`Passeios cadastrados pela equipe AXIS em ${destName}, ranqueados pela Nota AXIS. Reserva direta com a operadora — ao tocar num contato, a sua indicação fica registrada com o código do passeio.`}>
+      <SectionTitle sub={`Passeios cadastrados pela equipe Axis Viaje em ${destName}, ranqueados pela Nota AXIS. Reserva direta com a operadora — ao tocar num contato, a sua indicação fica registrada com o código do passeio.`}>
         Passeios no destino
       </SectionTitle>
       {tours.isPending && <p className="text-sm text-[var(--dim)]">Carregando os passeios…</p>}
       {tours.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar os passeios agora. Tente de novo.</p>}
       {tours.data && list.length === 0 && (
         <p className="text-sm text-[var(--dim)]">
-          Ainda não há passeios cadastrados para este destino. A equipe AXIS cadastra os passeios por localidade, com preço publicado e contato direto da operadora — este destino entra na fila de coleta.
+          Ainda não há passeios cadastrados para este destino. A equipe Axis Viaje cadastra os passeios por localidade, com preço publicado e contato direto da operadora — este destino entra na fila de coleta.
         </p>
       )}
       <div className="space-y-4">
@@ -108,7 +108,7 @@ function TourCard({ tour, token }: { tour: Tour; token: string | null }) {
         else if (channel === "site") url = tour.site;
         else if (channel === "telefone" && tour.tel) url = `tel:${tour.tel.replace(/[^+\d]/g, "")}`;
         else if (channel === "email" && tour.email)
-          url = `mailto:${tour.email}?subject=${encodeURIComponent(`Reserva de passeio — vim pela AXIS Travel (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
+          url = `mailto:${tour.email}?subject=${encodeURIComponent(`Reserva de passeio — vim pela Axis Viaje (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
         if (url) openUrl(url);
       },
     });
@@ -219,7 +219,7 @@ function TourCard({ tour, token }: { tour: Tour; token: string | null }) {
         )}
       </div>
       <p className="mt-2 text-xs text-[var(--dim)]">
-        Reserva direta com a operadora, sem intermediário — a AXIS registra a sua indicação com o código do passeio para a gestão interna.
+        Reserva direta com a operadora, sem intermediário — a Axis Viaje registra a sua indicação com o código do passeio para a gestão interna.
       </p>
       {record && (
         <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
@@ -271,7 +271,7 @@ export function RestaurantsSection({
       {estabs.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar os restaurantes agora. Tente de novo.</p>}
       {estabs.data && list.length === 0 && (
         <p className="text-sm text-[var(--dim)]">
-          Ainda não há restaurantes cadastrados para este destino. A equipe AXIS cadastra as casas por localidade, com cardápio publicado e contato direto.
+          Ainda não há restaurantes cadastrados para este destino. A equipe Axis Viaje cadastra as casas por localidade, com cardápio publicado e contato direto.
         </p>
       )}
       <div className="space-y-4">
@@ -323,7 +323,7 @@ function RestaurantCard({ estab, token }: { estab: Estab; token: string | null }
         else if (channel === "site") url = estab.site;
         else if (channel === "telefone" && estab.tel) url = `tel:${estab.tel.replace(/[^+\d]/g, "")}`;
         else if (channel === "email" && estab.email)
-          url = `mailto:${estab.email}?subject=${encodeURIComponent(`Reserva de mesa — vim pela AXIS Travel (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
+          url = `mailto:${estab.email}?subject=${encodeURIComponent(`Reserva de mesa — vim pela Axis Viaje (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
         if (url) openUrl(url);
       },
     });
@@ -894,7 +894,7 @@ export function ItinerarySection({
             </div>
             {savedCode && (
               <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
-                Roteiro salvo: {savedCode}. Ele fica registrado na AXIS com os itens que você escolheu.
+                Roteiro salvo: {savedCode}. Ele fica registrado na Axis Viaje com os itens que você escolheu.
               </p>
             )}
           </div>

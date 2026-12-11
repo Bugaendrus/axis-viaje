@@ -74,7 +74,7 @@ export function OwnerSection({ ownerConfigured }: { ownerConfigured: boolean }) 
         >
           Área do Proprietário
         </button>
-        <p className="mt-1 text-xs text-[var(--dim)]">Gestão interna da AXIS Travel: cadastros, indicações, cálculo das notas e avaliação do negócio.</p>
+        <p className="mt-1 text-xs text-[var(--dim)]">Gestão interna da Axis Viaje: cadastros, indicações, cálculo das notas e avaliação do negócio.</p>
       </section>
     );
   }
@@ -452,7 +452,7 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
 // Railway publication package (owner only): live-generated PostgreSQL import
 // of every current record + the deploy guide for axis-viaje.com.br.
 
-const DOCKERFILE_TEXT = `# AXIS Travel — imagem de produção para o Railway (pacote standalone)
+const DOCKERFILE_TEXT = `# Axis Viaje — imagem de produção para o Railway (pacote standalone)
 FROM oven/bun:1 AS build
 WORKDIR /app
 COPY package.json bun.lock* ./

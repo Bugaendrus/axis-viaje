@@ -714,7 +714,7 @@ function SearchSection({
           {hotels.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar o leque agora. Tente de novo.</p>}
           {hotels.data && hotels.data.hotels.length > 0 && (
             <p className="mb-4 text-sm text-[var(--dim)]">
-              A base curada da AXIS tem <strong className="text-[var(--text)]">{hotels.data.hotels.length} {hotels.data.hotels.length === 1 ? "opção" : "opções"}</strong>
+              A base curada da Axis Viaje tem <strong className="text-[var(--text)]">{hotels.data.hotels.length} {hotels.data.hotels.length === 1 ? "opção" : "opções"}</strong>
               {selected ? <> para {selected.name}</> : null} — todas estão no leque abaixo, ranqueadas pela Nota AXIS. Achou pouco? Peça mais opções no quadro logo depois do leque: o pedido fica registrado e é ele que manda a equipe ampliar a base deste destino.
             </p>
           )}
@@ -888,11 +888,11 @@ function MoreOptionsRequest({
     <div className="mt-6 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
       <h3 className="font-display text-lg font-semibold">Quer mais opções em {destName}?</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        Hoje o leque vem da base curada da AXIS — é por isso que alguns destinos ainda têm poucas casas. Com as APIs de hospedagem contratadas, essa base passa a ser alimentada automaticamente e o leque cresce muito. Até lá — e também depois — é aqui que você pede: toque no botão, diga o que procura, e o pedido fica registrado no servidor para a equipe ampliar a base deste destino. É esse registro que mostra onde a demanda está.
+        Hoje o leque vem da base curada da Axis Viaje — é por isso que alguns destinos ainda têm poucas casas. Com as APIs de hospedagem contratadas, essa base passa a ser alimentada automaticamente e o leque cresce muito. Até lá — e também depois — é aqui que você pede: toque no botão, diga o que procura, e o pedido fica registrado no servidor para a equipe ampliar a base deste destino. É esse registro que mostra onde a demanda está.
       </p>
       {done ? (
         <p role="status" className="mt-3 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
-          Pedido registrado: {done}. A equipe da AXIS foi avisada e vai ampliar o leque de {destName}. Quando as novas casas entrarem na base, elas aparecem aqui, ranqueadas pela Nota AXIS.
+          Pedido registrado: {done}. A equipe da Axis Viaje foi avisada e vai ampliar o leque de {destName}. Quando as novas casas entrarem na base, elas aparecem aqui, ranqueadas pela Nota AXIS.
         </p>
       ) : !open ? (
         <div className="mt-3">
@@ -960,7 +960,7 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
         else if (channel === "site") url = hotel.site;
         else if (channel === "telefone" && hotel.tel) url = `tel:${hotel.tel.replace(/[^+\d]/g, "")}`;
         else if (channel === "email" && hotel.email)
-          url = `mailto:${hotel.email}?subject=${encodeURIComponent(`Reserva — vim pela AXIS Travel (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
+          url = `mailto:${hotel.email}?subject=${encodeURIComponent(`Reserva — vim pela Axis Viaje (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
         if (url) window.open(url, "_blank", "noopener");
       },
     });
@@ -1054,7 +1054,7 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
         )}
       </div>
       <p className="mt-2 text-xs text-[var(--dim)]">
-        Reserva direta com a casa — ao tocar num contato, a AXIS registra a sua indicação com o código da casa para a gestão interna.
+        Reserva direta com a casa — ao tocar num contato, a Axis Viaje registra a sua indicação com o código da casa para a gestão interna.
       </p>
       {record && (
         <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">

@@ -1,5 +1,5 @@
 // Owner-only catalog management: tours, restaurants and menus, registered
-// and edited by the AXIS team on behalf of the establishments (partners
+// and edited by the Axis Viaje team on behalf of the establishments (partners
 // never edit their own listing in this phase).
 
 import { useState } from "react";
@@ -270,7 +270,7 @@ function ToursManager({ token, data }: { token: string; data: OwnerData }) {
           </Field>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.parceiro} onChange={(e) => setForm({ ...form, parceiro: e.target.checked })} />
-            Parceiro AXIS (comissão acordada)
+            Parceiro Axis Viaje (comissão acordada)
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.ativo} onChange={(e) => setForm({ ...form, ativo: e.target.checked })} />
@@ -523,7 +523,7 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
           </Field>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.parceiro} onChange={(e) => setForm({ ...form, parceiro: e.target.checked })} />
-            Parceiro AXIS (comissão acordada)
+            Parceiro Axis Viaje (comissão acordada)
           </label>
           <div className="flex gap-2 sm:col-span-2">
             <GoldButton type="submit" disabled={save.isPending}>{form.id ? "Salvar alterações" : "Cadastrar restaurante"}</GoldButton>

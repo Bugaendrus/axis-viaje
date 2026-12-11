@@ -1,5 +1,5 @@
 // Orientation guides for large airports. General layout guidance for the
-// terminals the AXIS clients use most — gate numbers and lounge locations
+// terminals the Axis Viaje clients use most — gate numbers and lounge locations
 // change, so each guide tells the traveller to confirm on the airport screens
 // and in the airline app, and points to the official airport map.
 
