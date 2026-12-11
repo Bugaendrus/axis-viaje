@@ -4,6 +4,8 @@ import { MapViewer, SafeAreaTopScrim } from "./compat";
 import { FIELDS } from "./fields";
 import { api } from "./api";
 import {
+BrandFooter,
+BrandHero,
 Field,
 GhostButton,
 GoldButton,
@@ -58,7 +60,8 @@ export function App() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main className="mx-auto w-full max-w-3xl px-4 pb-16">
-        {/* Account strip — no app-name header: the shell shows the title. */}
+        <BrandHero />
+        {/* Account strip below the brand hero. */}
         <div className="flex flex-wrap items-center justify-between gap-2 py-4">
           {client ? (
             <>
@@ -107,6 +110,8 @@ export function App() {
         <AirportSection />
 
         <OwnerSection ownerConfigured={catalog.data?.ownerConfigured ?? false} />
+
+        <BrandFooter />
       </main>
     </div>
   );
