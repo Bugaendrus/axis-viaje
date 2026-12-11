@@ -1,4 +1,4 @@
-// Client bundle for the standalone AXIS Travel app.
+// Client bundle for the standalone Axis Viaje app.
 //
 // Plain Bun.build() with the public bun-plugin-tailwind: bundles
 // client/index.html (React + Tailwind) into client/dist/ in production
