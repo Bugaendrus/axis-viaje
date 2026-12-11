@@ -1,9 +1,12 @@
 // Drizzle schema for AXIS Travel — PostgreSQL version (standalone deploy).
 //
-// Same tables, columns and meaning as the Muse version; only the dialect
-// changes: serial primary keys, double precision for the real columns and
-// timestamptz creation instants. The database is the Railway PostgreSQL
-// service, reached through DATABASE_URL (see db.ts).
+// clients / sessions: real client accounts with salted password hashes and
+// server-side session tokens. destinations / hotels / establishments: the
+// curated catalog seeded once from the owner's collected dataset and updated
+// only by the weekly price refresh or owner edits. searches and
+// reservation_records are the owner's tracking trail: every search and every
+// direct-booking contact is recorded on the server. settings holds the owner
+// password hash and the API keys (server-side only, never sent to the client).
 
 import { doublePrecision, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 
@@ -95,6 +98,78 @@ export const establishments = pgTable("establishments", {
   voucher: text("voucher"),
   fluxo: doublePrecision("fluxo"),
   pq: text("pq"),
+  site: text("site"),
+  whats: text("whats"),
+  tel: text("tel"),
+  email: text("email"),
+  endereco: text("endereco"),
+  cardapioFonte: text("cardapio_fonte"),
+  cardapioUrl: text("cardapio_url"),
+});
+
+// Tours catalog per destination, registered by the AXIS team (never by the
+// partner). Prices are only what the operator publishes: precoTipo says
+// whether the published price is per person, per vehicle or an entrance fee;
+// preco null means "sob consulta / não publicado", never an estimate.
+export const tours = pgTable("tours", {
+  id: serial("id").primaryKey(),
+  destId: text("dest_id").notNull(),
+  name: text("name").notNull(),
+  tipo: text("tipo"),
+  descricao: text("descricao"),
+  preco: doublePrecision("preco"),
+  precoTipo: text("preco_tipo", { enum: ["pessoa", "veiculo", "entrada"] })
+    .notNull()
+    .default("pessoa"),
+  duracao: text("duracao"),
+  horarioSaida: text("horario_saida"),
+  inclui: text("inclui"),
+  operadora: text("operadora"),
+  site: text("site"),
+  whats: text("whats"),
+  tel: text("tel"),
+  email: text("email"),
+  voucher: text("voucher"),
+  parceiro: integer("parceiro").notNull().default(0),
+  rExt: doublePrecision("r_ext"),
+  nAval: integer("n_aval"),
+  fonteNota: text("fonte_nota"),
+  fluxo: doublePrecision("fluxo"),
+  pq: text("pq"),
+  fonte: text("fonte"),
+  fonteUrl: text("fonte_url"),
+  ativo: integer("ativo").notNull().default(1),
+});
+
+// Restaurant menu items, registered by the AXIS team from the house's
+// published menu (source + consultation date on the establishment row).
+// preco null means the dish is published without a price.
+export const menuItems = pgTable("menu_items", {
+  id: serial("id").primaryKey(),
+  establishmentId: integer("establishment_id").notNull(),
+  nome: text("nome").notNull(),
+  descricao: text("descricao"),
+  preco: doublePrecision("preco"),
+  categoria: text("categoria"),
+  ordem: integer("ordem").notNull().default(0),
+});
+
+// Day-by-day itineraries the client generated and chose to save (editable
+// suggestion, stored as JSON items), so the owner can see the demand.
+export const itineraries = pgTable("itineraries", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull(),
+  clientId: integer("client_id"),
+  clientName: text("client_name"),
+  destId: text("dest_id").notNull(),
+  destName: text("dest_name").notNull(),
+  nights: integer("nights").notNull(),
+  motivation: text("motivation").notNull(),
+  profile: text("profile").notNull(),
+  teto: doublePrecision("teto").notNull(),
+  totalEstimado: doublePrecision("total_estimado"),
+  itemsJson: text("items_json").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
 
 export const searches = pgTable("searches", {
@@ -132,12 +207,22 @@ export const reservationRecords = pgTable("reservation_records", {
   code: text("code").notNull(),
   clientId: integer("client_id"),
   clientName: text("client_name"),
+  // kind: hospedagem (hotel), passeio (tour) or restaurante (table). The
+  // hotel_name column holds the item name snapshot for every kind.
+  kind: text("kind", { enum: ["hospedagem", "passeio", "restaurante"] })
+    .notNull()
+    .default("hospedagem"),
   hotelId: integer("hotel_id"),
+  tourId: integer("tour_id"),
+  establishmentId: integer("establishment_id"),
   hotelName: text("hotel_name").notNull(),
   destId: text("dest_id"),
   channel: text("channel").notNull(),
   checkin: text("checkin"),
   checkout: text("checkout"),
+  eventDate: text("event_date"),
+  eventTime: text("event_time"),
+  people: integer("people"),
   diaria: doublePrecision("diaria"),
   nights: integer("nights"),
   total: doublePrecision("total"),

@@ -2,8 +2,9 @@
 //
 // The same actions the app has always exposed, dispatched over HTTP by
 // server.ts (POST /actions, JSON in, JSON out) against PostgreSQL.
+//
 // Everything the client sees comes from here; everything the owner tracks is
-// written here: client accounts (PBKDF2-hashed passwords, server sessions),
+// written here: client accounts (scrypt-hashed passwords, server sessions),
 // searches and direct-booking records. API keys live in the settings table
 // and are only ever read inside these handlers — never returned to the page.
 
@@ -484,15 +485,54 @@ function notaEstab(
   e: { rExt: number | null; nAval: number | null; ticket: number | null; parceiro: number; fluxo: number | null },
   ticketBand: number,
 ): number {
-  const rExt = e.rExt ?? 0;
   const nAval = e.nAval ?? 0;
-  const c = Math.min(1, nAval / 150);
-  const sExt = ((3.5 * (1 - c) + rExt * c) / 5) * 10;
+  // No external rating collected yet: reputation enters neutral (C = 0),
+  // never as a zero score.
+  const c = e.rExt === null ? 0 : Math.min(1, nAval / 150);
+  const sExt = ((3.5 * (1 - c) + (e.rExt ?? 0) * c) / 5) * 10;
   const vParc = e.parceiro ? 10 : 0;
   const band = e.ticket === null ? null : e.ticket <= 60 ? 0 : e.ticket <= 120 ? 1 : 2;
   const oPerfil = band === null ? 5 : band === ticketBand ? 10 : Math.abs(band - ticketBand) === 1 ? 6 : 3;
   const rFluxo = e.fluxo ?? 7;
   return Math.round(((45 * sExt + 15 * vParc + 20 * oPerfil + 20 * rFluxo) / 100) * 100) / 100;
+}
+
+// Tours use the same establishment formula; only the price bands change,
+// because a published price can be per person, per vehicle or an entrance.
+function tourPriceBand(preco: number | null, precoTipo: string): number | null {
+  if (preco === null) return null;
+  if (precoTipo === "veiculo") return preco <= 400 ? 0 : preco <= 800 ? 1 : 2;
+  if (precoTipo === "entrada") return preco <= 30 ? 0 : preco <= 60 ? 1 : 2;
+  return preco <= 60 ? 0 : preco <= 120 ? 1 : 2;
+}
+
+type TourRow = typeof schema.tours.$inferSelect;
+
+function notaTour(t: TourRow, ticketBand: number): { notaAxis: number; ressalvas: string[] } {
+  const nAval = t.nAval ?? 0;
+  const c = t.rExt === null ? 0 : Math.min(1, nAval / 150);
+  const sExt = ((3.5 * (1 - c) + (t.rExt ?? 0) * c) / 5) * 10;
+  const vParc = t.parceiro ? 10 : 0;
+  const band = tourPriceBand(t.preco, t.precoTipo);
+  const oPerfil = band === null ? 5 : band === ticketBand ? 10 : Math.abs(band - ticketBand) === 1 ? 6 : 3;
+  const rFluxo = t.fluxo ?? 7;
+  const notaAxis = Math.round(((45 * sExt + 15 * vParc + 20 * oPerfil + 20 * rFluxo) / 100) * 100) / 100;
+  const ressalvas: string[] = [];
+  if (t.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
+  else if (nAval < 50) ressalvas.push(`Poucas avaliações externas (${nAval}) — reputação tratada com cautela.`);
+  if (!t.parceiro) ressalvas.push("Ainda não é parceiro AXIS — a indicação é registrada, mas a comissão depende de acordo com a operadora.");
+  if (t.preco === null) ressalvas.push("Preço não publicado pela operadora — cotação no contato direto.");
+  if (t.precoTipo === "veiculo") ressalvas.push("Preço publicado por veículo, não por pessoa.");
+  if (!t.site && !t.whats && !t.tel) ressalvas.push("Contato direto ainda não coletado para esta operadora.");
+  if (t.fluxo === null) ressalvas.push("Distância ao seu roteiro ainda não medida.");
+  return { notaAxis, ressalvas };
+}
+
+function tourVoucher(t: { name: string; voucher: string | null }): string {
+  return (
+    t.voucher ??
+    `AXIS-${norm(t.name).split(" ").filter((w) => w.length > 2).slice(0, 2).join("-").toUpperCase()}`
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -633,24 +673,282 @@ const hotelSchema = z.object({
   ressalvas: z.array(z.string()),
 });
 
+const tourSchema = z.object({
+  id: z.number(),
+  destId: z.string(),
+  name: z.string(),
+  tipo: z.string().nullable(),
+  descricao: z.string().nullable(),
+  preco: z.number().nullable(),
+  precoTipo: z.string(),
+  duracao: z.string().nullable(),
+  horarioSaida: z.string().nullable(),
+  inclui: z.string().nullable(),
+  operadora: z.string().nullable(),
+  site: z.string().nullable(),
+  whats: z.string().nullable(),
+  tel: z.string().nullable(),
+  email: z.string().nullable(),
+  voucher: z.string().nullable(),
+  parceiro: z.boolean(),
+  rExt: z.number().nullable(),
+  nAval: z.number().nullable(),
+  fonteNota: z.string().nullable(),
+  pq: z.string().nullable(),
+  fonte: z.string().nullable(),
+  fonteUrl: z.string().nullable(),
+  notaAxis: z.number(),
+  ressalvas: z.array(z.string()),
+});
+
+const menuItemSchema = z.object({
+  id: z.number(),
+  nome: z.string(),
+  descricao: z.string().nullable(),
+  preco: z.number().nullable(),
+  categoria: z.string().nullable(),
+});
+
+const establishmentSchema = z.object({
+  id: z.number(),
+  destId: z.string(),
+  name: z.string(),
+  tipo: z.string().nullable(),
+  ticket: z.number().nullable(),
+  parceiro: z.boolean(),
+  voucher: z.string().nullable(),
+  site: z.string().nullable(),
+  whats: z.string().nullable(),
+  tel: z.string().nullable(),
+  email: z.string().nullable(),
+  endereco: z.string().nullable(),
+  cardapioFonte: z.string().nullable(),
+  cardapioUrl: z.string().nullable(),
+  notaAxis: z.number(),
+  pq: z.string().nullable(),
+  ressalvas: z.array(z.string()),
+  menu: z.array(menuItemSchema),
+});
+
+function publicTour(t: TourRow, ticketBand: number) {
+  const s = notaTour(t, ticketBand);
+  return {
+    id: t.id,
+    destId: t.destId,
+    name: t.name,
+    tipo: t.tipo,
+    descricao: t.descricao,
+    preco: t.preco,
+    precoTipo: t.precoTipo,
+    duracao: t.duracao,
+    horarioSaida: t.horarioSaida,
+    inclui: t.inclui,
+    operadora: t.operadora,
+    site: t.site,
+    whats: t.whats,
+    tel: t.tel,
+    email: t.email,
+    voucher: tourVoucher(t),
+    parceiro: t.parceiro === 1,
+    rExt: t.rExt,
+    nAval: t.nAval,
+    fonteNota: t.fonteNota,
+    pq: t.pq,
+    fonte: t.fonte,
+    fonteUrl: t.fonteUrl,
+    notaAxis: s.notaAxis,
+    ressalvas: s.ressalvas,
+  };
+}
+
+// One-time load of the tours/menus dataset (collected 11/12/2026) into a
+// database that may already hold the catalog: inserts tours and menu items,
+// fills only empty contact/menu fields of existing establishments, adds the
+// Maracajaú restaurants and corrects the three cadastro alerts found in the
+// verification (Luz de Candeeiro, Joais, Recanto do Farol). Guarded by a
+// settings marker so owner edits/deletions are never overwritten on boot.
+async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: number; establishmentsAdded: number }> {
+  const marker = await getSetting(db, "tours_menus_v1");
+  if (marker) {
+    const tours = await db.select().from(schema.tours);
+    const menu = await db.select().from(schema.menuItems);
+    return { tours: tours.length, menuItems: menu.length, establishmentsAdded: 0 };
+  }
+
+  // Establishments: insert missing ones (Maracajaú), fill empty fields.
+  let establishmentsAdded = 0;
+  const existingEstabs = await db.select().from(schema.establishments);
+  const byKey = new Map(existingEstabs.map((e) => [`${e.destId}|${e.name}`, e]));
+  // Correct the misregistered Gostoso restaurant found on 11/12/2026.
+  const luz = byKey.get("gos|Restaurante Luz de Candeeiro");
+  if (luz && byKey.has("gos|Candieiro Restaurante")) {
+    // Both rows exist (e.g. catalog seeded after the correction): the Luz
+    // de Candeeiro row is the misregistered one — remove it, keep Candieiro.
+    await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, luz.id));
+    await db.delete(schema.establishments).where(eq(schema.establishments.id, luz.id));
+    byKey.delete("gos|Restaurante Luz de Candeeiro");
+  } else if (luz) {
+    const seedCandieiro = (SEED.establishments["gos"] ?? []).find((e) => e.nome === "Candieiro Restaurante");
+    if (seedCandieiro) {
+      await db
+        .update(schema.establishments)
+        .set({
+          name: seedCandieiro.nome,
+          tipo: seedCandieiro.tipo ?? null,
+          rExt: null,
+          nAval: null,
+          ticket: null,
+          pq: seedCandieiro.pq ?? null,
+          endereco: seedCandieiro.endereco ?? null,
+          cardapioFonte: seedCandieiro.cardapioFonte ?? null,
+        })
+        .where(eq(schema.establishments.id, luz.id));
+      byKey.delete("gos|Restaurante Luz de Candeeiro");
+      byKey.set("gos|Candieiro Restaurante", { ...luz, name: "Candieiro Restaurante" });
+    }
+  }
+  for (const [destId, list] of Object.entries(SEED.establishments)) {
+    for (const e of list) {
+      const row = byKey.get(`${destId}|${e.nome}`);
+      if (!row) {
+        const [inserted] = await db
+          .insert(schema.establishments)
+          .values({
+            destId,
+            name: e.nome,
+            tipo: e.tipo ?? null,
+            rExt: e.rExt ?? null,
+            nAval: e.nAval ?? null,
+            ticket: e.ticket ?? null,
+            parceiro: e.parceiro ? 1 : 0,
+            voucher: e.voucher ?? null,
+            fluxo: e.fluxo ?? null,
+            pq: e.pq ?? null,
+            site: e.site ?? null,
+            whats: e.whats ?? null,
+            tel: e.tel ?? null,
+            email: e.email ?? null,
+            endereco: e.endereco ?? null,
+            cardapioFonte: e.cardapioFonte ?? null,
+            cardapioUrl: e.cardapioUrl ?? null,
+          })
+          .returning();
+        if (inserted) {
+          byKey.set(`${destId}|${e.nome}`, inserted);
+          establishmentsAdded += 1;
+        }
+        continue;
+      }
+      const patch: Partial<typeof schema.establishments.$inferInsert> = {};
+      if (!row.site && e.site) patch.site = e.site;
+      if (!row.whats && e.whats) patch.whats = e.whats;
+      if (!row.tel && e.tel) patch.tel = e.tel;
+      if (!row.email && e.email) patch.email = e.email;
+      if (!row.endereco && e.endereco) patch.endereco = e.endereco;
+      if (!row.cardapioFonte && e.cardapioFonte) patch.cardapioFonte = e.cardapioFonte;
+      if (!row.cardapioUrl && e.cardapioUrl) patch.cardapioUrl = e.cardapioUrl;
+      // Append the 11/12/2026 verification caveat where the seed carries one
+      // and the stored text does not mention it yet.
+      if (e.pq && e.pq.includes("11/12/2026") && !(row.pq ?? "").includes("11/12/2026")) {
+        patch.pq = e.pq;
+      }
+      if (Object.keys(patch).length > 0) {
+        await db.update(schema.establishments).set(patch).where(eq(schema.establishments.id, row.id));
+      }
+    }
+  }
+
+  // Tours: insert the collected catalog when the table is still empty.
+  const existingTours = await db.select().from(schema.tours);
+  if (existingTours.length === 0) {
+    const rows = Object.entries(SEED.tours).flatMap(([destId, list]) =>
+      list.map((t) => ({
+        destId,
+        name: t.nome,
+        tipo: t.tipo ?? null,
+        descricao: t.descricao ?? null,
+        preco: t.preco ?? null,
+        precoTipo: t.precoTipo ?? ("pessoa" as const),
+        duracao: t.duracao ?? null,
+        horarioSaida: t.horarioSaida ?? null,
+        inclui: t.inclui ?? null,
+        operadora: t.operadora ?? null,
+        site: t.site ?? null,
+        whats: t.whats ?? null,
+        tel: t.tel ?? null,
+        email: t.email ?? null,
+        voucher: t.voucher ?? null,
+        parceiro: t.parceiro ? 1 : 0,
+        rExt: t.rExt ?? null,
+        nAval: t.nAval ?? null,
+        fonteNota: t.fonteNota ?? null,
+        fluxo: t.fluxo ?? null,
+        pq: t.pq ?? null,
+        fonte: t.fonte ?? null,
+        fonteUrl: t.fonteUrl ?? null,
+        ativo: 1,
+      })),
+    );
+    if (rows.length > 0) await db.insert(schema.tours).values(rows);
+  }
+
+  // Menus: insert per establishment only where it has no items yet.
+  const allEstabs = await db.select().from(schema.establishments);
+  const estabByKey = new Map(allEstabs.map((e) => [`${e.destId}|${e.name}`, e]));
+  const existingMenu = await db.select().from(schema.menuItems);
+  const withMenu = new Set(existingMenu.map((m) => m.establishmentId));
+  let menuInserted = 0;
+  for (const [key, items] of Object.entries(SEED.menus)) {
+    const estab = estabByKey.get(key);
+    if (!estab || withMenu.has(estab.id)) continue;
+    await db.insert(schema.menuItems).values(
+      items.map((m, i) => ({
+        establishmentId: estab.id,
+        nome: m.nome,
+        descricao: m.descricao ?? null,
+        preco: m.preco ?? null,
+        categoria: m.categoria ?? null,
+        ordem: i,
+      })),
+    );
+    menuInserted += items.length;
+  }
+
+  await setSetting(db, "tours_menus_v1", new Date().toISOString());
+  const tours = await db.select().from(schema.tours);
+  const menu = await db.select().from(schema.menuItems);
+  void menuInserted;
+  return { tours: tours.length, menuItems: menu.length, establishmentsAdded };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
-      "Seeds the destination, hotel and establishment catalog from the owner's collected dataset the first time it runs; later runs change nothing.",
+      "Seeds the destination, hotel, establishment, tour and menu catalog from the owner's collected dataset the first time it runs; on an already-seeded database it only loads the one-time tours/menus dataset (guarded by a marker, never overwriting owner edits).",
     request: z.object({}),
     response: z.object({
       seeded: z.boolean(),
       destinations: z.number(),
       hotels: z.number(),
       establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
     }),
     async handler(ctx) {
       const db = ctx.db<typeof schema>();
       const existing = await db.select().from(schema.destinations);
       if (existing.length > 0) {
+        const loaded = await seedToursMenus(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
-        return { seeded: false, destinations: existing.length, hotels: hotels.length, establishments: estabs.length };
+        return {
+          seeded: false,
+          destinations: existing.length,
+          hotels: hotels.length,
+          establishments: estabs.length,
+          tours: loaded.tours,
+          menuItems: loaded.menuItems,
+        };
       }
       const destRows = SEED.destinations.map((d) => ({
         id: d.id,
@@ -715,18 +1013,46 @@ export const Actions = {
           voucher: e.voucher ?? null,
           fluxo: e.fluxo ?? null,
           pq: e.pq ?? null,
+          site: e.site ?? null,
+          whats: e.whats ?? null,
+          tel: e.tel ?? null,
+          email: e.email ?? null,
+          endereco: e.endereco ?? null,
+          cardapioFonte: e.cardapioFonte ?? null,
+          cardapioUrl: e.cardapioUrl ?? null,
         })),
       );
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
+      const loaded = await seedToursMenus(db);
       ctx.invalidateQueries();
       return {
         seeded: true,
         destinations: destRows.length,
         hotels: hotelRows.length,
         establishments: estabRows.length,
+        tours: loaded.tours,
+        menuItems: loaded.menuItems,
       };
+    },
+  }),
+
+  loadToursMenus: defineAction({
+    description:
+      "One-time load of the tours and restaurant-menu dataset collected on 11/12/2026 (18 tours with published prices/contacts, menus only where the house publishes them, Maracajaú restaurants, and the three cadastro corrections) into the already-seeded database. Idempotent via a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      tours: z.number(),
+      menuItems: z.number(),
+      establishmentsAdded: z.number(),
+    }),
+    async handler(ctx): Promise<{ ok: true; tours: number; menuItems: number; establishmentsAdded: number }> {
+      const db = ctx.db<typeof schema>();
+      const loaded = await seedToursMenus(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...loaded };
     },
   }),
 
@@ -1198,50 +1524,84 @@ export const Actions = {
 
   listEstablishments: defineAction({
     description:
-      "Lists restaurants and bars at the destination ranked by the Nota AXIS for the chosen ticket band, with the reason for any caveat.",
+      "Lists restaurants and bars at the destination ranked by the Nota AXIS for the chosen ticket band, each with direct contacts, its published menu (dishes and prices only where the house publishes them; otherwise the caveat with the reason) and the reason for any caveat.",
     request: z.object({
       destId: z.string().min(1).max(20),
       ticketBand: z.number().int().min(0).max(2),
     }),
-    response: z.object({
-      establishments: z.array(
-        z.object({
-          id: z.number(),
-          name: z.string(),
-          tipo: z.string().nullable(),
-          ticket: z.number().nullable(),
-          parceiro: z.boolean(),
-          notaAxis: z.number(),
-          pq: z.string().nullable(),
-          ressalvas: z.array(z.string()),
-        }),
-      ),
-    }),
+    response: z.object({ establishments: z.array(establishmentSchema) }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
         .from(schema.establishments)
         .where(eq(schema.establishments.destId, args.destId));
+      const menuRows = await db.select().from(schema.menuItems).orderBy(asc(schema.menuItems.ordem));
+      const menuByEstab = new Map<number, typeof menuRows>();
+      for (const m of menuRows) {
+        const list = menuByEstab.get(m.establishmentId) ?? [];
+        list.push(m);
+        menuByEstab.set(m.establishmentId, list);
+      }
       const list = rows
         .map((e) => {
+          const menu = (menuByEstab.get(e.id) ?? []).map((m) => ({
+            id: m.id,
+            nome: m.nome,
+            descricao: m.descricao,
+            preco: m.preco,
+            categoria: m.categoria,
+          }));
           const ressalvas: string[] = [];
-          if ((e.nAval ?? 0) < 50) ressalvas.push(`Poucas avaliações externas (${e.nAval ?? 0}) — reputação tratada com cautela.`);
-          if (!e.parceiro) ressalvas.push("Ainda não é parceiro AXIS.");
+          if (e.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
+          else if ((e.nAval ?? 0) < 50) ressalvas.push(`Poucas avaliações externas (${e.nAval ?? 0}) — reputação tratada com cautela.`);
+          if (!e.parceiro) ressalvas.push("Ainda não é parceiro AXIS — a indicação é registrada, mas a comissão depende de acordo com a casa.");
           if (e.fluxo === null) ressalvas.push("Distância ao seu roteiro ainda não medida.");
+          if (menu.length === 0) ressalvas.push("Cardápio a confirmar com a casa — nenhum prato/preço publicado foi coletado para esta casa.");
+          else if (menu.every((m) => m.preco === null)) ressalvas.push("Pratos publicados sem preços — valores a confirmar com a casa.");
+          if (!e.site && !e.whats && !e.tel) ressalvas.push("Contato direto ainda não coletado para esta casa.");
           return {
             id: e.id,
+            destId: e.destId,
             name: e.name,
             tipo: e.tipo,
             ticket: e.ticket,
             parceiro: e.parceiro === 1,
+            voucher: e.voucher ?? tourVoucher(e),
+            site: e.site,
+            whats: e.whats,
+            tel: e.tel,
+            email: e.email,
+            endereco: e.endereco,
+            cardapioFonte: e.cardapioFonte,
+            cardapioUrl: e.cardapioUrl,
             notaAxis: notaEstab(e, args.ticketBand),
             pq: e.pq,
             ressalvas,
+            menu,
           };
         })
         .sort((a, b) => b.notaAxis - a.notaAxis);
       return { establishments: list };
+    },
+  }),
+
+  listTours: defineAction({
+    description:
+      "Lists the tours catalog of one destination ranked by the Nota AXIS (same establishment formula) for the chosen price band, with published price (per person, per vehicle or entrance), duration, departure, what is included, operator and direct contact.",
+    request: z.object({
+      destId: z.string().min(1).max(20),
+      ticketBand: z.number().int().min(0).max(2),
+    }),
+    response: z.object({ tours: z.array(tourSchema) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.tours).where(eq(schema.tours.destId, args.destId));
+      const tours = rows
+        .filter((t) => t.ativo === 1)
+        .map((t) => publicTour(t, args.ticketBand))
+        .sort((a, b) => b.notaAxis - a.notaAxis);
+      return { tours };
     },
   }),
 
@@ -1287,6 +1647,7 @@ export const Actions = {
         code,
         clientId: client?.id ?? null,
         clientName: client?.name ?? null,
+        kind: "hospedagem",
         hotelId: hotel.id,
         hotelName: hotel.name,
         destId: hotel.destId,
@@ -1306,6 +1667,484 @@ export const Actions = {
         hotel.whatsMsg ??
         `Olá! Vim pela AXIS Travel (código ${voucherCode}) e quero reservar na ${hotel.name}. Pode me passar a disponibilidade?`;
       return { ok: true, error: null, code, voucherCode, message, nights, total };
+    },
+  }),
+
+  registerTourContact: defineAction({
+    description:
+      "Records a direct tour booking contact on the server (internal record with the tour's AXIS voucher code and estimated 9% commission) and returns the code and the prefilled message for the operator.",
+    request: z.object({
+      token: z.string().max(200).nullable(),
+      tourId: z.number().int().positive(),
+      channel: z.enum(["whatsapp", "site", "telefone", "email"]),
+      date: z.string().max(10).nullable(),
+      people: z.number().int().min(1).max(30),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      code: z.string().nullable(),
+      voucherCode: z.string().nullable(),
+      message: z.string().nullable(),
+      total: z.number().nullable(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.tours).where(eq(schema.tours.id, args.tourId));
+      const tour = rows[0];
+      if (!tour) return { ok: false, error: "Passeio não encontrado.", code: null, voucherCode: null, message: null, total: null };
+      const client = await clientFromToken(ctx, args.token);
+      const total =
+        tour.preco === null
+          ? null
+          : Math.round((tour.precoTipo === "veiculo" ? tour.preco : tour.preco * args.people) * 100) / 100;
+      const commission = total !== null ? Math.round(total * (COMMISSION_PCT / 100) * 100) / 100 : null;
+      const voucherCode = tourVoucher(tour);
+      const count = await db.select().from(schema.reservationRecords);
+      const code = `REG-AXIS-${String(count.length + 1).padStart(4, "0")}`;
+      await db.insert(schema.reservationRecords).values({
+        code,
+        clientId: client?.id ?? null,
+        clientName: client?.name ?? null,
+        kind: "passeio",
+        tourId: tour.id,
+        hotelName: tour.name,
+        destId: tour.destId,
+        channel: args.channel,
+        eventDate: args.date,
+        people: args.people,
+        diaria: tour.preco,
+        total,
+        commissionPct: COMMISSION_PCT,
+        commissionValue: commission,
+        voucherCode,
+        status: "indicado",
+      });
+      ctx.invalidateQueries();
+      const dateTxt = args.date ? ` para o dia ${args.date.split("-").reverse().join("/")}` : "";
+      const message = `Olá! Vim pela AXIS Travel (código ${voucherCode}) e quero reservar o passeio "${tour.name}"${dateTxt}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode me passar a disponibilidade e o valor final?`;
+      return { ok: true, error: null, code, voucherCode, message, total };
+    },
+  }),
+
+  registerTableReservation: defineAction({
+    description:
+      "Records an advance table reservation contact on the server (internal record with the restaurant's AXIS voucher code and estimated 9% commission over the ticket estimate) and returns the code and the prefilled message with restaurant, date, time and party size.",
+    request: z.object({
+      token: z.string().max(200).nullable(),
+      establishmentId: z.number().int().positive(),
+      channel: z.enum(["whatsapp", "site", "telefone", "email"]),
+      date: z.string().min(10).max(10),
+      time: z.string().min(4).max(5),
+      people: z.number().int().min(1).max(30),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      code: z.string().nullable(),
+      voucherCode: z.string().nullable(),
+      message: z.string().nullable(),
+      total: z.number().nullable(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.establishments)
+        .where(eq(schema.establishments.id, args.establishmentId));
+      const estab = rows[0];
+      if (!estab) return { ok: false, error: "Restaurante não encontrado.", code: null, voucherCode: null, message: null, total: null };
+      const client = await clientFromToken(ctx, args.token);
+      const total = estab.ticket !== null ? Math.round(estab.ticket * args.people * 100) / 100 : null;
+      const commission = total !== null ? Math.round(total * (COMMISSION_PCT / 100) * 100) / 100 : null;
+      const voucherCode = estab.voucher ?? tourVoucher(estab);
+      const count = await db.select().from(schema.reservationRecords);
+      const code = `REG-AXIS-${String(count.length + 1).padStart(4, "0")}`;
+      await db.insert(schema.reservationRecords).values({
+        code,
+        clientId: client?.id ?? null,
+        clientName: client?.name ?? null,
+        kind: "restaurante",
+        establishmentId: estab.id,
+        hotelName: estab.name,
+        destId: estab.destId,
+        channel: args.channel,
+        eventDate: args.date,
+        eventTime: args.time,
+        people: args.people,
+        diaria: estab.ticket,
+        total,
+        commissionPct: COMMISSION_PCT,
+        commissionValue: commission,
+        voucherCode,
+        status: "indicado",
+      });
+      ctx.invalidateQueries();
+      const message = `Olá! Vim pela AXIS Travel (código ${voucherCode}) e quero reservar uma mesa no ${estab.name} no dia ${args.date.split("-").reverse().join("/")}, às ${args.time}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode confirmar a disponibilidade?`;
+      return { ok: true, error: null, code, voucherCode, message, total };
+    },
+  }),
+
+  buildItinerary: defineAction({
+    description:
+      "Builds an editable day-by-day itinerary suggestion from the search (destination, nights, motivation, budget ceiling and lodging profile): morning/afternoon/evening slots with the chosen lodging, catalog tours and menu restaurants, respecting rest, with estimated cost per day and total against the ceiling, plus the alternative pools for swapping items.",
+    request: z.object({
+      destId: z.string().min(1).max(20),
+      nights: z.number().int().min(1).max(14),
+      motivation: z.string().min(1).max(40),
+      profile: z.string().min(1).max(20),
+      teto: z.number().min(300).max(200000),
+      people: z.number().int().min(1).max(10),
+      hotelId: z.number().int().positive().nullable(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      destId: z.string(),
+      destName: z.string(),
+      nights: z.number(),
+      people: z.number(),
+      tetoTotal: z.number(),
+      hotel: z
+        .object({
+          id: z.number(),
+          name: z.string(),
+          diaria: z.number().nullable(),
+          notaAxis: z.number(),
+          site: z.string().nullable(),
+          reserva: z.string().nullable(),
+          whats: z.string().nullable(),
+          tel: z.string().nullable(),
+          voucher: z.string().nullable(),
+        })
+        .nullable(),
+      items: z.array(
+        z.object({
+          id: z.string(),
+          day: z.number(),
+          slot: z.string(),
+          kind: z.string(),
+          refId: z.number().nullable(),
+          title: z.string(),
+          subtitle: z.string(),
+          cost: z.number().nullable(),
+          site: z.string().nullable(),
+          whats: z.string().nullable(),
+          tel: z.string().nullable(),
+        }),
+      ),
+      tourPool: z.array(tourSchema),
+      restaurantPool: z.array(establishmentSchema),
+      notes: z.array(z.string()),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, args.destId));
+      const dest = destRows[0];
+      const empty = {
+        ok: false,
+        error: "Destino não encontrado.",
+        destId: args.destId,
+        destName: args.destId,
+        nights: args.nights,
+        people: args.people,
+        tetoTotal: args.teto * args.people,
+        hotel: null,
+        items: [],
+        tourPool: [],
+        restaurantPool: [],
+        notes: [],
+      };
+      if (!dest) return empty;
+
+      const band = profileIndex(args.profile);
+      const hotelRows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, args.destId));
+      const hotelsRanked = hotelRows
+        .map((h) => ({ h, notaAxis: notaHotel(h, args.profile).notaAxis }))
+        .sort((a, b) => b.notaAxis - a.notaAxis);
+      const chosenHotel =
+        hotelsRanked.find((x) => x.h.id === args.hotelId) ?? hotelsRanked[0] ?? null;
+
+      const tourRows = await db.select().from(schema.tours).where(eq(schema.tours.destId, args.destId));
+      const tourPool = tourRows
+        .filter((t) => t.ativo === 1)
+        .map((t) => publicTour(t, band))
+        .sort((a, b) => b.notaAxis - a.notaAxis);
+      const estabRows = await db
+        .select()
+        .from(schema.establishments)
+        .where(eq(schema.establishments.destId, args.destId));
+      const menuRows = await db.select().from(schema.menuItems).orderBy(asc(schema.menuItems.ordem));
+      const menuByEstab = new Map<number, typeof menuRows>();
+      for (const m of menuRows) {
+        const list = menuByEstab.get(m.establishmentId) ?? [];
+        list.push(m);
+        menuByEstab.set(m.establishmentId, list);
+      }
+      const restaurantPool = estabRows
+        .map((e) => ({
+          id: e.id,
+          destId: e.destId,
+          name: e.name,
+          tipo: e.tipo,
+          ticket: e.ticket,
+          parceiro: e.parceiro === 1,
+          voucher: e.voucher ?? tourVoucher(e),
+          site: e.site,
+          whats: e.whats,
+          tel: e.tel,
+          email: e.email,
+          endereco: e.endereco,
+          cardapioFonte: e.cardapioFonte,
+          cardapioUrl: e.cardapioUrl,
+          notaAxis: notaEstab(e, band),
+          pq: e.pq,
+          ressalvas: [] as string[],
+          menu: (menuByEstab.get(e.id) ?? []).map((m) => ({
+            id: m.id,
+            nome: m.nome,
+            descricao: m.descricao,
+            preco: m.preco,
+            categoria: m.categoria,
+          })),
+        }))
+        .sort((a, b) => b.notaAxis - a.notaAxis);
+
+      const notes: string[] = [
+        "Roteiro é uma sugestão editável, não uma promessa: troque ou remova itens, e confirme preço e disponibilidade no contato direto de cada casa.",
+        `Custos estimados para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}: hospedagem por diária do quarto, passeios pelo preço publicado (por pessoa ou por veículo, como indicado) e restaurantes pelo ticket médio cadastrado. Transporte até o destino e gastos pessoais não entram.`,
+      ];
+      if (tourPool.length === 0) {
+        notes.push("Este destino ainda não tem passeios cadastrados na base — os horários livres ficam para você preencher, e a equipe cadastra os passeios na Área do Proprietário.");
+      }
+      if (restaurantPool.length === 0) {
+        notes.push("Este destino ainda não tem restaurantes cadastrados na base — as refeições ficam livres nesta sugestão.");
+      }
+
+      const restful = args.motivation === "descanso" || args.motivation === "hotel";
+      const foodie = args.motivation === "gastronomia";
+      const cultureFirst = args.motivation === "cultura";
+      const toursOrdered = cultureFirst
+        ? [...tourPool].sort((a, b) => {
+            const score = (t: (typeof tourPool)[number]) =>
+              /visita|city|hist/i.test(`${t.tipo ?? ""} ${t.name}`) ? 0 : 1;
+            return score(a) - score(b) || b.notaAxis - a.notaAxis;
+          })
+        : tourPool;
+
+      interface Item {
+        id: string;
+        day: number;
+        slot: string;
+        kind: string;
+        refId: number | null;
+        title: string;
+        subtitle: string;
+        cost: number | null;
+        site: string | null;
+        whats: string | null;
+        tel: string | null;
+      }
+      const items: Item[] = [];
+      let tourIdx = 0;
+      let restIdx = 0;
+      const nextTour = () => {
+        if (toursOrdered.length === 0) return null;
+        const t = toursOrdered[tourIdx % toursOrdered.length];
+        tourIdx += 1;
+        return t ?? null;
+      };
+      const nextRest = () => {
+        if (restaurantPool.length === 0) return null;
+        const r = restaurantPool[restIdx % restaurantPool.length];
+        restIdx += 1;
+        return r ?? null;
+      };
+      const tourItem = (day: number, slot: string): Item => {
+        const t = nextTour();
+        if (!t) {
+          return {
+            id: `d${day}-${slot}`,
+            day,
+            slot,
+            kind: "livre",
+            refId: null,
+            title: "Horário livre",
+            subtitle: "Sem passeio cadastrado para este destino ainda — aproveite a praia e a região no seu ritmo.",
+            cost: 0,
+            site: null,
+            whats: null,
+            tel: null,
+          };
+        }
+        const cost =
+          t.preco === null ? null : t.precoTipo === "veiculo" ? t.preco : Math.round(t.preco * args.people * 100) / 100;
+        return {
+          id: `d${day}-${slot}`,
+          day,
+          slot,
+          kind: "passeio",
+          refId: t.id,
+          title: t.name,
+          subtitle: [t.duracao, t.horarioSaida].filter(Boolean).join(" · ") || "Horário a combinar com a operadora",
+          cost,
+          site: t.site,
+          whats: t.whats,
+          tel: t.tel,
+        };
+      };
+      const restItem = (day: number, slot: string, label: string): Item => {
+        const r = nextRest();
+        if (!r) {
+          return {
+            id: `d${day}-${slot}`,
+            day,
+            slot,
+            kind: "livre",
+            refId: null,
+            title: `${label} livre`,
+            subtitle: "Sem restaurante cadastrado para este destino ainda.",
+            cost: 0,
+            site: null,
+            whats: null,
+            tel: null,
+          };
+        }
+        return {
+          id: `d${day}-${slot}`,
+          day,
+          slot,
+          kind: "restaurante",
+          refId: r.id,
+          title: `${label} — ${r.name}`,
+          subtitle:
+            r.menu.length > 0
+              ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis.toFixed(1)}`
+              : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis.toFixed(1)}`,
+          cost: r.ticket === null ? null : Math.round(r.ticket * args.people * 100) / 100,
+          site: r.site,
+          whats: r.whats,
+          tel: r.tel,
+        };
+      };
+      const freeItem = (day: number, slot: string, title: string, subtitle: string): Item => ({
+        id: `d${day}-${slot}`,
+        day,
+        slot,
+        kind: "livre",
+        refId: null,
+        title,
+        subtitle,
+        cost: 0,
+        site: null,
+        whats: null,
+        tel: null,
+      });
+
+      for (let day = 1; day <= args.nights; day += 1) {
+        const last = day === args.nights;
+        if (day === 1) {
+          items.push(
+            freeItem(day, "manha", "Chegada e instalação", "Check-in sem pressa, reconhecimento do lugar e primeiro banho de mar."),
+          );
+        } else if (restful) {
+          items.push(freeItem(day, "manha", "Manhã livre — descanso", "Café da manhã sem horário e manhã na hospedagem ou na praia."));
+        } else if (foodie) {
+          items.push(freeItem(day, "manha", "Manhã livre", "Café da manhã reforçado e passeio leve pela região."));
+        } else {
+          items.push(tourItem(day, "manha"));
+        }
+
+        if (foodie) {
+          items.push(restItem(day, "tarde", "Almoço"));
+        } else if (restful) {
+          // One tour every other day at most: rest is the point of the trip.
+          if (day % 2 === 0) items.push(tourItem(day, "tarde"));
+          else items.push(freeItem(day, "tarde", "Tarde livre — descanso", "Praia, piscina e nada marcado: o dia não precisa estar cheio."));
+        } else if (day === 1) {
+          items.push(tourItem(day, "tarde"));
+        } else {
+          items.push(freeItem(day, "tarde", "Tarde livre", "Praia e região no seu ritmo, sem compromisso marcado."));
+        }
+
+        if (restful && day % 2 === 1 && !last) {
+          items.push(freeItem(day, "noite", "Noite tranquila", "Jantar leve na hospedagem ou perto dela, sem deslocamento longo."));
+        } else {
+          items.push(restItem(day, "noite", last ? "Jantar de despedida" : "Jantar"));
+        }
+      }
+
+      return {
+        ok: true,
+        error: null,
+        destId: dest.id,
+        destName: dest.name,
+        nights: args.nights,
+        people: args.people,
+        tetoTotal: args.teto * args.people,
+        hotel: chosenHotel
+          ? {
+              id: chosenHotel.h.id,
+              name: chosenHotel.h.name,
+              diaria: chosenHotel.h.diaria,
+              notaAxis: chosenHotel.notaAxis,
+              site: chosenHotel.h.site,
+              reserva: chosenHotel.h.reserva,
+              whats: chosenHotel.h.whats,
+              tel: chosenHotel.h.tel,
+              voucher: chosenHotel.h.voucher,
+            }
+          : null,
+        items,
+        tourPool,
+        restaurantPool,
+        notes,
+      };
+    },
+  }),
+
+  saveItinerary: defineAction({
+    description:
+      "Saves the client's edited itinerary suggestion on the server (destination, nights, motivation, ceiling and the chosen items), so it stays registered for the owner and can be presented to partners.",
+    request: z.object({
+      token: z.string().max(200).nullable(),
+      destId: z.string().min(1).max(20),
+      nights: z.number().int().min(1).max(14),
+      motivation: z.string().min(1).max(40),
+      profile: z.string().min(1).max(20),
+      teto: z.number().min(300).max(200000),
+      totalEstimado: z.number().min(0).max(1000000).nullable(),
+      itemsJson: z.string().min(2).max(20000),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), code: z.string().nullable() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, args.destId));
+      const dest = destRows[0];
+      if (!dest) return { ok: false, error: "Destino não encontrado.", code: null };
+      try {
+        JSON.parse(args.itemsJson);
+      } catch {
+        return { ok: false, error: "Roteiro inválido. Gere de novo e tente salvar.", code: null };
+      }
+      const client = await clientFromToken(ctx, args.token);
+      const count = await db.select().from(schema.itineraries);
+      const code = `ROT-AXIS-${String(count.length + 1).padStart(4, "0")}`;
+      await db.insert(schema.itineraries).values({
+        code,
+        clientId: client?.id ?? null,
+        clientName: client?.name ?? null,
+        destId: dest.id,
+        destName: dest.name,
+        nights: args.nights,
+        motivation: args.motivation,
+        profile: args.profile,
+        teto: args.teto,
+        totalEstimado: args.totalEstimado,
+        itemsJson: args.itemsJson,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, error: null, code };
     },
   }),
 
@@ -1466,7 +2305,7 @@ export const Actions = {
 
   ownerData: defineAction({
     description:
-      "Owner-only dashboard data: client registrations, reservation/referral records, recent searches, totals and which API keys are configured (presence only, never the keys).",
+      "Owner-only dashboard data: client registrations, reservation/referral records (lodging, tours and tables), recent searches, saved itineraries, the editable tours/restaurants/menus catalog, totals and which API keys are configured (presence only, never the keys).",
     request: z.object({ token: z.string().max(200) }),
     response: z.object({
       ok: z.boolean(),
@@ -1477,11 +2316,15 @@ export const Actions = {
           id: z.number(),
           code: z.string(),
           clientName: z.string().nullable(),
+          kind: z.string(),
           hotelName: z.string(),
           destId: z.string().nullable(),
           channel: z.string(),
           checkin: z.string().nullable(),
           checkout: z.string().nullable(),
+          eventDate: z.string().nullable(),
+          eventTime: z.string().nullable(),
+          people: z.number().nullable(),
           nights: z.number().nullable(),
           total: z.number().nullable(),
           commissionValue: z.number().nullable(),
@@ -1516,11 +2359,40 @@ export const Actions = {
           createdAt: z.string(),
         }),
       ),
+      itineraries: z.array(
+        z.object({
+          id: z.number(),
+          code: z.string(),
+          clientName: z.string().nullable(),
+          destName: z.string(),
+          nights: z.number(),
+          motivation: z.string(),
+          teto: z.number(),
+          totalEstimado: z.number().nullable(),
+          createdAt: z.string(),
+        }),
+      ),
+      destinations: z.array(z.object({ id: z.string(), name: z.string() })),
+      tours: z.array(
+        tourSchema.extend({
+          fluxo: z.number().nullable(),
+          ativo: z.boolean(),
+        }),
+      ),
+      establishments: z.array(
+        establishmentSchema.extend({
+          rExt: z.number().nullable(),
+          nAval: z.number().nullable(),
+          fluxo: z.number().nullable(),
+        }),
+      ),
       stats: z.object({
         clientCount: z.number(),
         recordCount: z.number(),
         searchCount: z.number(),
         optionRequestCount: z.number(),
+        itineraryCount: z.number(),
+        tourCount: z.number(),
         commissionIndicated: z.number(),
         commissionConfirmed: z.number(),
       }),
@@ -1535,7 +2407,11 @@ export const Actions = {
         records: [],
         searches: [],
         optionRequests: [],
-        stats: { clientCount: 0, recordCount: 0, searchCount: 0, optionRequestCount: 0, commissionIndicated: 0, commissionConfirmed: 0 },
+        itineraries: [],
+        destinations: [],
+        tours: [],
+        establishments: [],
+        stats: { clientCount: 0, recordCount: 0, searchCount: 0, optionRequestCount: 0, itineraryCount: 0, tourCount: 0, commissionIndicated: 0, commissionConfirmed: 0 },
         apiKeys: { mapbox: false, googlePlaces: false, duffel: false },
         priceStatus: await refreshStatus(ctx, PRICE_REFRESH),
       };
@@ -1553,6 +2429,24 @@ export const Actions = {
         .from(schema.optionRequests)
         .orderBy(desc(schema.optionRequests.id))
         .limit(100);
+      const itineraries = await db
+        .select()
+        .from(schema.itineraries)
+        .orderBy(desc(schema.itineraries.id))
+        .limit(100);
+      const destinations = await db.select().from(schema.destinations).orderBy(asc(schema.destinations.name));
+      const tourRows = await db.select().from(schema.tours).orderBy(asc(schema.tours.destId), asc(schema.tours.name));
+      const estabRows = await db
+        .select()
+        .from(schema.establishments)
+        .orderBy(asc(schema.establishments.destId), asc(schema.establishments.name));
+      const menuRows = await db.select().from(schema.menuItems).orderBy(asc(schema.menuItems.ordem));
+      const menuByEstab = new Map<number, typeof menuRows>();
+      for (const m of menuRows) {
+        const list = menuByEstab.get(m.establishmentId) ?? [];
+        list.push(m);
+        menuByEstab.set(m.establishmentId, list);
+      }
       const sumBy = (status: string) =>
         Math.round(
           records.filter((r) => r.status === status).reduce((a, r) => a + (r.commissionValue ?? 0), 0) * 100,
@@ -1565,11 +2459,15 @@ export const Actions = {
           id: r.id,
           code: r.code,
           clientName: r.clientName,
+          kind: r.kind,
           hotelName: r.hotelName,
           destId: r.destId,
           channel: r.channel,
           checkin: r.checkin,
           checkout: r.checkout,
+          eventDate: r.eventDate,
+          eventTime: r.eventTime,
+          people: r.people,
           nights: r.nights,
           total: r.total,
           commissionValue: r.commissionValue,
@@ -1599,11 +2497,55 @@ export const Actions = {
           note: r.note,
           createdAt: r.createdAt.toISOString(),
         })),
+        itineraries: itineraries.map((i) => ({
+          id: i.id,
+          code: i.code,
+          clientName: i.clientName,
+          destName: i.destName,
+          nights: i.nights,
+          motivation: i.motivation,
+          teto: i.teto,
+          totalEstimado: i.totalEstimado,
+          createdAt: i.createdAt.toISOString(),
+        })),
+        destinations: destinations.map((d) => ({ id: d.id, name: d.name })),
+        tours: tourRows.map((t) => ({ ...publicTour(t, 1), fluxo: t.fluxo, ativo: t.ativo === 1 })),
+        establishments: estabRows.map((e) => ({
+          id: e.id,
+          destId: e.destId,
+          name: e.name,
+          tipo: e.tipo,
+          ticket: e.ticket,
+          parceiro: e.parceiro === 1,
+          voucher: e.voucher,
+          site: e.site,
+          whats: e.whats,
+          tel: e.tel,
+          email: e.email,
+          endereco: e.endereco,
+          cardapioFonte: e.cardapioFonte,
+          cardapioUrl: e.cardapioUrl,
+          notaAxis: notaEstab(e, 1),
+          pq: e.pq,
+          ressalvas: [] as string[],
+          menu: (menuByEstab.get(e.id) ?? []).map((m) => ({
+            id: m.id,
+            nome: m.nome,
+            descricao: m.descricao,
+            preco: m.preco,
+            categoria: m.categoria,
+          })),
+          rExt: e.rExt,
+          nAval: e.nAval,
+          fluxo: e.fluxo,
+        })),
         stats: {
           clientCount: clients.length,
           recordCount: records.length,
           searchCount: searches.length,
           optionRequestCount: optionRequests.length,
+          itineraryCount: itineraries.length,
+          tourCount: tourRows.length,
           commissionIndicated: sumBy("indicado"),
           commissionConfirmed: sumBy("confirmado"),
         },
@@ -1614,6 +2556,212 @@ export const Actions = {
         },
         priceStatus: await refreshStatus(ctx, PRICE_REFRESH),
       };
+    },
+  }),
+
+  ownerSaveTour: defineAction({
+    description:
+      "Owner-only: creates or edits a tour in the catalog (the AXIS team registers tours on behalf of operators; partners never edit their own listing).",
+    request: z.object({
+      token: z.string().max(200),
+      id: z.number().int().positive().nullable(),
+      destId: z.string().min(1).max(20),
+      name: z.string().trim().min(3).max(160),
+      tipo: z.string().trim().max(80).nullable(),
+      descricao: z.string().trim().max(600).nullable(),
+      preco: z.number().min(0).max(100000).nullable(),
+      precoTipo: z.enum(["pessoa", "veiculo", "entrada"]),
+      duracao: z.string().trim().max(120).nullable(),
+      horarioSaida: z.string().trim().max(160).nullable(),
+      inclui: z.string().trim().max(600).nullable(),
+      operadora: z.string().trim().max(120).nullable(),
+      site: z.string().trim().max(400).nullable(),
+      whats: z.string().trim().max(20).nullable(),
+      tel: z.string().trim().max(30).nullable(),
+      email: z.string().trim().max(160).nullable(),
+      voucher: z.string().trim().max(60).nullable(),
+      parceiro: z.boolean(),
+      rExt: z.number().min(0).max(5).nullable(),
+      nAval: z.number().int().min(0).max(1000000).nullable(),
+      fonteNota: z.string().trim().max(200).nullable(),
+      fluxo: z.number().min(0).max(10).nullable(),
+      pq: z.string().trim().max(600).nullable(),
+      fonte: z.string().trim().max(200).nullable(),
+      fonteUrl: z.string().trim().max(400).nullable(),
+      ativo: z.boolean(),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), id: z.number().nullable() }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida.", id: null };
+      const db = ctx.db<typeof schema>();
+      const values = {
+        destId: args.destId,
+        name: args.name,
+        tipo: args.tipo,
+        descricao: args.descricao,
+        preco: args.preco,
+        precoTipo: args.precoTipo,
+        duracao: args.duracao,
+        horarioSaida: args.horarioSaida,
+        inclui: args.inclui,
+        operadora: args.operadora,
+        site: args.site,
+        whats: args.whats ? args.whats.replace(/\D/g, "") : null,
+        tel: args.tel,
+        email: args.email,
+        voucher: args.voucher,
+        parceiro: args.parceiro ? 1 : 0,
+        rExt: args.rExt,
+        nAval: args.nAval,
+        fonteNota: args.fonteNota,
+        fluxo: args.fluxo,
+        pq: args.pq,
+        fonte: args.fonte,
+        fonteUrl: args.fonteUrl,
+        ativo: args.ativo ? 1 : 0,
+      };
+      if (args.id !== null) {
+        await db.update(schema.tours).set(values).where(eq(schema.tours.id, args.id));
+        ctx.invalidateQueries();
+        return { ok: true, error: null, id: args.id };
+      }
+      const [inserted] = await db.insert(schema.tours).values(values).returning();
+      ctx.invalidateQueries();
+      return { ok: true, error: null, id: inserted?.id ?? null };
+    },
+  }),
+
+  ownerDeleteTour: defineAction({
+    description: "Owner-only: removes a tour from the catalog (past referral records keep their name snapshot).",
+    request: z.object({ token: z.string().max(200), id: z.number().int().positive() }),
+    response: okResponse,
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida." };
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.tours).where(eq(schema.tours.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true, error: null };
+    },
+  }),
+
+  ownerSaveEstablishment: defineAction({
+    description:
+      "Owner-only: creates or edits a restaurant/bar in the catalog, including direct contacts and the menu source note (the AXIS team registers establishments; partners never edit their own listing).",
+    request: z.object({
+      token: z.string().max(200),
+      id: z.number().int().positive().nullable(),
+      destId: z.string().min(1).max(20),
+      name: z.string().trim().min(2).max(160),
+      tipo: z.string().trim().max(100).nullable(),
+      rExt: z.number().min(0).max(5).nullable(),
+      nAval: z.number().int().min(0).max(1000000).nullable(),
+      ticket: z.number().min(0).max(10000).nullable(),
+      parceiro: z.boolean(),
+      voucher: z.string().trim().max(60).nullable(),
+      fluxo: z.number().min(0).max(10).nullable(),
+      pq: z.string().trim().max(800).nullable(),
+      site: z.string().trim().max(400).nullable(),
+      whats: z.string().trim().max(20).nullable(),
+      tel: z.string().trim().max(30).nullable(),
+      email: z.string().trim().max(160).nullable(),
+      endereco: z.string().trim().max(240).nullable(),
+      cardapioFonte: z.string().trim().max(300).nullable(),
+      cardapioUrl: z.string().trim().max(400).nullable(),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), id: z.number().nullable() }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida.", id: null };
+      const db = ctx.db<typeof schema>();
+      const values = {
+        destId: args.destId,
+        name: args.name,
+        tipo: args.tipo,
+        rExt: args.rExt,
+        nAval: args.nAval,
+        ticket: args.ticket,
+        parceiro: args.parceiro ? 1 : 0,
+        voucher: args.voucher,
+        fluxo: args.fluxo,
+        pq: args.pq,
+        site: args.site,
+        whats: args.whats ? args.whats.replace(/\D/g, "") : null,
+        tel: args.tel,
+        email: args.email,
+        endereco: args.endereco,
+        cardapioFonte: args.cardapioFonte,
+        cardapioUrl: args.cardapioUrl,
+      };
+      if (args.id !== null) {
+        await db.update(schema.establishments).set(values).where(eq(schema.establishments.id, args.id));
+        ctx.invalidateQueries();
+        return { ok: true, error: null, id: args.id };
+      }
+      const [inserted] = await db.insert(schema.establishments).values(values).returning();
+      ctx.invalidateQueries();
+      return { ok: true, error: null, id: inserted?.id ?? null };
+    },
+  }),
+
+  ownerDeleteEstablishment: defineAction({
+    description: "Owner-only: removes a restaurant/bar and its menu items from the catalog (past referral records keep their name snapshot).",
+    request: z.object({ token: z.string().max(200), id: z.number().int().positive() }),
+    response: okResponse,
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida." };
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, args.id));
+      await db.delete(schema.establishments).where(eq(schema.establishments.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true, error: null };
+    },
+  }),
+
+  ownerSaveMenuItem: defineAction({
+    description:
+      "Owner-only: creates or edits one menu dish of a restaurant (name, short description, published price or null when the house publishes no price, category and order).",
+    request: z.object({
+      token: z.string().max(200),
+      id: z.number().int().positive().nullable(),
+      establishmentId: z.number().int().positive(),
+      nome: z.string().trim().min(2).max(160),
+      descricao: z.string().trim().max(400).nullable(),
+      preco: z.number().min(0).max(10000).nullable(),
+      categoria: z.string().trim().max(60).nullable(),
+      ordem: z.number().int().min(0).max(999),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), id: z.number().nullable() }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida.", id: null };
+      const db = ctx.db<typeof schema>();
+      const values = {
+        establishmentId: args.establishmentId,
+        nome: args.nome,
+        descricao: args.descricao,
+        preco: args.preco,
+        categoria: args.categoria,
+        ordem: args.ordem,
+      };
+      if (args.id !== null) {
+        await db.update(schema.menuItems).set(values).where(eq(schema.menuItems.id, args.id));
+        ctx.invalidateQueries();
+        return { ok: true, error: null, id: args.id };
+      }
+      const [inserted] = await db.insert(schema.menuItems).values(values).returning();
+      ctx.invalidateQueries();
+      return { ok: true, error: null, id: inserted?.id ?? null };
+    },
+  }),
+
+  ownerDeleteMenuItem: defineAction({
+    description: "Owner-only: removes one dish from a restaurant's menu.",
+    request: z.object({ token: z.string().max(200), id: z.number().int().positive() }),
+    response: okResponse,
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida." };
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true, error: null };
     },
   }),
 
@@ -1746,7 +2894,7 @@ export const Actions = {
 
   ownerExportRailway: defineAction({
     description:
-      "Owner-only: generates the Railway migration package from the live database — a PostgreSQL script (schema + every destination, hotel, establishment, client account, search, option request and reservation record) plus a JSON backup of the same data, ready to import into the Railway PostgreSQL database for axis-viaje.com.br.",
+      "Owner-only: generates the Railway migration package from the live database — a PostgreSQL script (schema + every destination, hotel, establishment, tour, menu item, saved itinerary, client account, search, option request and reservation record) plus a JSON backup of the same data, ready to import into the Railway PostgreSQL database for axis-viaje.com.br.",
     request: z.object({ token: z.string().max(200) }),
     response: z.object({
       ok: z.boolean(),
@@ -1760,6 +2908,9 @@ export const Actions = {
         searches: z.number(),
         optionRequests: z.number(),
         reservationRecords: z.number(),
+        tours: z.number(),
+        menuItems: z.number(),
+        itineraries: z.number(),
       }),
       postgresSql: z.string(),
       dataJson: z.string(),
@@ -1769,13 +2920,13 @@ export const Actions = {
         ok: false,
         error: "Sessão do proprietário inválida. Entre de novo.",
         exportedAt: null,
-        counts: { destinations: 0, hotels: 0, establishments: 0, clients: 0, searches: 0, optionRequests: 0, reservationRecords: 0 },
+        counts: { destinations: 0, hotels: 0, establishments: 0, clients: 0, searches: 0, optionRequests: 0, reservationRecords: 0, tours: 0, menuItems: 0, itineraries: 0 },
         postgresSql: "",
         dataJson: "",
       };
       if (!(await isOwner(ctx, args.token))) return empty;
       const db = ctx.db<typeof schema>();
-      const [destinations, hotels, establishments, clients, searches, optionRequests, reservationRecords, ownerHash] =
+      const [destinations, hotels, establishments, clients, searches, optionRequests, reservationRecords, tours, menuItems, itineraries, ownerHash] =
         await Promise.all([
           db.select().from(schema.destinations),
           db.select().from(schema.hotels),
@@ -1784,6 +2935,9 @@ export const Actions = {
           db.select().from(schema.searches),
           db.select().from(schema.optionRequests),
           db.select().from(schema.reservationRecords),
+          db.select().from(schema.tours),
+          db.select().from(schema.menuItems),
+          db.select().from(schema.itineraries),
           getSetting(db, "owner_hash"),
         ]);
 
@@ -1807,10 +2961,13 @@ export const Actions = {
         "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, client_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT);",
         "CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, voucher TEXT, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT);",
-        "CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, ticket DOUBLE PRECISION, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT);",
+        "CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, ticket DOUBLE PRECISION, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, endereco TEXT, cardapio_fonte TEXT, cardapio_url TEXT);",
+        "CREATE TABLE IF NOT EXISTS tours (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, descricao TEXT, preco DOUBLE PRECISION, preco_tipo TEXT NOT NULL DEFAULT 'pessoa', duracao TEXT, horario_saida TEXT, inclui TEXT, operadora TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, voucher TEXT, parceiro INTEGER NOT NULL DEFAULT 0, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, fluxo DOUBLE PRECISION, pq TEXT, fonte TEXT, fonte_url TEXT, ativo INTEGER NOT NULL DEFAULT 1);",
+        "CREATE TABLE IF NOT EXISTS menu_items (id SERIAL PRIMARY KEY, establishment_id INTEGER NOT NULL, nome TEXT NOT NULL, descricao TEXT, preco DOUBLE PRECISION, categoria TEXT, ordem INTEGER NOT NULL DEFAULT 0);",
+        "CREATE TABLE IF NOT EXISTS itineraries (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, dest_id TEXT NOT NULL, dest_name TEXT NOT NULL, nights INTEGER NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, teto DOUBLE PRECISION NOT NULL, total_estimado DOUBLE PRECISION, items_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS searches (id SERIAL PRIMARY KEY, client_id INTEGER, client_name TEXT, origin_label TEXT NOT NULL, macro TEXT NOT NULL, micro_text TEXT, teto DOUBLE PRECISION NOT NULL, diarias INTEGER NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, transport TEXT NOT NULL, best_dest_id TEXT, best_score DOUBLE PRECISION, best_verdict TEXT, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS option_requests (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, dest_id TEXT NOT NULL, dest_name TEXT NOT NULL, profile TEXT NOT NULL, note TEXT, created_at TIMESTAMPTZ NOT NULL);",
-        "CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, hotel_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, kind TEXT NOT NULL DEFAULT 'hospedagem', hotel_id INTEGER, tour_id INTEGER, establishment_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, event_date TEXT, event_time TEXT, people INTEGER, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL);",
         "",
       ];
       if (ownerHash) {
@@ -1830,7 +2987,7 @@ export const Actions = {
       }
       for (const e of establishments) {
         lines.push(
-          `INSERT INTO establishments (id, dest_id, name, tipo, r_ext, n_aval, ticket, parceiro, voucher, fluxo, pq) VALUES (${n(e.id)}, ${s(e.destId)}, ${s(e.name)}, ${s(e.tipo)}, ${n(e.rExt)}, ${n(e.nAval)}, ${n(e.ticket)}, ${n(e.parceiro)}, ${s(e.voucher)}, ${n(e.fluxo)}, ${s(e.pq)});`,
+          `INSERT INTO establishments (id, dest_id, name, tipo, r_ext, n_aval, ticket, parceiro, voucher, fluxo, pq, site, whats, tel, email, endereco, cardapio_fonte, cardapio_url) VALUES (${n(e.id)}, ${s(e.destId)}, ${s(e.name)}, ${s(e.tipo)}, ${n(e.rExt)}, ${n(e.nAval)}, ${n(e.ticket)}, ${n(e.parceiro)}, ${s(e.voucher)}, ${n(e.fluxo)}, ${s(e.pq)}, ${s(e.site)}, ${s(e.whats)}, ${s(e.tel)}, ${s(e.email)}, ${s(e.endereco)}, ${s(e.cardapioFonte)}, ${s(e.cardapioUrl)});`,
         );
       }
       for (const c of clients) {
@@ -1850,7 +3007,22 @@ export const Actions = {
       }
       for (const r of reservationRecords) {
         lines.push(
-          `INSERT INTO reservation_records (id, code, client_id, client_name, hotel_id, hotel_name, dest_id, channel, checkin, checkout, diaria, nights, total, commission_pct, commission_value, voucher_code, status, created_at) VALUES (${n(r.id)}, ${s(r.code)}, ${n(r.clientId)}, ${s(r.clientName)}, ${n(r.hotelId)}, ${s(r.hotelName)}, ${s(r.destId)}, ${s(r.channel)}, ${s(r.checkin)}, ${s(r.checkout)}, ${n(r.diaria)}, ${n(r.nights)}, ${n(r.total)}, ${n(r.commissionPct)}, ${n(r.commissionValue)}, ${s(r.voucherCode)}, ${s(r.status)}, ${t(r.createdAt)});`,
+          `INSERT INTO reservation_records (id, code, client_id, client_name, kind, hotel_id, tour_id, establishment_id, hotel_name, dest_id, channel, checkin, checkout, event_date, event_time, people, diaria, nights, total, commission_pct, commission_value, voucher_code, status, created_at) VALUES (${n(r.id)}, ${s(r.code)}, ${n(r.clientId)}, ${s(r.clientName)}, ${s(r.kind)}, ${n(r.hotelId)}, ${n(r.tourId)}, ${n(r.establishmentId)}, ${s(r.hotelName)}, ${s(r.destId)}, ${s(r.channel)}, ${s(r.checkin)}, ${s(r.checkout)}, ${s(r.eventDate)}, ${s(r.eventTime)}, ${n(r.people)}, ${n(r.diaria)}, ${n(r.nights)}, ${n(r.total)}, ${n(r.commissionPct)}, ${n(r.commissionValue)}, ${s(r.voucherCode)}, ${s(r.status)}, ${t(r.createdAt)});`,
+        );
+      }
+      for (const x of tours) {
+        lines.push(
+          `INSERT INTO tours (id, dest_id, name, tipo, descricao, preco, preco_tipo, duracao, horario_saida, inclui, operadora, site, whats, tel, email, voucher, parceiro, r_ext, n_aval, fonte_nota, fluxo, pq, fonte, fonte_url, ativo) VALUES (${n(x.id)}, ${s(x.destId)}, ${s(x.name)}, ${s(x.tipo)}, ${s(x.descricao)}, ${n(x.preco)}, ${s(x.precoTipo)}, ${s(x.duracao)}, ${s(x.horarioSaida)}, ${s(x.inclui)}, ${s(x.operadora)}, ${s(x.site)}, ${s(x.whats)}, ${s(x.tel)}, ${s(x.email)}, ${s(x.voucher)}, ${n(x.parceiro)}, ${n(x.rExt)}, ${n(x.nAval)}, ${s(x.fonteNota)}, ${n(x.fluxo)}, ${s(x.pq)}, ${s(x.fonte)}, ${s(x.fonteUrl)}, ${n(x.ativo)});`,
+        );
+      }
+      for (const m of menuItems) {
+        lines.push(
+          `INSERT INTO menu_items (id, establishment_id, nome, descricao, preco, categoria, ordem) VALUES (${n(m.id)}, ${n(m.establishmentId)}, ${s(m.nome)}, ${s(m.descricao)}, ${n(m.preco)}, ${s(m.categoria)}, ${n(m.ordem)});`,
+        );
+      }
+      for (const i of itineraries) {
+        lines.push(
+          `INSERT INTO itineraries (id, code, client_id, client_name, dest_id, dest_name, nights, motivation, profile, teto, total_estimado, items_json, created_at) VALUES (${n(i.id)}, ${s(i.code)}, ${n(i.clientId)}, ${s(i.clientName)}, ${s(i.destId)}, ${s(i.destName)}, ${n(i.nights)}, ${s(i.motivation)}, ${s(i.profile)}, ${n(i.teto)}, ${n(i.totalEstimado)}, ${s(i.itemsJson)}, ${t(i.createdAt)});`,
         );
       }
       lines.push(
@@ -1861,6 +3033,9 @@ export const Actions = {
         "SELECT setval(pg_get_serial_sequence('searches','id'), COALESCE((SELECT MAX(id) FROM searches), 1));",
         "SELECT setval(pg_get_serial_sequence('option_requests','id'), COALESCE((SELECT MAX(id) FROM option_requests), 1));",
         "SELECT setval(pg_get_serial_sequence('reservation_records','id'), COALESCE((SELECT MAX(id) FROM reservation_records), 1));",
+        "SELECT setval(pg_get_serial_sequence('tours','id'), COALESCE((SELECT MAX(id) FROM tours), 1));",
+        "SELECT setval(pg_get_serial_sequence('menu_items','id'), COALESCE((SELECT MAX(id) FROM menu_items), 1));",
+        "SELECT setval(pg_get_serial_sequence('itineraries','id'), COALESCE((SELECT MAX(id) FROM itineraries), 1));",
         "",
         "COMMIT;",
         "",
@@ -1876,6 +3051,9 @@ export const Actions = {
           searches: searches.map((x) => ({ ...x, createdAt: x.createdAt.toISOString() })),
           optionRequests: optionRequests.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
           reservationRecords: reservationRecords.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+          tours,
+          menuItems,
+          itineraries: itineraries.map((i) => ({ ...i, createdAt: i.createdAt.toISOString() })),
         },
         null,
         2,
@@ -1893,6 +3071,9 @@ export const Actions = {
           searches: searches.length,
           optionRequests: optionRequests.length,
           reservationRecords: reservationRecords.length,
+          tours: tours.length,
+          menuItems: menuItems.length,
+          itineraries: itineraries.length,
         },
         postgresSql: lines.join("\n"),
         dataJson,
