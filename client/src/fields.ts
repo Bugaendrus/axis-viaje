@@ -39,6 +39,7 @@ export interface FieldsMap {
   saveItinerary: { token: FieldProps; destId: FieldProps; nights: FieldProps; motivation: FieldProps; profile: FieldProps; teto: FieldProps; totalEstimado: FieldProps; itemsJson: FieldProps };
   planRoute: { originText: FieldProps; originLat: FieldProps; originLon: FieldProps; destText: FieldProps; destLat: FieldProps; destLon: FieldProps; mode: FieldProps };
   reverseGeocode: { lat: FieldProps; lon: FieldProps };
+  placeHere: { lat: FieldProps; lon: FieldProps };
   ownerSetup: { password: FieldProps };
   ownerLogin: { password: FieldProps };
   ownerData: { token: FieldProps };
@@ -600,6 +601,22 @@ export const FIELDS: FieldsMap = {
     }
   },
   "reverseGeocode": {
+    "lat": {
+      "name": "lat",
+      "type": "number",
+      "min": -90,
+      "max": 90,
+      "required": true
+    },
+    "lon": {
+      "name": "lon",
+      "type": "number",
+      "min": -180,
+      "max": 180,
+      "required": true
+    }
+  },
+  "placeHere": {
     "lat": {
       "name": "lat",
       "type": "number",
