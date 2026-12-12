@@ -203,6 +203,29 @@ import piTheKarnakImg from "./assets/pi-the-karnak.jpg";
 import piTheMuseuImg from "./assets/pi-the-museu.jpg";
 import piTheSaoBeneditoImg from "./assets/pi-the-sao-benedito.jpg";
 import piTheTheatroImg from "./assets/pi-the-theatro.jpg";
+import maSlzCentroImg from "./assets/ma-slz-centro.jpg";
+import maSlzRuaPortugalImg from "./assets/ma-slz-rua-portugal.jpg";
+import maSlzPalacioImg from "./assets/ma-slz-palacio.jpg";
+import maSlzTeatroImg from "./assets/ma-slz-teatro.jpg";
+import maSlzLagoaJansenImg from "./assets/ma-slz-lagoa-jansen.jpg";
+import maSlzCalhauImg from "./assets/ma-slz-calhau.jpg";
+import maAlcCentroImg from "./assets/ma-alc-centro.jpg";
+import maBarLagoaAzulImg from "./assets/ma-bar-lagoa-azul.jpg";
+import maBarLagoaBonitaImg from "./assets/ma-bar-lagoa-bonita.jpg";
+import maBarPreguicasImg from "./assets/ma-bar-preguicas.jpg";
+import maBarDunasImg from "./assets/ma-bar-dunas.jpg";
+import maBarCabureImg from "./assets/ma-bar-cabure.jpg";
+import maBarPierImg from "./assets/ma-bar-pier.jpg";
+import maBarPorDoSolImg from "./assets/ma-bar-por-do-sol.jpg";
+import maSamBetaniaImg from "./assets/ma-sam-betania.jpg";
+import maAtiVilaImg from "./assets/ma-ati-vila.jpg";
+import maCarPortalImg from "./assets/ma-car-portal.jpg";
+import maCarSaoRomaoImg from "./assets/ma-car-sao-romao.jpg";
+import maCarPedraCaidaImg from "./assets/ma-car-pedra-caida.jpg";
+import maCarCachoeiraImg from "./assets/ma-car-cachoeira.jpg";
+import maCarEncantoAzulImg from "./assets/ma-car-encanto-azul.jpg";
+import maCarPocoAzulImg from "./assets/ma-car-poco-azul.jpg";
+import maCarRiachaoImg from "./assets/ma-car-riachao.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -353,6 +376,29 @@ export const IMAGES: Record<string, string> = {
   "pi-the-museu.jpg": piTheMuseuImg,
   "pi-the-sao-benedito.jpg": piTheSaoBeneditoImg,
   "pi-the-theatro.jpg": piTheTheatroImg,
+  "ma-slz-centro.jpg": maSlzCentroImg,
+  "ma-slz-rua-portugal.jpg": maSlzRuaPortugalImg,
+  "ma-slz-palacio.jpg": maSlzPalacioImg,
+  "ma-slz-teatro.jpg": maSlzTeatroImg,
+  "ma-slz-lagoa-jansen.jpg": maSlzLagoaJansenImg,
+  "ma-slz-calhau.jpg": maSlzCalhauImg,
+  "ma-alc-centro.jpg": maAlcCentroImg,
+  "ma-bar-lagoa-azul.jpg": maBarLagoaAzulImg,
+  "ma-bar-lagoa-bonita.jpg": maBarLagoaBonitaImg,
+  "ma-bar-preguicas.jpg": maBarPreguicasImg,
+  "ma-bar-dunas.jpg": maBarDunasImg,
+  "ma-bar-cabure.jpg": maBarCabureImg,
+  "ma-bar-pier.jpg": maBarPierImg,
+  "ma-bar-por-do-sol.jpg": maBarPorDoSolImg,
+  "ma-sam-betania.jpg": maSamBetaniaImg,
+  "ma-ati-vila.jpg": maAtiVilaImg,
+  "ma-car-portal.jpg": maCarPortalImg,
+  "ma-car-sao-romao.jpg": maCarSaoRomaoImg,
+  "ma-car-pedra-caida.jpg": maCarPedraCaidaImg,
+  "ma-car-cachoeira.jpg": maCarCachoeiraImg,
+  "ma-car-encanto-azul.jpg": maCarEncantoAzulImg,
+  "ma-car-poco-azul.jpg": maCarPocoAzulImg,
+  "ma-car-riachao.jpg": maCarRiachaoImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,
