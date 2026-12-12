@@ -254,6 +254,10 @@ import mgPocThermasImg from "./assets/mg-poc-thermas.jpg";
 import mgArxGrandeHotelImg from "./assets/mg-arx-grande-hotel.jpg";
 import mgSloParqueImg from "./assets/mg-slo-parque.jpg";
 import mgCxbParqueImg from "./assets/mg-cxb-parque.jpg";
+import esVveConventoImg from "./assets/es-vve-convento.jpg";
+import esGpiPraiaMorroImg from "./assets/es-gpi-praia-morro.jpg";
+import esGpiConceicaoImg from "./assets/es-gpi-conceicao.jpg";
+import esDmaPedraAzulImg from "./assets/es-dma-pedra-azul.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -455,6 +459,10 @@ export const IMAGES: Record<string, string> = {
   "mg-arx-grande-hotel.jpg": mgArxGrandeHotelImg,
   "mg-slo-parque.jpg": mgSloParqueImg,
   "mg-cxb-parque.jpg": mgCxbParqueImg,
+  "es-vve-convento.jpg": esVveConventoImg,
+  "es-gpi-praia-morro.jpg": esGpiPraiaMorroImg,
+  "es-gpi-conceicao.jpg": esGpiConceicaoImg,
+  "es-dma-pedra-azul.jpg": esDmaPedraAzulImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,
