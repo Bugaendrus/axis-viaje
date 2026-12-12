@@ -4,10 +4,14 @@
 // and in the airline app, and points to the official airport map.
 //
 // The "Dentro do aeroporto" section itself works from AIRPORT_HUBS below
-// (Dec/2026 decision): the section does not draw its own indoor map — each
-// category button opens Google Maps' indoor search for that airport, the
-// official-site button goes to the operator's site when the official domain
-// is verified (siteUrl), and "Como chegar" reuses the "Ir agora" route.
+// (Dec/2026 decision, revised the same month at the owner's request): the
+// section is an IN-APP guide — the server action `airportPlaces` searches
+// Google Places around the hub's coordinates for the chosen category and
+// the results render as cards inside the app, each with a "Guiar até lá"
+// button that reuses the "Ir agora" route flow (planRoute + MapViewer).
+// Nothing in the section sends the traveller to another site; the only
+// external link left is the discreet official-site link in the footer
+// (the operator's site when the official domain is verified — siteUrl).
 
 export interface AirportSpot {
   id: string;
@@ -208,51 +212,89 @@ export interface AirportHub {
   /** Display name in the picker, e.g. "São Paulo — Guarulhos". */
   name: string;
   city: string;
-  /** Place name used in the Maps category queries and as the route destination. */
+  /** Place name used in the Places category queries and as the route destination. */
   mapsName: string;
+  /** Public coordinates of the airport — the centre of the Places search
+   * and of the GPS "you are here" detection (within ~3 km of a hub). */
+  lat: number;
+  lng: number;
+  /** Normalized (lowercase, no accents) names a traveller may type for
+   * this airport — the "Ir agora" airport card matches its free text
+   * against these (plus the IATA code as a whole word). */
+  keys: string[];
   /** Verified official site; omit to use the Google-search fallback. */
   siteUrl?: string;
 }
 
 export const AIRPORT_HUBS: AirportHub[] = [
-  { iata: "GRU", name: "São Paulo — Guarulhos", city: "Guarulhos, SP", mapsName: "Guarulhos", siteUrl: "https://www.gru.com.br" },
-  { iata: "CGH", name: "São Paulo — Congonhas", city: "São Paulo, SP", mapsName: "Congonhas São Paulo" },
-  { iata: "VCP", name: "Campinas — Viracopos", city: "Campinas, SP", mapsName: "Viracopos Campinas", siteUrl: "https://www.viracopos.com" },
-  { iata: "GIG", name: "Rio de Janeiro — Galeão", city: "Rio de Janeiro, RJ", mapsName: "Galeão Rio de Janeiro", siteUrl: "https://www.riogaleao.com.br" },
-  { iata: "SDU", name: "Rio de Janeiro — Santos Dumont", city: "Rio de Janeiro, RJ", mapsName: "Santos Dumont Rio de Janeiro" },
-  { iata: "BSB", name: "Brasília", city: "Brasília, DF", mapsName: "Brasília", siteUrl: "https://www.bsb.aero" },
-  { iata: "CNF", name: "Belo Horizonte — Confins", city: "Confins, MG", mapsName: "Confins Belo Horizonte", siteUrl: "https://www.bh-airport.com.br" },
-  { iata: "SSA", name: "Salvador", city: "Salvador, BA", mapsName: "Salvador" },
-  { iata: "REC", name: "Recife", city: "Recife, PE", mapsName: "Recife" },
-  { iata: "FOR", name: "Fortaleza", city: "Fortaleza, CE", mapsName: "Fortaleza", siteUrl: "https://www.fortaleza-airport.com.br" },
-  { iata: "NAT", name: "Natal", city: "São Gonçalo do Amarante, RN", mapsName: "Natal" },
-  { iata: "JPA", name: "João Pessoa", city: "Bayeux, PB", mapsName: "João Pessoa" },
-  { iata: "SLZ", name: "São Luís", city: "São Luís, MA", mapsName: "São Luís" },
-  { iata: "MAO", name: "Manaus", city: "Manaus, AM", mapsName: "Manaus" },
-  { iata: "POA", name: "Porto Alegre", city: "Porto Alegre, RS", mapsName: "Porto Alegre" },
-  { iata: "CWB", name: "Curitiba", city: "São José dos Pinhais, PR", mapsName: "Curitiba" },
-  { iata: "FLN", name: "Florianópolis", city: "Florianópolis, SC", mapsName: "Florianópolis", siteUrl: "https://floripa-airport.com" },
-  { iata: "VIX", name: "Vitória", city: "Vitória, ES", mapsName: "Vitória" },
-  { iata: "BEL", name: "Belém", city: "Belém, PA", mapsName: "Belém" },
-  { iata: "CGB", name: "Cuiabá", city: "Várzea Grande, MT", mapsName: "Cuiabá" },
+  { iata: "GRU", name: "São Paulo — Guarulhos", city: "Guarulhos, SP", mapsName: "Guarulhos", lat: -23.4356, lng: -46.4731, keys: ["guarulhos", "cumbica"], siteUrl: "https://www.gru.com.br" },
+  { iata: "CGH", name: "São Paulo — Congonhas", city: "São Paulo, SP", mapsName: "Congonhas São Paulo", lat: -23.6261, lng: -46.6564, keys: ["congonhas"] },
+  { iata: "VCP", name: "Campinas — Viracopos", city: "Campinas, SP", mapsName: "Viracopos Campinas", lat: -23.0075, lng: -47.1345, keys: ["viracopos", "campinas"], siteUrl: "https://www.viracopos.com" },
+  { iata: "GIG", name: "Rio de Janeiro — Galeão", city: "Rio de Janeiro, RJ", mapsName: "Galeão Rio de Janeiro", lat: -22.8099, lng: -43.2505, keys: ["galeao", "ilha do governador", "tom jobim"], siteUrl: "https://www.riogaleao.com.br" },
+  { iata: "SDU", name: "Rio de Janeiro — Santos Dumont", city: "Rio de Janeiro, RJ", mapsName: "Santos Dumont Rio de Janeiro", lat: -22.91, lng: -43.1631, keys: ["santos dumont"] },
+  { iata: "BSB", name: "Brasília", city: "Brasília, DF", mapsName: "Brasília", lat: -15.8692, lng: -47.9208, keys: ["brasilia", "juscelino kubitschek"], siteUrl: "https://www.bsb.aero" },
+  { iata: "CNF", name: "Belo Horizonte — Confins", city: "Confins, MG", mapsName: "Confins Belo Horizonte", lat: -19.6244, lng: -43.9719, keys: ["confins", "tancredo neves"], siteUrl: "https://www.bh-airport.com.br" },
+  { iata: "SSA", name: "Salvador", city: "Salvador, BA", mapsName: "Salvador", lat: -12.9086, lng: -38.3313, keys: ["salvador", "luis eduardo magalhaes", "deputado luis eduardo"] },
+  { iata: "REC", name: "Recife", city: "Recife, PE", mapsName: "Recife", lat: -8.1264, lng: -34.923, keys: ["recife", "guararapes", "gilberto freyre"] },
+  { iata: "FOR", name: "Fortaleza", city: "Fortaleza, CE", mapsName: "Fortaleza", lat: -3.7763, lng: -38.5323, keys: ["fortaleza", "pinto martins"], siteUrl: "https://www.fortaleza-airport.com.br" },
+  { iata: "NAT", name: "Natal", city: "São Gonçalo do Amarante, RN", mapsName: "Natal", lat: -5.9114, lng: -35.2477, keys: ["natal", "sao goncalo do amarante", "aluizio alves"] },
+  { iata: "JPA", name: "João Pessoa", city: "Bayeux, PB", mapsName: "João Pessoa", lat: -7.1484, lng: -34.9486, keys: ["joao pessoa", "bayeux", "castro pinto"] },
+  { iata: "SLZ", name: "São Luís", city: "São Luís, MA", mapsName: "São Luís", lat: -2.5854, lng: -44.235, keys: ["sao luis", "marechal cunha machado"] },
+  { iata: "MAO", name: "Manaus", city: "Manaus, AM", mapsName: "Manaus", lat: -3.0386, lng: -60.0497, keys: ["manaus", "eduardo gomes"] },
+  { iata: "POA", name: "Porto Alegre", city: "Porto Alegre, RS", mapsName: "Porto Alegre", lat: -29.9939, lng: -51.1714, keys: ["porto alegre", "salgado filho"] },
+  { iata: "CWB", name: "Curitiba", city: "São José dos Pinhais, PR", mapsName: "Curitiba", lat: -25.5285, lng: -49.1731, keys: ["curitiba", "sao jose dos pinhais", "afonso pena"] },
+  { iata: "FLN", name: "Florianópolis", city: "Florianópolis, SC", mapsName: "Florianópolis", lat: -27.6705, lng: -48.5477, keys: ["florianopolis", "hercilio luz"], siteUrl: "https://floripa-airport.com" },
+  { iata: "VIX", name: "Vitória", city: "Vitória, ES", mapsName: "Vitória", lat: -20.2581, lng: -40.2864, keys: ["vitoria", "eurico de aguiar salles"] },
+  { iata: "BEL", name: "Belém", city: "Belém, PA", mapsName: "Belém", lat: -1.3792, lng: -48.4763, keys: ["belem", "val-de-cans", "val de cans", "julio cezar ribeiro"] },
+  { iata: "CGB", name: "Cuiabá", city: "Várzea Grande, MT", mapsName: "Cuiabá", lat: -15.6492, lng: -56.0967, keys: ["cuiaba", "varzea grande", "marechal rondon"] },
 ];
 
-/** The five things travellers look for inside a terminal. `query` is the
- * term combined with the airport in the Google Maps indoor search. */
-export const AIRPORT_CATEGORIES: { id: string; label: string; query: string }[] = [
-  { id: "gates", label: "Portões e embarque", query: "portões de embarque" },
-  { id: "vip", label: "Salas VIP", query: "sala VIP" },
-  { id: "food", label: "Alimentação", query: "restaurantes" },
-  { id: "shops", label: "Lojas e serviços", query: "lojas" },
-  { id: "parking", label: "Estacionamento e transporte", query: "estacionamento" },
+/** The five things travellers look for inside a terminal. The `id` is
+ * what the client sends to the `airportPlaces` server action; the actual
+ * Places query per category lives server-side (actions.ts). */
+export const AIRPORT_CATEGORIES: { id: string; label: string }[] = [
+  { id: "gates", label: "Portões e embarque" },
+  { id: "vip", label: "Salas VIP" },
+  { id: "food", label: "Alimentação" },
+  { id: "shops", label: "Lojas e serviços" },
+  { id: "parking", label: "Estacionamento e transporte" },
 ];
 
-/** Google Maps search URL for one category inside one airport — Maps'
- * indoor mapping of the terminal, already filtered to the category
- * (e.g. ".../maps/search/sala+VIP+aeroporto+Guarulhos+GRU"). */
-export function airportCategoryUrl(hub: AirportHub, categoryQuery: string): string {
-  const q = encodeURIComponent(`${categoryQuery} aeroporto ${hub.mapsName} ${hub.iata}`).replace(/%20/g, "+");
-  return `https://www.google.com/maps/search/${q}`;
+function normAirportText(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Matches free text typed in "Ir agora" (e.g. "Aeroporto de Guarulhos
+ * (GRU)") to one of the 20 hubs: first the IATA code as a whole word,
+ * then the hub's known names, longest first. Null when nothing matches —
+ * the card then just scrolls to the section and lets the person pick. */
+export function matchAirportHub(text: string): AirportHub | null {
+  const raw = text.trim();
+  if (!raw) return null;
+  for (const hub of AIRPORT_HUBS) {
+    if (new RegExp(`\\b${hub.iata}\\b`, "i").test(raw)) return hub;
+  }
+  const norm = normAirportText(raw);
+  const keys = AIRPORT_HUBS.flatMap((hub) => hub.keys.map((key) => ({ hub, key }))).sort(
+    (a, b) => b.key.length - a.key.length,
+  );
+  for (const { hub, key } of keys) {
+    if (norm.includes(key)) return hub;
+  }
+  return null;
+}
+
+/** Short display name of the hub for sentences like "Você está em:
+ * Aeroporto de Guarulhos (GRU)" — the part after the "—" when the picker
+ * name carries the city first ("São Paulo — Guarulhos" → "Guarulhos"). */
+export function airportShortName(hub: AirportHub): string {
+  const parts = hub.name.split("—").map((p) => p.trim()).filter(Boolean);
+  return parts.length > 1 ? (parts[parts.length - 1] as string) : hub.name;
 }
 
 /** Official-site link for the airport: the verified operator site when
