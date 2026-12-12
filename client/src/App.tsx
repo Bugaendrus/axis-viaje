@@ -127,7 +127,7 @@ export function App() {
           {client ? (
             <>
               <p className="text-sm">
-                Olá, <strong>{client.name.split(" ")[0]}</strong> · <span className="text-[var(--dim)]">{client.code}</span>
+                Olá, <strong>{client.name.split(" ")[0]}</strong>
               </p>
               <div className="flex gap-2">
                 <GhostButton onClick={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}>Meu cadastro</GhostButton>
@@ -280,7 +280,7 @@ function AccountSection({
         </SectionTitle>
         {!editing ? (
           <div className="space-y-1.5 text-sm">
-            <p><strong>{client.name}</strong> · {client.code}</p>
+            <p><strong>{client.name}</strong></p>
             <p className="text-[var(--dim)]">{client.email} · WhatsApp {client.whatsapp}</p>
             <p className="text-[var(--dim)]">
               Cidade de origem padrão: {client.homeCity} · Motivação: {motivations.find((m) => m.id === client.motivation)?.label ?? client.motivation} · Perfil: {PROFILES.find((p) => p.id === client.profile)?.label ?? client.profile}
@@ -1039,6 +1039,7 @@ function SearchSection({
             isFocus={cityResult.destId === searchInfo?.focusDestId}
             isBest={cityResult.destId === bestId}
             token={token}
+            clientProfile={client?.profile ?? null}
             initialTab={cityPage.tab}
             searchedProfile={searchedProfile}
             searchedParams={searchedParams}
@@ -1470,11 +1471,34 @@ const CITY_TABS: { id: CityTab; label: string }[] = [
   { id: "roteiro", label: "Roteiro" },
 ];
 
+// Filtro por faixa de diária da aba Hospedagem (pedido do Adelci,
+// 12/12/2026): caixas clicáveis acima da lista. A faixa de cada casa é o
+// campo `band` já exibido nos cartões (0 = Econômica, 1 = Intermediária,
+// 2 = Premium, calculado no servidor a partir da diária publicada;
+// band null = diária sob consulta, aparece só em "Todos").
+const BAND_FILTERS: { id: number | null; label: string; detail: string | null }[] = [
+  { id: null, label: "Todos", detail: null },
+  { id: 0, label: "Econômico", detail: "até R$ 250" },
+  { id: 1, label: "Intermediário", detail: "R$ 250 a R$ 600" },
+  { id: 2, label: "Premium", detail: "acima de R$ 600" },
+];
+
+// Perfil de hospedagem do cliente (PROFILES: economica/intermediaria/
+// premium) → faixa do filtro. Sem login ou sem perfil conhecido: null
+// ("Todos").
+function bandFromProfile(profile: string | null): number | null {
+  if (profile === "economica") return 0;
+  if (profile === "intermediaria") return 1;
+  if (profile === "premium") return 2;
+  return null;
+}
+
 function CityPage({
   result,
   isFocus,
   isBest,
   token,
+  clientProfile,
   initialTab,
   searchedProfile,
   searchedParams,
@@ -1486,6 +1510,7 @@ function CityPage({
   isFocus: boolean;
   isBest: boolean;
   token: string | null;
+  clientProfile: string | null;
   initialTab: CityTab;
   searchedProfile: string;
   searchedParams: { nights: number; motivation: string; teto: number };
@@ -1503,6 +1528,14 @@ function CityPage({
     queryFn: () => api.listHotels({ destId: result.destId, profile: searchedProfile, pinHotelId }),
   });
   const hotelList = hotels.data?.hotels ?? [];
+  // Filtro por faixa de diária: abre (e reabre, ao trocar de cidade/aba)
+  // na faixa do perfil do cliente logado; sem login/perfil, em "Todos".
+  const [bandFilter, setBandFilter] = useState<number | null>(() => bandFromProfile(clientProfile));
+  useEffect(() => {
+    setBandFilter(bandFromProfile(clientProfile));
+  }, [result.destId, initialTab, clientProfile]);
+  const bandCounts = [0, 1, 2].map((b) => hotelList.filter((h) => h.band === b).length);
+  const visibleHotels = bandFilter === null ? hotelList : hotelList.filter((h) => h.band === bandFilter);
   const img = result.img ? IMAGES[result.img] : undefined;
 
   return (
@@ -1606,11 +1639,36 @@ function CityPage({
               A base curada da Axis Viaje tem <strong className="text-[var(--text)]">{hotelList.length} {hotelList.length === 1 ? "opção" : "opções"}</strong> para {result.name}, ranqueadas pela Nota AXIS.
             </p>
           )}
+          {hotels.data && hotelList.length > 0 && (
+            <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={`Filtrar hospedagem de ${result.name} por faixa de diária`}>
+              {BAND_FILTERS.map((f) => {
+                const count = f.id === null ? hotelList.length : (bandCounts[f.id] ?? 0);
+                const active = bandFilter === f.id;
+                const empty = count === 0 && !active;
+                return (
+                  <button
+                    key={f.label}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={empty}
+                    onClick={() => setBandFilter(f.id)}
+                    className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}${empty ? " cursor-not-allowed opacity-50" : ""}`}
+                  >
+                    {f.label}
+                    {f.detail ? ` · ${f.detail}` : ""} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="space-y-4">
-            {hotelList.map((h) => (
+            {visibleHotels.map((h) => (
               <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
             ))}
           </div>
+          {hotels.data && hotelList.length > 0 && visibleHotels.length === 0 && (
+            <p className="text-sm text-[var(--dim)]">Nenhuma opção nesta faixa por aqui — veja as outras faixas ou peça mais opções.</p>
+          )}
           {hotels.data && hotelList.length === 0 && (
             <p className="text-sm text-[var(--dim)]">Ainda não há hospedagens coletadas para este destino.</p>
           )}
@@ -1971,6 +2029,32 @@ function RouteSection({
   const [originText, setOriginText] = useState("");
   const [destText, setDestText] = useState("");
   const [destCoords, setDestCoords] = useState<{ lat: number; lon: number } | null>(null);
+  // Destination autocomplete: same mechanism as the main search box —
+  // embedded Brazilian localities immediately, merged with Google Places
+  // suggestions (suggestLocalities) when the owner's key is configured.
+  // Typing is never blocked: any free text is accepted as the destination.
+  const [destSuggestOpen, setDestSuggestOpen] = useState(false);
+  const [destRemoteSuggestions, setDestRemoteSuggestions] = useState<{ label: string; detail: string | null }[]>([]);
+  useEffect(() => {
+    const q = destText.trim();
+    if (q.length < 2 || !destSuggestOpen) {
+      setDestRemoteSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      api
+        .suggestLocalities({ query: q })
+        .then((res) => setDestRemoteSuggestions(res.suggestions))
+        .catch(() => setDestRemoteSuggestions([]));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [destText, destSuggestOpen]);
+  const destSuggestions = [
+    ...destRemoteSuggestions,
+    ...suggestLocalidades(destText).filter(
+      (l) => !destRemoteSuggestions.some((r) => r.label.toLowerCase() === l.label.toLowerCase()),
+    ),
+  ].slice(0, 8);
   const [mode, setMode] = useState<"driving" | "walking">("driving");
   const [gps, setGps] = useState<{ lat: number; lon: number } | null>(null);
   const [gpsLabel, setGpsLabel] = useState<string | null>(null);
@@ -2262,6 +2346,7 @@ function RouteSection({
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
+            setDestSuggestOpen(false);
             runRoute();
           }}
         >
@@ -2291,17 +2376,49 @@ function RouteSection({
               }}
             />
           </Field>
-          <Field label="Destino">
-            <input
-              {...FIELDS.planRoute.destText}
-              className={inputCls}
-              placeholder="Ex.: Praia dos Artistas, Natal"
-              value={destText}
-              onChange={(e) => {
-                setDestText(e.target.value);
-                setDestCoords(null);
-              }}
-            />
+          <Field
+            label="Para onde você quer ir?"
+            hint="Escreva o endereço, o bairro, a cidade ou o nome do lugar — ou toque numa sugestão. Depois toque no botão “Traçar a rota”."
+          >
+            <span className="relative block">
+              <input
+                {...FIELDS.planRoute.destText}
+                className={inputCls}
+                placeholder="Ex.: Praia dos Artistas, Natal"
+                value={destText}
+                onChange={(e) => {
+                  setDestText(e.target.value);
+                  setDestCoords(null);
+                  setDestSuggestOpen(true);
+                }}
+                onFocus={() => setDestSuggestOpen(true)}
+                onBlur={() => window.setTimeout(() => setDestSuggestOpen(false), 180)}
+                aria-label="Para onde você quer ir: endereço, bairro, cidade ou nome do lugar"
+                aria-expanded={destSuggestOpen && destSuggestions.length > 0}
+                autoComplete="off"
+              />
+              {destSuggestOpen && destSuggestions.length > 0 && (
+                <span className="absolute inset-x-0 top-full z-20 mt-1 block overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)] shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
+                  {destSuggestions.map((sg) => (
+                    <button
+                      key={`${sg.label}-${sg.detail ?? ""}`}
+                      type="button"
+                      className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-2)]"
+                      aria-label={`Ir para ${sg.label}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setDestText(sg.label);
+                        setDestCoords(null);
+                        setDestSuggestOpen(false);
+                      }}
+                    >
+                      <span className="font-medium">{sg.label}</span>
+                      {sg.detail ? <span className="text-[var(--dim)]"> · {sg.detail}</span> : null}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </span>
           </Field>
           <Field label="Como vai?">
             <select className={inputCls} value={mode} onChange={(e) => setMode(e.target.value as "driving" | "walking")} aria-label="Modo de deslocamento">
@@ -2309,10 +2426,17 @@ function RouteSection({
               <option value="walking">A pé</option>
             </select>
           </Field>
-          <div className="flex items-end">
-            <GoldButton type="submit" disabled={route.isPending || destText.trim().length < 2}>
-              {route.isPending ? "Traçando…" : "Traçar a rota"}
-            </GoldButton>
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              disabled={route.isPending || destText.trim().length < 2}
+              className="btn-like inline-flex w-full items-center justify-center rounded-[10px] bg-[var(--accent)] px-5 py-3 text-base font-bold text-[var(--on-accent)] transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {route.isPending ? "Traçando a rota…" : "Traçar a rota — como chegar"}
+            </button>
+            <p className="mt-2 text-center text-xs text-[var(--dim)]">
+              A rota aparece desenhada no mapa logo abaixo, com o passo a passo — e, se preferir, os botões do Google Maps e do Waze ficam ao lado dela.
+            </p>
           </div>
         </form>
 
