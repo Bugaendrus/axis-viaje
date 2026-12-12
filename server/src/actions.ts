@@ -37,6 +37,7 @@ import { RS_PENDENCIAS } from "./seed-rs";
 import { GODF_PENDENCIAS } from "./seed-godf";
 import { MT_PENDENCIAS } from "./seed-mt";
 import { MS_PENDENCIAS } from "./seed-ms";
+import { RO_PENDENCIAS } from "./seed-ro";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2010,6 +2011,7 @@ const RS_DEST_IDS = ["poa", "gra", "can", "npt", "ben", "gba", "cbs", "tor", "pe
 const GODF_DEST_IDS = ["gyn", "anp", "pre", "cgo", "alp", "vsj", "cav", "cnv", "rqt", "bsb"] as const;
 const MT_DEST_IDS = ["cgb", "lev", "cdg", "nob", "pcn", "cac", "bdg", "afl"] as const;
 const MS_DEST_IDS = ["cgr", "ptp", "cor", "aqd", "mir", "bon", "jar", "bod"] as const;
+const RO_DEST_IDS = ["pvh", "gmi", "jip", "cco", "vha"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -3861,6 +3863,136 @@ async function loadMatoGrossoSul(db: Db): Promise<{
   return { loaded: true, destinations: MS_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time load of the Rondônia catalog collected with source and
+ * date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_rondonia.md
+ * (12/12/2026). Insert-only, like every state load before it: a
+ * destination row is created only when absent; hotels,
+ * establishments and tours are inserted only when no row with the
+ * same normalized name exists in that destination — nothing is
+ * deleted or overwritten, so owner-edited fichas survive. ALL 5
+ * destinations are NEW ids (Porto Velho, Guajará-Mirim, Ji-Paraná,
+ * Cacoal, Vilhena — the cut the collected base actually made) and
+ * this is the FIRST Norte load (macroregion "norte"). Fee facts
+ * respected: NO municipal visitor fee was located for any of the
+ * 5 municipalities — and Porto Velho's fee status is honestly
+ * "NOT VERIFIED" (the specific search failed in this round),
+ * which is different from nonexistent; all fee fields are zero,
+ * never invented. Verified facts in the fichas: the
+ * Guajará-Mirim ↔ Guayaramerín (Bolivia) crossing OPERATES on the
+ * Mamoré river (foot passenger R$ 15, ticket recorded 14/10/2026;
+ * vehicles under the ANTAQ ceiling table, Acórdão 415/2026 —
+ * ceilings, not necessarily counter prices); the binational
+ * bridge is NOT a current road access; the exact documents
+ * required to cross to Bolivia were NOT verified in an official
+ * source in this round, so NO ficha promises an RG/passport rule
+ * (priority pendency). THERE IS NO TRAIN RIDE in Guajará-Mirim —
+ * the Madeira-Mamoré railway was deactivated in 1972; the short
+ * locomotive ride operates ONLY in Porto Velho's EFMM complex,
+ * free, with a DIVERGENT operating day between sources (Saturdays
+ * × alternate Sundays) recorded without arbitration. Guajará's
+ * Historical Museum is reported CLOSED/abandoned since ~2020
+ * (Jan/2026 report) — the 1912 station enters as an EXTERIOR
+ * visit only. Excluded by the base itself: "Cachoeira dos Três
+ * Tombos" and "Cachoeira das Araras" (Vilhena — unconfirmed in
+ * every source consulted; a viral video with images from other
+ * places was debunked by locals), Cachoeira do Protázio (Cacoal —
+ * name only in one guide), and Vilhena's "Lagoa Azul" (it is in
+ * Mato Grosso). The Paiter Cultural Space (Cacoal) sits INSIDE an
+ * Indigenous Land — it enters as a cultural reference with the
+ * authorization caveat, never as an open-door tour. The base
+ * carries NO sellable fishing tour and NO Madeira/Mamoré fishing
+ * rules in this round — nothing was invented. The collection hit
+ * the search rate limit (HTTP 429) mid-round, so many fichas are
+ * presence records to be completed by the complementary
+ * Places/Booking round registered in RO_PENDENCIAS. Guarded by
+ * the "rondonia_v1" setting; on a fresh seed the catalog is
+ * already in the SEED (see seed.ts) and the marker stays unset,
+ * exactly like the PR/SC/RS/GO+DF/MT/MS state loads.
+ */
+async function loadRondonia(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "rondonia_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of RO_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "rondonia_v1", new Date().toISOString());
+  return { loaded: true, destinations: RO_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -4568,6 +4700,7 @@ export const Actions = {
         await loadGoiasDf(db);
         await loadMatoGrosso(db);
         await loadMatoGrossoSul(db);
+        await loadRondonia(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -5308,6 +5441,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadMatoGrossoSul(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadRondoniaBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Rondônia catalog of 12/12/2026 (Norte, macroregion 'norte' — the first Norte load): 5 NEW destinations (Porto Velho, Guajará-Mirim, Ji-Paraná, Cacoal and Vilhena) with 52 lodgings, 35 establishments and 33 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_rondonia.md. The cut follows the collected base exactly (the 5 municipalities with full fichas; cited complements NOT counted by the base — extra Porto Velho hotels from the guide, Cacoal and Vilhena complements — stay out and are registered in RO_PENDENCIAS). Fee facts respected: NO municipal visitor fee was located for any of the 5 municipalities, and Porto Velho's fee status is honestly 'NOT VERIFIED' in this round (the specific search failed on the tool's rate limit) — different from nonexistent; all fee fields are zero, never invented. Verified facts in the fichas: the Guajará-Mirim ↔ Guayaramerín (BOLIVIA) crossing OPERATES on the Mamoré (foot passenger R$ 15 — ticket recorded 14/10/2026, children up to 5 free per a Nov/2026 video report; vehicles under the ANTAQ ceiling table, Acórdão 415/2026, DOU 30/07/2026 — ceilings, not necessarily counter prices; the Nomadia guide's '≈ R$ 30' is an estimate for the outing as a whole, kept as a recorded divergence); the binational bridge is under planning/construction and is NOT a current road access; the exact documents required to cross to Bolivia were NOT verified in an official source in this round (only a guide's generic 'bring a document') — NO ficha promises an RG/passport rule, and the official check (PF/Itamaraty) is the priority pendency. THERE IS NO TRAIN RIDE IN GUAJARÁ-MIRIM: the Madeira-Mamoré railway was deactivated in 1972 (IPHAN) and no passenger train links the two cities; the short locomotive ride that operates is ONLY in Porto Velho's EFMM complex, free per the Prefeitura (Dec/2026), with a DIVERGENT operating day between sources (Saturdays × alternate Sundays, recorded side by side — check the PVH+ app before going). Guajará's Historical Museum is reported CLOSED/abandoned for 6+ years (Jan/2026 report; Wikipedia still lists it as a museum in use — divergence recorded, the 2026 evidence governs), so the 1912 station enters as an EXTERIOR visit only, with no interior/hours promise. Porto Velho is nearly all FREE (EFMM complex, museum via free Sympla ticket, Três Caixas D'Água, both markets, cathedral, Rondon memorial); the only paid tour, the Madeira boat ride, has ONLY divergent guide estimates (R$ 40 × R$ 80, possibly different products, no official operator price) and enters preco: null with the divergence recorded — the aggregator's R$ 10.73 was excluded by the base as incompatible. Cacoal Selva Park EXISTS AND OPERATES (official site active, SETUR-RO): guests have the water park included, walk-in ticket unpublished → sob consulta. EXCLUDED by the base itself: 'Cachoeira dos Três Tombos' and 'Cachoeira das Araras' (Vilhena — NOT confirmed in any source consulted on 12/12/2026; a viral video with images from other places was debunked by locals, and NONE of its images/attractions were used), Cachoeira do Protázio (Cacoal — name only in one guide, unconfirmed), Cascata do Rio Tapanã (name only), Vilhena's 'Lagoa Azul' (it lies in Mato Grosso), the Guajará museum interior (closed), the EFMM as an intercity line (deactivated 1972), Ji-Paraná's Hostel D'Avila (health/social lodging, outside the tourist cut) and the cities' motels. The Paiter Cultural Space (Cacoal) sits INSIDE the Sete de Setembro Indigenous Land — it enters as a cultural reference with the mandatory authorization/mediation caveat, never as an open-door tour. The base carries NO sellable fishing tour and NO Madeira/Mamoré fishing/defeso rules in this round — no fishing rule was invented (pendency). Divergences are recorded side by side, never resolved by fiat (L'acordes address BR-364 8250 × Rua Guanabara 219; Hotel Porto Madeira's two addresses; Slaviero's three diárias; Simoni's two addresses in Ji-Paraná; Hotel Colorado's street number 3586 × 3570 in Vilhena; the EFMM schedules; the boat prices). Lodging rates: NONE is an official closed rate — Porto Velho 13/13 carry some published value (11 guide 'a partir de' + 1 platform date price), Guajará-Mirim 1/8, Ji-Paraná 0/10, Cacoal 1/10 (aggregator), Vilhena 1/10 (aggregator average); the rest enter 'sob consulta'. External ratings always carry their review count; 0–5 ratings with a count are converted ×2 with the conversion declared in fonteNota; 0–10 ratings published WITHOUT a count (all the Pé na Estrada Booking snapshots for Ji-Paraná and Vilhena) enter with aval: null and the warning in fonteNota; samples the base itself disqualifies ('não usar como nota consolidada' — Porto Madeira Google 5.0/5 in 4, Pousada Tropical 5.0/5 in 2, Hotel Paraná 5.0/5 in 1) are recorded in the ficha text but not launched; restaurant prices shown in visit videos (Simoni's, La Varanda) are recorded as visit prices, never as official menus (ticket: null). WhatsApp numbers are stored only where the source labels them as WhatsApp (Guajará Pousada, Pousada Tropical, Cacoal Selva Park, Hotel Amazonas de Cacoal's second number, Bar e Restaurante da Neide, Sabor da Roça). The collection hit the search rate limit (HTTP 429) mid-round — the complementary Places/Booking round in a closed date is mandatory before commercial use and is pendency nº 1. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for RO — no destination media in this load (extra care for Vilhena: debunked fake images circulate), and no official priced menus (RO_MENUS empty; the Casarão do Peixe Goomer menu is cited by the source but was NOT opened). Guarded by the 'rondonia_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadRondonia(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -7713,6 +7876,7 @@ export const Actions = {
           ...GODF_PENDENCIAS,
           ...MT_PENDENCIAS,
           ...MS_PENDENCIAS,
+          ...RO_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
