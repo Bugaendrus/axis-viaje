@@ -23,9 +23,11 @@ getClientToken,
 isHereExpression,
 inputCls,
 setClientToken,
+useGuestGate,
 type Catalog,
 type Client,
 type GoNow,
+type GuestId,
 type Hotel,
 type TripResult,
 } from "./ui";
@@ -1843,14 +1845,35 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
   const [error, setError] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
 
+  const guestGate = useGuestGate();
+
   const contact = useMutation({
-    mutationFn: (channel: "whatsapp" | "reserva" | "site" | "telefone" | "email") =>
-      api.registerContact({ token, hotelId: hotel.id, channel, checkin: checkin || null, checkout: checkout || null }),
+    mutationFn: (vars: { channel: "whatsapp" | "reserva" | "site" | "telefone" | "email"; guest: GuestId | null }) =>
+      api.registerContact({
+        token,
+        hotelId: hotel.id,
+        channel: vars.channel,
+        checkin: checkin || null,
+        checkout: checkout || null,
+        guestName: vars.guest?.name ?? null,
+        guestWhats: vars.guest?.whats ?? null,
+      }),
     onError: () => setError("Não consegui registrar o contato agora. Ele continua disponível — tente de novo em instantes."),
   });
 
   const openContact = (channel: "whatsapp" | "reserva" | "site" | "telefone" | "email") => {
-    contact.mutate(channel, {
+    // Logged in: the server links the record to the account by itself.
+    // Visitor: one light identification ask (name + WhatsApp) before the
+    // first contact — never a gate; declining registers as a visitor.
+    if (token) {
+      fireContact(channel, null);
+      return;
+    }
+    guestGate.gate((guest) => fireContact(channel, guest), "a pousada");
+  };
+
+  const fireContact = (channel: "whatsapp" | "reserva" | "site" | "telefone" | "email", guest: GuestId | null) => {
+    contact.mutate({ channel, guest }, {
       onSuccess: (res) => {
         if (!res.ok) {
           setError(res.error ?? "Não consegui registrar o contato.");
@@ -2003,6 +2026,7 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
           </a>
         )}
       </div>
+      {guestGate.prompt}
       <p className="mt-2 text-xs text-[var(--dim)]">
         Reserva direta com a casa, sem intermediário.
       </p>
