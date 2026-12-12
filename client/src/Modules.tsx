@@ -151,7 +151,11 @@ function TourCard({ tour, token, destName, onGoNow }: { tour: Tour; token: strin
           </button>
         </div>
         <div className="shrink-0 text-right">
-          <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{tour.notaAxis.toFixed(1)}</p>
+          {tour.notaAxis !== null ? (
+            <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{tour.notaAxis.toFixed(1)}</p>
+          ) : (
+            <p className="font-display text-xl font-bold text-[var(--accent-2)]">Em coleta</p>
+          )}
           <p className="text-xs text-[var(--dim)]">Nota AXIS</p>
         </div>
       </div>
@@ -425,7 +429,11 @@ function RestaurantCard({
           </button>
         </div>
         <div className="shrink-0 text-right">
-          <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{estab.notaAxis.toFixed(1)}</p>
+          {estab.notaAxis !== null ? (
+            <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{estab.notaAxis.toFixed(1)}</p>
+          ) : (
+            <p className="font-display text-xl font-bold text-[var(--accent-2)]">Em coleta</p>
+          )}
           <p className="text-xs text-[var(--dim)]">Nota AXIS</p>
         </div>
       </div>
@@ -1017,7 +1025,7 @@ export function ItinerarySection({
                 kind: "restaurante",
                 refId: r.id,
                 title: `${label} — ${r.name}`,
-                subtitle: r.menu.length > 0 ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis.toFixed(1)}` : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis.toFixed(1)}`,
+                subtitle: r.menu.length > 0 ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}` : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
                 cost: r.ticket === null ? null : Math.round(r.ticket * peopleNum * 100) / 100,
                 site: r.site,
                 whats: r.whats,
