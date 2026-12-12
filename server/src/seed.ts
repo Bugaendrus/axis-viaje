@@ -11,6 +11,7 @@
 import { PE_DESTINATIONS, PE_DEST_MEDIA, PE_ESTABLISHMENTS, PE_HOTELS, PE_MENUS, PE_TOURS } from "./seed-pe";
 import { AL_DEST_MEDIA, AL_DESTINATIONS, AL_ESTABLISHMENTS, AL_HOTELS, AL_HOTELS_2, AL_MENUS, AL_TOURS } from "./seed-al";
 import { BA_DEST_MEDIA, BA_DESTINATIONS, BA_ESTABLISHMENTS, BA_HOTELS, BA_HOTELS_2, BA_HOTELS_3, BA_MENUS, BA_TOURS } from "./seed-ba";
+import { CE_DEST_MEDIA, CE_DESTINATIONS, CE_ESTABLISHMENTS, CE_HOTELS, CE_HOTELS_2, CE_HOTELS_3, CE_MENUS, CE_TOURS } from "./seed-ce";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3675,6 +3676,39 @@ SEED.microMacro["ba-caraiva"] = "nordeste";
 SEED.microMacro["ba-ilheus"] = "nordeste";
 SEED.microMacro["ba-itacare"] = "nordeste";
 SEED.microMacro["ba-marau"] = "nordeste";
+
+// Ceará base (12/12/2026, see seed-ce.ts): Fortaleza, Aquiraz/Porto das
+// Dunas, Jericoacoara, Camocim, Canoa Quebrada, Beberibe, Cumbuco and
+// Flecheiras/Mundaú extend the catalog on a fresh seed. On an
+// already-seeded database the loadCearaBase action applies the same load.
+for (const dest of CE_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, CE_HOTELS, CE_HOTELS_2, CE_HOTELS_3);
+Object.assign(SEED.establishments, CE_ESTABLISHMENTS);
+Object.assign(SEED.tours, CE_TOURS);
+for (const [destId, groups] of Object.entries(CE_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, CE_DEST_MEDIA);
+SEED.microLabels["ce-fortaleza"] = "Ceará — Fortaleza";
+SEED.microLabels["ce-aquiraz"] = "Ceará — Aquiraz e Porto das Dunas";
+SEED.microLabels["ce-jericoacoara"] = "Ceará — Jericoacoara";
+SEED.microLabels["ce-camocim"] = "Ceará — Camocim";
+SEED.microLabels["ce-canoa-quebrada"] = "Ceará — Canoa Quebrada";
+SEED.microLabels["ce-beberibe"] = "Ceará — Beberibe";
+SEED.microLabels["ce-cumbuco"] = "Ceará — Cumbuco";
+SEED.microLabels["ce-flecheiras"] = "Ceará — Flecheiras e Mundaú";
+SEED.microMacro["ce-fortaleza"] = "nordeste";
+SEED.microMacro["ce-aquiraz"] = "nordeste";
+SEED.microMacro["ce-jericoacoara"] = "nordeste";
+SEED.microMacro["ce-camocim"] = "nordeste";
+SEED.microMacro["ce-canoa-quebrada"] = "nordeste";
+SEED.microMacro["ce-beberibe"] = "nordeste";
+SEED.microMacro["ce-cumbuco"] = "nordeste";
+SEED.microMacro["ce-flecheiras"] = "nordeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
