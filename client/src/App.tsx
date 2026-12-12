@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
-import { MapViewer } from "@hatch/space-sdk/map";
-import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
-import type { Actions } from "../../server/src/actions";
+import { SafeAreaTopScrim, MapViewer } from "./compat";
+import { FIELDS } from "./fields";
 import { api } from "./api";
 import {
 BrandFooter,
@@ -36,8 +34,6 @@ import { InstallAppSection } from "./pwa";
 import { OwnerSection } from "./Owner";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection } from "./Modules";
 import { suggestLocalidades } from "./localidades";
-
-const FIELDS = actionFields<typeof Actions>();
 
 const SNAPSHOT_NOTE =
   "Preços de voo com snapshot: Decolar, consultados em 10/12/2026 para a janela de 12–16/02/2027 saindo de Fortaleza. Diárias: snapshot Agoda e fontes oficiais, mesma consulta. Para outras origens, tempos e custos são estimados pela distância — confira sempre no contato direto.";
