@@ -104,6 +104,11 @@ export const establishments = pgTable("establishments", {
   rExt: doublePrecision("r_ext"),
   nAval: integer("n_aval"),
   fonteNota: text("fonte_nota"),
+  // Google Places recollection (12/12/2026): the place id matched by the
+  // owner-triggered recollection and the Places price level (0–4), which
+  // feeds O_perfil when the ficha has no published ticket.
+  priceLevel: integer("price_level"),
+  placesId: text("places_id"),
   ticket: doublePrecision("ticket"),
   parceiro: integer("parceiro").notNull().default(0),
   voucher: text("voucher"),
