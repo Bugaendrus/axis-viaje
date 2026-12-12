@@ -22,6 +22,7 @@ import { ES_DEST_MEDIA, ES_DESTINATIONS, ES_ESTABLISHMENTS, ES_ESTABLISHMENTS_2,
 import { RNEXP_HOTELS } from "./seed-rn-exp";
 import { RNREST_ESTABS } from "./seed-rn-rest";
 import { PR_DEST_MEDIA, PR_DESTINATIONS, PR_ESTABLISHMENTS, PR_ESTABLISHMENTS_2, PR_ESTABLISHMENTS_3, PR_HOTELS, PR_HOTELS_2, PR_HOTELS_3, PR_HOTELS_4, PR_HOTELS_5, PR_MENUS, PR_TOURS, PR_TOURS_2, PR_TOURS_3 } from "./seed-pr";
+import { SC_DEST_MEDIA, SC_DESTINATIONS, SC_ESTABLISHMENTS, SC_ESTABLISHMENTS_2, SC_ESTABLISHMENTS_3, SC_ESTABLISHMENTS_4, SC_ESTABLISHMENTS_5, SC_ESTABLISHMENTS_6, SC_HOTELS, SC_HOTELS_2, SC_HOTELS_3, SC_HOTELS_4, SC_HOTELS_5, SC_HOTELS_6, SC_MENUS, SC_TOURS, SC_TOURS_2, SC_TOURS_3, SC_TOURS_4, SC_TOURS_5, SC_TOURS_6 } from "./seed-sc";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4115,6 +4116,75 @@ SEED.microMacro["pr-tibagi"] = "sul";
 SEED.microMacro["pr-prudentopolis"] = "sul";
 SEED.microMacro["pr-londrina"] = "sul";
 SEED.microMacro["pr-maringa"] = "sul";
+
+// Santa Catarina load — the capital/island (Florianópolis), the north
+// coast (Balneário Camboriú, Itajaí, Penha, Itapema e Porto Belo,
+// Bombinhas), the Vale do Itajaí and the north (Blumenau, Pomerode,
+// Joinville, São Francisco do Sul), the serra (Urubici, São Joaquim) and
+// the south (Garopaba, Imbituba e Praia do Rosa, Laguna): the SECOND
+// load of the South. On an already-seeded database the insert-only
+// loadSantaCatarina action applies the same load (marker
+// "santacatarina_v1", normalized-name dedupe inside each destination —
+// nothing is deleted or overwritten). All sc-* micros map to the "sul"
+// macro. NOTE the id: "pnh" for Penha ("pen" is Penedo e Itatiaia/RJ);
+// "fln" for Florianópolis collides with nothing (no pre-existing SC
+// destination exists in the seed). Verified fee facts: Bombinhas HAS a
+// visitor preservation fee IN FORCE in the season (15/11/2026–
+// 15/04/2027: R$ 40/car, LC 185/2013) — it is charged per vehicle/plate,
+// not per person, so it stays out of the per-destination fees and is
+// recorded in the Bombinhas fichas/pendências; the Ilha do Campeche
+// summer landing fee (R$ 35/person, Portaria Floram 046/2026) lives in
+// the tour ficha; Parque Nacional de São Joaquim entry is FREE with
+// online vehicle booking + printed authorization pickup in Urubici;
+// Garopaba/Imbituba/Laguna have NO visitor fee in force (Garopaba's
+// Selo Turístico applies only to excursion vehicles); right-whale
+// season is JULY–NOVEMBER — never promise sightings in December. 33 of
+// the 171 lodgings enter "sob consulta" (Joinville is the weakest
+// destination: only 2 of 11 with a published rate). No photos were
+// collected for Santa Catarina — no destination media in this load, and
+// no official priced menus (SC_MENUS is empty).
+for (const dest of SC_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, SC_HOTELS, SC_HOTELS_2, SC_HOTELS_3, SC_HOTELS_4, SC_HOTELS_5, SC_HOTELS_6);
+Object.assign(SEED.establishments, SC_ESTABLISHMENTS, SC_ESTABLISHMENTS_2, SC_ESTABLISHMENTS_3, SC_ESTABLISHMENTS_4, SC_ESTABLISHMENTS_5, SC_ESTABLISHMENTS_6);
+Object.assign(SEED.tours, SC_TOURS, SC_TOURS_2, SC_TOURS_3, SC_TOURS_4, SC_TOURS_5, SC_TOURS_6);
+for (const [destId, groups] of Object.entries(SC_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, SC_DEST_MEDIA);
+SEED.microLabels["sc-florianopolis"] = "Santa Catarina — Florianópolis";
+SEED.microLabels["sc-balneario-camboriu"] = "Santa Catarina — Balneário Camboriú";
+SEED.microLabels["sc-itajai"] = "Santa Catarina — Itajaí";
+SEED.microLabels["sc-penha"] = "Santa Catarina — Penha";
+SEED.microLabels["sc-itapema-porto-belo"] = "Santa Catarina — Itapema e Porto Belo";
+SEED.microLabels["sc-bombinhas"] = "Santa Catarina — Bombinhas";
+SEED.microLabels["sc-blumenau"] = "Santa Catarina — Blumenau";
+SEED.microLabels["sc-pomerode"] = "Santa Catarina — Pomerode";
+SEED.microLabels["sc-joinville"] = "Santa Catarina — Joinville";
+SEED.microLabels["sc-sao-francisco-do-sul"] = "Santa Catarina — São Francisco do Sul";
+SEED.microLabels["sc-urubici"] = "Santa Catarina — Urubici";
+SEED.microLabels["sc-sao-joaquim"] = "Santa Catarina — São Joaquim";
+SEED.microLabels["sc-garopaba"] = "Santa Catarina — Garopaba";
+SEED.microLabels["sc-imbituba-praia-do-rosa"] = "Santa Catarina — Imbituba e Praia do Rosa";
+SEED.microLabels["sc-laguna"] = "Santa Catarina — Laguna";
+SEED.microMacro["sc-florianopolis"] = "sul";
+SEED.microMacro["sc-balneario-camboriu"] = "sul";
+SEED.microMacro["sc-itajai"] = "sul";
+SEED.microMacro["sc-penha"] = "sul";
+SEED.microMacro["sc-itapema-porto-belo"] = "sul";
+SEED.microMacro["sc-bombinhas"] = "sul";
+SEED.microMacro["sc-blumenau"] = "sul";
+SEED.microMacro["sc-pomerode"] = "sul";
+SEED.microMacro["sc-joinville"] = "sul";
+SEED.microMacro["sc-sao-francisco-do-sul"] = "sul";
+SEED.microMacro["sc-urubici"] = "sul";
+SEED.microMacro["sc-sao-joaquim"] = "sul";
+SEED.microMacro["sc-garopaba"] = "sul";
+SEED.microMacro["sc-imbituba-praia-do-rosa"] = "sul";
+SEED.microMacro["sc-laguna"] = "sul";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
