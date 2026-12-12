@@ -10,6 +10,7 @@
 
 import { PE_DESTINATIONS, PE_DEST_MEDIA, PE_ESTABLISHMENTS, PE_HOTELS, PE_MENUS, PE_TOURS } from "./seed-pe";
 import { AL_DEST_MEDIA, AL_DESTINATIONS, AL_ESTABLISHMENTS, AL_HOTELS, AL_HOTELS_2, AL_MENUS, AL_TOURS } from "./seed-al";
+import { BA_DEST_MEDIA, BA_DESTINATIONS, BA_ESTABLISHMENTS, BA_HOTELS, BA_HOTELS_2, BA_HOTELS_3, BA_MENUS, BA_TOURS } from "./seed-ba";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3639,6 +3640,41 @@ SEED.microMacro["al-japaratinga"] = "nordeste";
 SEED.microMacro["al-milagres"] = "nordeste";
 SEED.microMacro["al-barra"] = "nordeste";
 SEED.microMacro["al-piranhas"] = "nordeste";
+
+// Bahia base (12/12/2026, see seed-ba.ts): Salvador, Morro de São Paulo,
+// Porto Seguro, Arraial d'Ajuda, Trancoso, Caraíva, Ilhéus, Itacaré and
+// Maraú/Barra Grande extend the catalog on a fresh seed. On an
+// already-seeded database the loadBahiaBase action applies the same load.
+for (const dest of BA_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, BA_HOTELS, BA_HOTELS_2, BA_HOTELS_3);
+Object.assign(SEED.establishments, BA_ESTABLISHMENTS);
+Object.assign(SEED.tours, BA_TOURS);
+for (const [destId, groups] of Object.entries(BA_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, BA_DEST_MEDIA);
+SEED.microLabels["ba-salvador"] = "Bahia — Salvador";
+SEED.microLabels["ba-morro"] = "Bahia — Morro de São Paulo";
+SEED.microLabels["ba-porto-seguro"] = "Bahia — Porto Seguro";
+SEED.microLabels["ba-arraial"] = "Bahia — Arraial d'Ajuda";
+SEED.microLabels["ba-trancoso"] = "Bahia — Trancoso";
+SEED.microLabels["ba-caraiva"] = "Bahia — Caraíva";
+SEED.microLabels["ba-ilheus"] = "Bahia — Ilhéus";
+SEED.microLabels["ba-itacare"] = "Bahia — Itacaré";
+SEED.microLabels["ba-marau"] = "Bahia — Maraú e Barra Grande";
+SEED.microMacro["ba-salvador"] = "nordeste";
+SEED.microMacro["ba-morro"] = "nordeste";
+SEED.microMacro["ba-porto-seguro"] = "nordeste";
+SEED.microMacro["ba-arraial"] = "nordeste";
+SEED.microMacro["ba-trancoso"] = "nordeste";
+SEED.microMacro["ba-caraiva"] = "nordeste";
+SEED.microMacro["ba-ilheus"] = "nordeste";
+SEED.microMacro["ba-itacare"] = "nordeste";
+SEED.microMacro["ba-marau"] = "nordeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
