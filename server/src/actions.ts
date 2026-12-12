@@ -3813,17 +3813,36 @@ async function internalPlacesHere(
     });
   };
 
-  for (const { row: e, coords } of estabs) {
-    push(e.name, e.destId, e.endereco, coords, null, [], e.placesId, false);
-  }
+  // As hospedagens são resolvidas PRIMEIRO: quando uma hospedagem e um
+  // estabelecimento são a mesma casa no mesmo ponto (a pousada e o
+  // restaurante dela, com nome casando), quem representa a casa é a
+  // hospedagem — o estabelecimento nem entra na lista. Isso precisa
+  // acontecer aqui, antes da mescla com o Google: na mescla, os dois
+  // candidatos empatam em distância e a deduplicação manteria o primeiro
+  // da fila (o estabelecimento), e o nome exibido seria o do restaurante
+  // da pousada, não o da pousada (diagnóstico de 12/12/2026, reproduzido
+  // localmente com a seed real).
+  const hotels: { row: (typeof hotelRows)[number]; coords: { lat: number; lon: number } }[] = [];
   for (const h of hotelRows) {
     let coords = coordsOf(h.destId, h.name, h.lat, h.lon);
     if (!coords) {
       const sibling = estabs.find((x) => x.row.destId === h.destId && placesNameMatch(h.name, x.row.name));
       if (sibling) coords = sibling.coords;
     }
-    if (!coords) continue;
+    if (coords) hotels.push({ row: h, coords });
+  }
+  for (const { row: h, coords } of hotels) {
     push(h.name, h.destId, h.endereco, coords, "lodging", ["lodging"], h.placesId, true);
+  }
+  for (const { row: e, coords } of estabs) {
+    const represented = hotels.some(
+      (h) =>
+        h.row.destId === e.destId &&
+        placesNameMatch(h.row.name, e.name) &&
+        haversineKm(h.coords, coords) * 1000 <= 30,
+    );
+    if (represented) continue;
+    push(e.name, e.destId, e.endereco, coords, null, [], e.placesId, false);
   }
   return out;
 }
@@ -5670,8 +5689,25 @@ export const Actions = {
       const merged: PlaceHereCandidate[] = [];
       for (const cand of [...internal, ...google]) {
         const idx = merged.findIndex((m) => samePlace(m, cand));
-        if (idx === -1) merged.push(cand);
-        else if (cand.distanceM < (merged[idx] as PlaceHereCandidate).distanceM) merged[idx] = cand;
+        if (idx === -1) {
+          merged.push(cand);
+          continue;
+        }
+        const kept = merged[idx] as PlaceHereCandidate;
+        // A mesma casa nas duas fontes vale um registro só. Quem
+        // representa a casa é a hospedagem quando só um dos dois é
+        // hospedagem (a pousada, não o restaurante dela); entre iguais,
+        // fica o pino mais próximo. A distância guardada é a do pino mais
+        // próximo dos dois — é a distância honesta até a casa.
+        const winner =
+          cand.lodging !== kept.lodging
+            ? cand.lodging
+              ? cand
+              : kept
+            : cand.distanceM < kept.distanceM
+              ? cand
+              : kept;
+        merged[idx] = { ...winner, distanceM: Math.min(cand.distanceM, kept.distanceM) };
       }
 
       const places = merged
