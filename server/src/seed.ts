@@ -20,6 +20,7 @@ import { RJ_DEST_MEDIA, RJ_DESTINATIONS, RJ_ESTABLISHMENTS, RJ_ESTABLISHMENTS_2,
 import { MG_DEST_MEDIA, MG_DESTINATIONS, MG_ESTABLISHMENTS, MG_ESTABLISHMENTS_2, MG_ESTABLISHMENTS_3, MG_HOTELS, MG_HOTELS_2, MG_HOTELS_3, MG_HOTELS_4, MG_HOTELS_5, MG_HOTELS_6, MG_MENUS, MG_TOURS, MG_TOURS_2, MG_TOURS_3 } from "./seed-mg";
 import { ES_DEST_MEDIA, ES_DESTINATIONS, ES_ESTABLISHMENTS, ES_ESTABLISHMENTS_2, ES_ESTABLISHMENTS_3, ES_HOTELS, ES_HOTELS_2, ES_HOTELS_3, ES_HOTELS_4, ES_HOTELS_5, ES_MENUS, ES_TOURS, ES_TOURS_2, ES_TOURS_3 } from "./seed-es";
 import { RNEXP_HOTELS } from "./seed-rn-exp";
+import { RNREST_ESTABS } from "./seed-rn-rest";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4028,6 +4029,30 @@ SEED.microMacro["es-sao-mateus"] = "sudeste";
 // round (rule of the round).
 for (const [destId, hotels] of Object.entries(RNEXP_HOTELS)) {
   SEED.hotels[destId] = [...(SEED.hotels[destId] ?? []), ...hotels];
+}
+
+// Carga de restaurantes do RN (12/12/2026) — 179 NEW establishments for
+// the five EXISTING Rio Grande do Norte destinations (tou 15, nat 61,
+// pip 38, gos 41, mar 24), collected 12/12/2026 in
+// dados_reais_2027-02-12/restaurantes_*.md. The arrays are APPENDED to
+// the destinations' establishment lists, never assigned: the base rows
+// stay untouched. On an already-seeded database the insert-only
+// loadRestaurantesRN action applies the same houses with
+// normalized-name dedupe (marker "restaurantes_rn_v1") and then the 10
+// completions of RNREST_UPDATES (collected fields only — coords for
+// Ponta do Pirambu, Candieiro, Buji Bar and Parrachos Praia Clube, so
+// they enter the radius search; rating+volume for Camarões, Mangai,
+// Tábua de Carne and O Pajé; contacts for Amô and Caxangá). Rating and
+// review count always travel together with the source labeled per
+// ficha (Google or TripAdvisor, 12/12/2026); the Places recollection
+// standardizes later. Coordinates only where the collection file
+// brings them — houses without coordinates stay out of the radius
+// search and are listed as pendencies. Closed/excluded houses from the
+// files are NOT loaded. Restaurante Recanto do Farol (Touros): NO
+// coordinate imported and the ficha is NOT touched — the collection
+// did not locate that house in Touros; Adelci will say where it is.
+for (const [destId, estabs] of Object.entries(RNREST_ESTABS)) {
+  SEED.establishments[destId] = [...(SEED.establishments[destId] ?? []), ...estabs];
 }
 
 // Confirmed coordinates for restaurants seeded before the radius search

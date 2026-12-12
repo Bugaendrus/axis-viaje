@@ -30,6 +30,7 @@ import { RJ_PENDENCIAS } from "./seed-rj";
 import { MG_PENDENCIAS } from "./seed-mg";
 import { ES_PENDENCIAS } from "./seed-es";
 import { RNEXP_DEST_IDS, RNEXP_HOTELS, RNEXP_PENDENCIAS } from "./seed-rn-exp";
+import { RNREST_DEST_IDS, RNREST_ESTABS, RNREST_PENDENCIAS, RNREST_UPDATES } from "./seed-rn-rest";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -3011,6 +3012,94 @@ async function loadExpansaoRN(db: Db): Promise<{
   return { loaded: true, destinations: RNEXP_DEST_IDS.length, hotels };
 }
 
+// loadRestaurantesRN: restaurant load of the five EXISTING Rio Grande
+// do Norte destinations (Natal "nat", Praia da Pipa/Tibau do Sul "pip",
+// São Miguel do Gostoso "gos", Touros "tou", Maracajaú "mar"): 179 new
+// establishments collected on 12/12/2026 in
+// dados_reais_2027-02-12/restaurantes_*.md (tou 15, nat 61, pip 38,
+// gos 41, mar 24). Like the +50 expansion this load is INSERT-ONLY:
+// the destinations already exist with curated rows, so nothing is
+// deleted or overwritten (owner edits are preserved) — a house is
+// inserted only when its normalized name (lowercase, no diacritics,
+// non-alphanumerics collapsed) is not already present in that
+// destination; the dedupe also applies within the incoming list.
+// Rating and review count always travel together with the source
+// labeled per ficha (Google or TripAdvisor, 12/12/2026); the Places
+// recollection standardizes later. Coordinates only where the
+// collection brings them — houses without coordinates stay out of the
+// radius search and are listed as pendencies in the Owner Area.
+// After the inserts, the 10 COMPLETIONS of RNREST_UPDATES are applied
+// to fichas that were already in the app (collected fields only, never
+// overwriting an existing value with an empty one): rating+volume for
+// Camarões, Mangai, Tábua de Carne and O Pajé; coordinates for Ponta
+// do Pirambu, Candieiro, Buji Bar and Parrachos Praia Clube (they
+// enter the radius search); site for Amô; phone for Caxangá.
+// Restaurante Recanto do Farol (Touros) is deliberately NOT touched:
+// the collection did not locate that house in Touros — pendency only.
+// Guarded by the "restaurantes_rn_v1" settings marker; the number of
+// applied completions is returned so the owner sees what changed.
+async function loadRestaurantesRN(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  establishments: number;
+  updates: number;
+}> {
+  const marker = await getSetting(db, "restaurantes_rn_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, establishments: 0, updates: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let establishments = 0;
+  for (const destId of RNREST_DEST_IDS) {
+    const existing = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    const seen = new Set(existing.map((e) => normalizeName(e.name)));
+    const rows: ReturnType<typeof seedEstabRow>[] = [];
+    for (const e of RNREST_ESTABS[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push(seedEstabRow(destId, e));
+    }
+    if (rows.length > 0) await db.insert(schema.establishments).values(rows);
+    establishments += rows.length;
+  }
+  let updates = 0;
+  for (const u of RNREST_UPDATES) {
+    const rows = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, u.destId));
+    const target = rows.find((r) => normalizeName(r.name) === normalizeName(u.nome));
+    if (!target) continue;
+    const patch: Partial<typeof schema.establishments.$inferInsert> = {};
+    if (u.patch.rExt != null) patch.rExt = u.patch.rExt;
+    if (u.patch.nAval != null) patch.nAval = u.patch.nAval;
+    if (u.patch.fonteNota != null) patch.fonteNota = u.patch.fonteNota;
+    if (u.patch.ticket != null) patch.ticket = u.patch.ticket;
+    if (u.patch.site != null) patch.site = u.patch.site;
+    if (u.patch.whats != null) patch.whats = u.patch.whats;
+    if (u.patch.tel != null) patch.tel = u.patch.tel;
+    if (u.patch.email != null) patch.email = u.patch.email;
+    if (u.patch.endereco != null) patch.endereco = u.patch.endereco;
+    if (u.patch.lat != null) patch.lat = u.patch.lat;
+    if (u.patch.lon != null) patch.lon = u.patch.lon;
+    if (Object.keys(patch).length === 0) continue;
+    await db.update(schema.establishments).set(patch).where(eq(schema.establishments.id, target.id));
+    updates += 1;
+  }
+  await setSetting(db, "restaurantes_rn_v1", new Date().toISOString());
+  return { loaded: true, destinations: RNREST_DEST_IDS.length, establishments, updates };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -3438,6 +3527,7 @@ export const Actions = {
         await loadMinasGerais(db);
         await loadEspiritoSanto(db);
         await loadExpansaoRN(db);
+        await loadRestaurantesRN(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -3548,6 +3638,13 @@ export const Actions = {
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
+      // The fresh seed already contains the 179 new RN restaurants (they
+      // were appended to SEED.establishments), but the base fichas do NOT
+      // carry the 10 collected completions — so, unlike the state loads,
+      // the marker is NOT set here: loadRestaurantesRN runs, dedupe-skips
+      // every new house, applies the completions and sets the marker
+      // itself.
+      await loadRestaurantesRN(db);
       const loaded = await seedToursMenus(db);
       ctx.invalidateQueries();
       return {
@@ -3965,6 +4062,32 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadExpansaoRN(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadRestaurantesRNBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Rio Grande do Norte restaurant collection of 12/12/2026 (179 new establishments for the five EXISTING destinations Natal, Praia da Pipa/Tibau do Sul, São Miguel do Gostoso, Touros and Maracajaú; rating and review count always together with the source labeled per ficha — Google or TripAdvisor, 12/12/2026; coordinates only where the collection brings them, so houses without coordinates stay out of the radius search and are listed as pendencies; closed/excluded houses from the collection files are NOT loaded). Nothing is deleted or overwritten: a house is inserted only when its normalized name is not already present in the destination, so owner edits and the curated base rows are preserved. The load also applies the 10 collected completions to fichas already in the app (rating+volume for Camarões, Mangai, Tábua de Carne and O Pajé; coordinates for Ponta do Pirambu, Candieiro, Buji Bar and Parrachos Praia Clube, which enter the radius search; site for Amô; phone for Caxangá) — collected fields only, never overwriting an existing value with an empty one, and the response reports how many completions were applied. Restaurante Recanto do Farol (Touros) is NOT touched: the collection did not locate that house in Touros. Guarded by a settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      establishments: z.number(),
+      updates: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      establishments: number;
+      updates: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadRestaurantesRN(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -6103,6 +6226,7 @@ export const Actions = {
           ...MG_PENDENCIAS,
           ...ES_PENDENCIAS,
           ...RNEXP_PENDENCIAS,
+          ...RNREST_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
