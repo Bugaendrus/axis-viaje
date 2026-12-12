@@ -189,6 +189,20 @@ import seCanRioImg from "./assets/se-can-rio.jpg";
 import seCanNavegacaoImg from "./assets/se-can-navegacao.jpg";
 import seCanMaxImg from "./assets/se-can-max.jpg";
 import seCanUsinaImg from "./assets/se-can-usina.jpg";
+import piPhbDeltaImg from "./assets/pi-phb-delta.jpg";
+import piPhbGuarasImg from "./assets/pi-phb-guaras.jpg";
+import piPhbPortoBarcasImg from "./assets/pi-phb-porto-barcas.jpg";
+import piPhbPortinhoImg from "./assets/pi-phb-portinho.jpg";
+import piBgrPraiaImg from "./assets/pi-bgr-praia.jpg";
+import piBgrPorDoSolImg from "./assets/pi-bgr-por-do-sol.jpg";
+import piLcoCoqueiroImg from "./assets/pi-lco-coqueiro.jpg";
+import piLcoMacapaImg from "./assets/pi-lco-macapa.jpg";
+import piTheEncontroImg from "./assets/pi-the-encontro.jpg";
+import piThePonteImg from "./assets/pi-the-ponte.jpg";
+import piTheKarnakImg from "./assets/pi-the-karnak.jpg";
+import piTheMuseuImg from "./assets/pi-the-museu.jpg";
+import piTheSaoBeneditoImg from "./assets/pi-the-sao-benedito.jpg";
+import piTheTheatroImg from "./assets/pi-the-theatro.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -325,6 +339,20 @@ export const IMAGES: Record<string, string> = {
   "se-can-navegacao.jpg": seCanNavegacaoImg,
   "se-can-max.jpg": seCanMaxImg,
   "se-can-usina.jpg": seCanUsinaImg,
+  "pi-phb-delta.jpg": piPhbDeltaImg,
+  "pi-phb-guaras.jpg": piPhbGuarasImg,
+  "pi-phb-porto-barcas.jpg": piPhbPortoBarcasImg,
+  "pi-phb-portinho.jpg": piPhbPortinhoImg,
+  "pi-bgr-praia.jpg": piBgrPraiaImg,
+  "pi-bgr-por-do-sol.jpg": piBgrPorDoSolImg,
+  "pi-lco-coqueiro.jpg": piLcoCoqueiroImg,
+  "pi-lco-macapa.jpg": piLcoMacapaImg,
+  "pi-the-encontro.jpg": piTheEncontroImg,
+  "pi-the-ponte.jpg": piThePonteImg,
+  "pi-the-karnak.jpg": piTheKarnakImg,
+  "pi-the-museu.jpg": piTheMuseuImg,
+  "pi-the-sao-benedito.jpg": piTheSaoBeneditoImg,
+  "pi-the-theatro.jpg": piTheTheatroImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,
