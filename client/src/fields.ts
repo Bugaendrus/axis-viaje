@@ -1024,17 +1024,17 @@ export const FIELDS: FieldsMap = {
     "mapbox": {
       "name": "mapbox",
       "maxLength": 400,
-      "required": true
+      "required": false
     },
     "googlePlaces": {
       "name": "googlePlaces",
       "maxLength": 400,
-      "required": true
+      "required": false
     },
     "duffel": {
       "name": "duffel",
       "maxLength": 400,
-      "required": true
+      "required": false
     }
   },
   "refreshPrices": {},

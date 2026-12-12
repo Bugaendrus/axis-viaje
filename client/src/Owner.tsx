@@ -560,6 +560,7 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
           preços usam os snapshots coletados.
         </p>
         <form
+          noValidate
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
