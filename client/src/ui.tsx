@@ -893,6 +893,137 @@ export function useGuestGate() {
   return { gate, prompt };
 }
 
+// ---------------------------------------------------------------------------
+// "Você está em: <estabelecimento>" — identification of the establishment
+// at the person's GPS position (owner request, 12/12/2026). When the app
+// resolves the GPS, the placeHere server action looks for commerce around
+// the point (~120 m); when the nearest establishment is within ~60 m, the
+// origin label names IT ("Você está em: Pousada Bugaendrus Paradise —
+// Touros/RN") instead of the street address. In a residence — no commerce
+// glued to the coordinates — the label stays the reverse-geocoded place
+// name, exactly as before.
+//
+// GOLDEN RULE: the identification changes ONLY the displayed label. The
+// coordinates used by every calculation (distances, routes, radius) are
+// always the raw GPS ones — the point never "sticks" to the establishment.
+//
+// Usage in a surface that resolves GPS (search origin, "Restaurantes
+// perto de você", "Ir agora"):
+//   const placeHere = usePlaceHere();
+//   ...after the position arrives, alongside the reverse geocode:
+//   const found = await placeHere.identify(coords);
+//   const label = found ? placeHereLabel(found) : reverseLabel;
+//   ...and render <PlaceSwitcher candidates={placeHere.candidates}
+//   current={placeHere.place} onPick={...} /> under the location label,
+//   with an onPick that applies the new label to the surface's own state.
+export type PlaceHerePlace = Awaited<ReturnType<typeof api.placeHere>>["places"][number];
+
+/** Display label of an establishment: "Nome — Cidade/UF" (the city part
+ * only when the server could read it from the address). */
+export function placeHereLabel(place: PlaceHerePlace): string {
+  return place.cityUf ? `${place.name} — ${place.cityUf}` : place.name;
+}
+
+// The nearest candidate names where the person is only when it is really
+// glued to the point: up to ~60 m. Beyond that (or with no candidate) the
+// surface keeps the reverse-geocoded place name.
+const PLACE_HERE_MAX_M = 60;
+
+export function usePlaceHere() {
+  const [candidates, setCandidates] = useState<PlaceHerePlace[]>([]);
+  const [picked, setPicked] = useState<PlaceHerePlace | null>(null);
+  const seqRef = useRef(0);
+
+  const reset = () => {
+    seqRef.current += 1;
+    setCandidates([]);
+    setPicked(null);
+  };
+
+  // Asks the server who is around this point. Resolves with the
+  // establishment that names the position (nearest within ~60 m) or null
+  // when there is none — the caller then falls back to the reverse label.
+  // Any failure also resolves null: identifying the place is a courtesy,
+  // never an error on screen.
+  const identify = async (coords: { lat: number; lon: number }): Promise<PlaceHerePlace | null> => {
+    const seq = ++seqRef.current;
+    setPicked(null);
+    try {
+      const res = await api.placeHere(coords);
+      if (seq !== seqRef.current) return null;
+      setCandidates(res.places);
+      const nearest = res.places[0] ?? null;
+      return nearest && nearest.distanceM <= PLACE_HERE_MAX_M ? nearest : null;
+    } catch {
+      if (seq === seqRef.current) setCandidates([]);
+      return null;
+    }
+  };
+
+  const auto = candidates[0] && candidates[0].distanceM <= PLACE_HERE_MAX_M ? candidates[0] : null;
+  const place = picked ?? auto;
+
+  // Manual switch ("Está em outro lugar?"): changes only the label — the
+  // surface applies the returned label to its own state; coordinates in
+  // use stay the GPS ones.
+  const pick = (candidate: PlaceHerePlace): string => {
+    setPicked(candidate);
+    return placeHereLabel(candidate);
+  };
+
+  return { candidates, place, label: place ? placeHereLabel(place) : null, identify, pick, reset };
+}
+
+// The discreet switcher shown under the location label when 2+
+// establishments are glued to the position (a shopping mall, a commerce
+// street): the nearest one is presented as "where you are", and one tap on
+// "Está em outro lugar?" lists the neighbors to switch the label.
+export function PlaceSwitcher({
+  candidates,
+  current,
+  onPick,
+}: {
+  candidates: PlaceHerePlace[];
+  current: PlaceHerePlace | null;
+  onPick: (place: PlaceHerePlace) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!current || candidates.length < 2) return null;
+  return (
+    <div className="mt-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="text-sm text-[var(--dim)] underline decoration-dotted underline-offset-4"
+      >
+        Está em outro lugar?
+      </button>
+      {open && (
+        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Estabelecimentos próximos da sua posição">
+          {candidates.map((c) => {
+            const isCurrent = current.name === c.name && current.lat === c.lat && current.lng === c.lng;
+            return (
+              <button
+                key={`${c.name}-${c.lat}-${c.lng}`}
+                type="button"
+                aria-pressed={isCurrent}
+                onClick={() => {
+                  onPick(c);
+                  setOpen(false);
+                }}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium ${isCurrent ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)]"}`}
+              >
+                {c.name} · a {c.distanceM} m
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const inputCls =
   "w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none";
 
