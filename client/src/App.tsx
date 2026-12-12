@@ -506,6 +506,10 @@ function SearchSection({
   // toggle only guides the examples — the same box understands both ways.
   const [destMode, setDestMode] = useState<"regiao" | "destino">("regiao");
   const [microText, setMicroText] = useState("");
+  // Label of the destination suggestion the client clicked, kept only while
+  // the box still shows exactly that label: the search then sends it as an
+  // explicit pick (pickedText), resolved by exact destination name.
+  const [pickedDestText, setPickedDestText] = useState<string | null>(null);
   const [teto, setTeto] = useState("6000");
   const [diarias, setDiarias] = useState("4");
   const [motivation, setMotivation] = useState("descanso");
@@ -662,6 +666,7 @@ function SearchSection({
         originLon: gpsOverride ? gpsOverride.lon : originMode === "gps" ? (gps?.lon ?? null) : null,
         macro,
         microText,
+        pickedText: pickedDestText !== null && microText === pickedDestText ? pickedDestText : null,
         teto: Number(teto) || 0,
         diarias: Number(diarias) || 0,
         motivation,
@@ -926,6 +931,7 @@ function SearchSection({
                 value={microText}
                 onChange={(e) => {
                   setMicroText(e.target.value);
+                  setPickedDestText(null);
                   setSuggestOpen(true);
                 }}
                 onFocus={() => setSuggestOpen(true)}
@@ -946,6 +952,7 @@ function SearchSection({
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setMicroText(sg.label);
+                        setPickedDestText(sg.label);
                         setSuggestOpen(false);
                       }}
                     >

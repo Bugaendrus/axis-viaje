@@ -26,7 +26,7 @@ export interface FieldsMap {
   logoutClient: { token: FieldProps };
   ownerRevokeClientSessions: { token: FieldProps; clientId: FieldProps };
   updateClientProfile: { token: FieldProps; name: FieldProps; whatsapp: FieldProps; homeCity: FieldProps; motivation: FieldProps; profile: FieldProps };
-  searchTrip: { token: FieldProps; originId: FieldProps; originLabel: FieldProps; originLat: FieldProps; originLon: FieldProps; macro: FieldProps; microText: FieldProps; teto: FieldProps; diarias: FieldProps; motivation: FieldProps; profile: FieldProps; transport: FieldProps; evRange: FieldProps; evConsumption: FieldProps };
+  searchTrip: { token: FieldProps; originId: FieldProps; originLabel: FieldProps; originLat: FieldProps; originLon: FieldProps; macro: FieldProps; microText: FieldProps; pickedText: FieldProps; teto: FieldProps; diarias: FieldProps; motivation: FieldProps; profile: FieldProps; transport: FieldProps; evRange: FieldProps; evConsumption: FieldProps };
   searchHotels: { query: FieldProps };
   listHotels: { destId: FieldProps; profile: FieldProps; pinHotelId: FieldProps };
   requestMoreOptions: { token: FieldProps; destId: FieldProps; profile: FieldProps; note: FieldProps };
@@ -224,6 +224,10 @@ export const FIELDS: FieldsMap = {
       "name": "microText",
       "maxLength": 120,
       "required": true
+    },
+    "pickedText": {
+      "name": "pickedText",
+      "maxLength": 120
     },
     "teto": {
       "name": "teto",
