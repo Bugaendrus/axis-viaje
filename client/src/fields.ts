@@ -49,6 +49,7 @@ export interface FieldsMap {
   loadPernambucoBase: Record<string, never>;
   loadAlagoasBase: Record<string, never>;
   suggestLocalities: { query: FieldProps };
+  airportPlaces: { iata: FieldProps; mapsName: FieldProps; lat: FieldProps; lng: FieldProps; category: FieldProps };
   nearbyRestaurants: { lat: FieldProps; lon: FieldProps; placeText: FieldProps; radiusKm: FieldProps; ticketBand: FieldProps };
   ownerDeleteEstablishment: { token: FieldProps; id: FieldProps };
   ownerSaveMenuItem: { token: FieldProps; id: FieldProps; establishmentId: FieldProps; nome: FieldProps; descricao: FieldProps; preco: FieldProps; categoria: FieldProps; ordem: FieldProps };
@@ -69,6 +70,13 @@ export const FIELDS: FieldsMap = {
   "loadAlagoasBase": {},
   "suggestLocalities": {
     "query": { "name": "query", "minLength": 2, "maxLength": 80, "required": true }
+  },
+  "airportPlaces": {
+    "iata": { "name": "iata", "minLength": 3, "maxLength": 4, "required": true },
+    "mapsName": { "name": "mapsName", "minLength": 2, "maxLength": 80, "required": true },
+    "lat": { "name": "lat", "type": "number", "min": -90, "max": 90, "required": true },
+    "lng": { "name": "lng", "type": "number", "min": -180, "max": 180, "required": true },
+    "category": { "name": "category", "required": true }
   },
   "nearbyRestaurants": {
     "lat": { "name": "lat", "type": "number", "min": -90, "max": 90 },
