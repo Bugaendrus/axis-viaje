@@ -234,6 +234,11 @@ export const reservationRecords = pgTable("reservation_records", {
   code: text("code").notNull(),
   clientId: integer("client_id"),
   clientName: text("client_name"),
+  // WhatsApp of whoever made the contact: the registered client's number
+  // when logged in, or the light identification (name + WhatsApp) a visitor
+  // chose to leave at the contact moment — never a gate (owner rule,
+  // 12/12/2026: every contact registers, identification is asked, not forced).
+  clientWhats: text("client_whats"),
   // kind: hospedagem (hotel), passeio (tour) or restaurante (table). The
   // hotel_name column holds the item name snapshot for every kind.
   kind: text("kind", { enum: ["hospedagem", "passeio", "restaurante"] })
