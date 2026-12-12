@@ -46,6 +46,22 @@ function clamp01(x: number): number {
   return Math.max(0, Math.min(1, x));
 }
 
+// Non-finite guard for values read back from the database into validated
+// responses. The SC incident of 12/12/2026: a text note stored in the
+// flight-snapshot field made the evaluation produce iamx = NaN; the search
+// row was saved with best_score = NaN and, from then on, ownerData's zod
+// response rejected the whole payload (NaN is not a valid z.number()) —
+// the owner login "silently" bounced back to the empty form. A NaN or
+// infinite number is not panel data: nullable fields read it as null and
+// sums read it as zero.
+function finiteOrNull(x: number | null | undefined): number | null {
+  return x !== null && x !== undefined && Number.isFinite(x) ? x : null;
+}
+
+function finiteOrZero(x: number | null | undefined): number {
+  return x !== null && x !== undefined && Number.isFinite(x) ? x : 0;
+}
+
 function havKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
   const R = 6371;
   const la1 = (a.lat * Math.PI) / 180;
@@ -5085,8 +5101,12 @@ export const Actions = {
         profile: args.profile,
         transport: args.transport,
         bestDestId: best?.d.id ?? null,
-        bestScore: best ? Math.round(best.score.iamx * 1000) / 1000 : null,
-        bestVerdict: best?.score.status ?? null,
+        // A non-finite iamx means the evaluation failed for the best
+        // destination: record "no valid best" instead of persisting NaN,
+        // which later poisons every validated read of the searches table
+        // (ownerData incident, 12/12/2026).
+        bestScore: best && Number.isFinite(best.score.iamx) ? Math.round(best.score.iamx * 1000) / 1000 : null,
+        bestVerdict: best && Number.isFinite(best.score.iamx) ? best.score.status : null,
       });
       ctx.invalidateQueries();
 
@@ -6579,7 +6599,7 @@ export const Actions = {
       const hasFoto = (mediaJson: string | null) => parseMedia(mediaJson).some((m) => m.kind === "foto");
       const sumBy = (status: string) =>
         Math.round(
-          records.filter((r) => r.status === status).reduce((a, r) => a + (r.commissionValue ?? 0), 0) * 100,
+          records.filter((r) => r.status === status).reduce((a, r) => a + finiteOrZero(r.commissionValue), 0) * 100,
         ) / 100;
       // Funnel: acessos -> cadastrados -> pesquisas -> contatos/reservas.
       // Full counts (not the limited lists above), by period. "Hoje" starts
@@ -6665,8 +6685,8 @@ export const Actions = {
           eventTime: r.eventTime,
           people: r.people,
           nights: r.nights,
-          total: r.total,
-          commissionValue: r.commissionValue,
+          total: finiteOrNull(r.total),
+          commissionValue: finiteOrNull(r.commissionValue),
           voucherCode: r.voucherCode,
           status: r.status,
           createdAt: r.createdAt.toISOString(),
@@ -6679,7 +6699,7 @@ export const Actions = {
           teto: s.teto,
           diarias: s.diarias,
           bestDestId: s.bestDestId,
-          bestScore: s.bestScore,
+          bestScore: finiteOrNull(s.bestScore),
           bestVerdict: s.bestVerdict,
           createdAt: s.createdAt.toISOString(),
         })),
@@ -6701,7 +6721,7 @@ export const Actions = {
           nights: i.nights,
           motivation: i.motivation,
           teto: i.teto,
-          totalEstimado: i.totalEstimado,
+          totalEstimado: finiteOrNull(i.totalEstimado),
           createdAt: i.createdAt.toISOString(),
         })),
         destinations: destinations.map((d) => ({
