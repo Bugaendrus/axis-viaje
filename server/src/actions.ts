@@ -302,12 +302,75 @@ const clientSchema = z.object({
   createdAt: z.string(),
 });
 
-async function clientFromToken(ctx: Ctx, token: string | null | undefined): Promise<ClientRow | null> {
+// ---------------------------------------------------------------------------
+// Persistent login (owner requirement, 11/12/2026): after signing up or
+// signing in, the client STAYS signed in on that device — no e-mail/password
+// on every visit. The session token (never the password) is what the client
+// stores; on the server each session lasts 30 days and is renewed on use
+// (sliding expiry: once half the validity has passed, a validated use pushes
+// the expiry back to a full 30 days). An expired session is deleted on
+// validation. The client ends a session with "Sair" (logoutClient deletes
+// the server row); the owner can revoke every session of a client from the
+// Owner Area (ownerRevokeClientSessions). The Owner Area only ever sees
+// technical facts about sessions (counts, last use, expiry) — never tokens.
+
+const SESSION_TTL_MS = 30 * 24 * 3600_000;
+const SESSION_RENEW_AFTER_MS = SESSION_TTL_MS / 2;
+const SESSION_TOUCH_MS = 3600_000;
+
+type SessionRow = typeof schema.sessions.$inferSelect;
+
+/** Creates a fresh 30-day persistent session for a client and returns its token. */
+async function createClientSession(db: Db, clientId: number): Promise<string> {
+  const token = newToken();
+  const now = new Date();
+  await db.insert(schema.sessions).values({
+    token,
+    clientId,
+    createdAt: now,
+    lastSeenAt: now,
+    expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+  });
+  return token;
+}
+
+/**
+ * Validates a session token: returns the live session row, or null when the
+ * token is unknown or expired (expired rows are deleted here). On a valid
+ * use it stamps lastSeenAt (throttled to one write per hour) and renews the
+ * 30-day expiry once half of it has elapsed. Legacy rows (expiresAt null,
+ * created before the persistent-login rule) receive their first 30-day
+ * expiry instead of being cut off.
+ */
+async function validSession(ctx: Ctx, token: string | null | undefined): Promise<SessionRow | null> {
   if (!token) return null;
   const db = ctx.db<typeof schema>();
-  const sessions = await db.select().from(schema.sessions).where(eq(schema.sessions.token, token));
-  const session = sessions[0];
+  const rows = await db.select().from(schema.sessions).where(eq(schema.sessions.token, token));
+  const session = rows[0];
   if (!session) return null;
+  const now = Date.now();
+  if (session.expiresAt && session.expiresAt.getTime() <= now) {
+    await db.delete(schema.sessions).where(eq(schema.sessions.token, token));
+    return null;
+  }
+  const patch: Partial<{ lastSeenAt: Date; expiresAt: Date }> = {};
+  if (!session.lastSeenAt || now - session.lastSeenAt.getTime() >= SESSION_TOUCH_MS) {
+    patch.lastSeenAt = new Date(now);
+  }
+  if (!session.expiresAt || session.expiresAt.getTime() - now <= SESSION_RENEW_AFTER_MS) {
+    patch.expiresAt = new Date(now + SESSION_TTL_MS);
+  }
+  if (patch.lastSeenAt || patch.expiresAt) {
+    await db.update(schema.sessions).set(patch).where(eq(schema.sessions.token, token));
+    return { ...session, ...patch };
+  }
+  return session;
+}
+
+async function clientFromToken(ctx: Ctx, token: string | null | undefined): Promise<ClientRow | null> {
+  const session = await validSession(ctx, token);
+  if (!session) return null;
+  const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.clients).where(eq(schema.clients.id, session.clientId));
   return rows[0] ?? null;
 }
@@ -1137,6 +1200,59 @@ async function applySeedMedia(db: Db): Promise<void> {
   await setSetting(db, "media_seed_v1", new Date().toISOString());
 }
 
+// Cover repair (11/12/2026): the cover img/alt of a destination are
+// seed-owned fields — the owner edits galleries through media, never the
+// cover — so a cover recorded wrong by an older seed is repaired to the
+// seed cover on every catalog load. This is what fixes the João Pessoa
+// card that showed the street of Gramado. A destination gallery that
+// carries ANOTHER destination's cover photo (and that photo is not part
+// of this destination's own seed gallery) is likewise wrong data, not an
+// owner edit, and is rebuilt from the seed gallery.
+async function fixDestinationCovers(db: Db): Promise<void> {
+  const rows = await db.select().from(schema.destinations);
+  const seedById = new Map(SEED.destinations.map((d) => [d.id, d]));
+  for (const row of rows) {
+    const seedDest = seedById.get(row.id);
+    if (!seedDest) continue;
+    if (seedDest.img && (row.img !== seedDest.img || row.alt !== (seedDest.alt ?? null))) {
+      await db
+        .update(schema.destinations)
+        .set({ img: seedDest.img, alt: seedDest.alt ?? null })
+        .where(eq(schema.destinations.id, row.id));
+    }
+    const seedGallery = SEED.destMedia[row.id] ?? [];
+    const seedAssets = new Set(seedGallery.map((m) => m.asset).filter(Boolean));
+    const media = parseMedia(row.mediaJson);
+    const hasForeignCover = media.some(
+      (m) =>
+        m.asset !== null &&
+        !seedAssets.has(m.asset) &&
+        SEED.destinations.some((d) => d.id !== row.id && d.img === m.asset),
+    );
+    if (hasForeignCover && seedGallery.length > 0) {
+      await db
+        .update(schema.destinations)
+        .set({ mediaJson: JSON.stringify(seedGallery) })
+        .where(eq(schema.destinations.id, row.id));
+      continue;
+    }
+    // João Pessoa's old gallery opened with "hero.jpg", the disputed
+    // panorama that was also its old cover — not a verified photo of the
+    // city. When it is still there, the gallery is rebuilt from the seed
+    // gallery (verified Tambaú/orla/Jacaré photos, credited).
+    if (
+      row.id === "jpa" &&
+      seedGallery.length > 0 &&
+      media.some((m) => m.asset === "hero.jpg")
+    ) {
+      await db
+        .update(schema.destinations)
+        .set({ mediaJson: JSON.stringify(seedGallery) })
+        .where(eq(schema.destinations.id, row.id));
+    }
+  }
+}
+
 function publicTour(t: TourRow, ticketBand: number) {
   const s = notaTour(t, ticketBand);
   return {
@@ -1237,8 +1353,16 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
 async function applyEstabCoords(db: Db): Promise<number> {
   let filled = 0;
   for (const e of await db.select().from(schema.establishments)) {
-    if (e.lat !== null && e.lon !== null) continue;
     const seed = (SEED.establishments[e.destId] ?? []).find((s) => s.nome === e.name);
+    // A published address the seed carries also backfills a row that has
+    // none yet (same fill-only-empty rule; an owner-typed address stays).
+    if (e.endereco === null && seed?.endereco) {
+      await db
+        .update(schema.establishments)
+        .set({ endereco: seed.endereco })
+        .where(eq(schema.establishments.id, e.id));
+    }
+    if (e.lat !== null && e.lon !== null) continue;
     const coords =
       seed?.lat != null && seed?.lon != null ? { lat: seed.lat, lon: seed.lon } : ESTAB_COORDS[`${e.destId}|${e.name}`];
     if (!coords) continue;
@@ -1741,6 +1865,7 @@ export const Actions = {
       if (existing.length > 0) {
         await applyBrandRename(db);
         await loadPernambuco(db);
+        await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
         await applyEstabCoords(db);
@@ -2019,8 +2144,7 @@ export const Actions = {
         })
         .returning();
       if (!inserted) throw new Error("registerClient: insert returned no rows");
-      const token = newToken();
-      await db.insert(schema.sessions).values({ token, clientId: inserted.id });
+      const token = await createClientSession(db, inserted.id);
       ctx.invalidateQueries();
       return { ok: true, error: null, token, client: publicClient(inserted) };
     },
@@ -2043,30 +2167,59 @@ export const Actions = {
       if (!client || !(await verifyPassword(args.password, client.passwordHash))) {
         return { ok: false, error: "E-mail ou senha não conferem. Confira e tente de novo.", token: null, client: null };
       }
-      const token = newToken();
-      await db.insert(schema.sessions).values({ token, clientId: client.id });
+      const token = await createClientSession(db, client.id);
       return { ok: true, error: null, token, client: publicClient(client) };
     },
   }),
 
   getSession: defineAction({
-    description: "Returns the signed-in client's public profile for a session token, or null.",
+    description:
+      "Returns the signed-in client's public profile for a persistent session token, or null when the session is unknown, expired or revoked. A valid call renews the session's 30-day expiry on use and reports when it currently expires, so the client can show the person they stay signed in.",
     request: z.object({ token: z.string().max(200) }),
-    response: z.object({ client: clientSchema.nullable() }),
+    response: z.object({
+      client: clientSchema.nullable(),
+      sessionExpiresAt: z.string().nullable(),
+    }),
     async handler(ctx, args) {
-      const client = await clientFromToken(ctx, args.token);
-      return { client: client ? publicClient(client) : null };
+      const session = await validSession(ctx, args.token);
+      if (!session) return { client: null, sessionExpiresAt: null };
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.clients).where(eq(schema.clients.id, session.clientId));
+      const client = rows[0];
+      if (!client) return { client: null, sessionExpiresAt: null };
+      return {
+        client: publicClient(client),
+        sessionExpiresAt: session.expiresAt ? session.expiresAt.toISOString() : null,
+      };
     },
   }),
 
   logoutClient: defineAction({
-    description: "Ends a client session on the server.",
+    description: "Ends a client session on the server (the 'Sair' button): the token is deleted, so the next visit asks for e-mail and password again.",
     request: z.object({ token: z.string().max(200) }),
     response: okResponse,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       await db.delete(schema.sessions).where(eq(schema.sessions.token, args.token));
       return { ok: true, error: null };
+    },
+  }),
+
+  ownerRevokeClientSessions: defineAction({
+    description:
+      "Owner-only: revokes every active session of one client on the server (all devices are signed out at their next use). Returns only how many sessions were revoked — session tokens are never exposed.",
+    request: z.object({ token: z.string().max(200), clientId: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), revoked: z.number() }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Sessão do proprietário inválida.", revoked: 0 };
+      }
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.sessions).where(eq(schema.sessions.clientId, args.clientId));
+      if (rows.length > 0) {
+        await db.delete(schema.sessions).where(eq(schema.sessions.clientId, args.clientId));
+      }
+      return { ok: true, error: null, revoked: rows.length };
     },
   }),
 
@@ -2711,7 +2864,7 @@ export const Actions = {
 
   nearbyRestaurants: defineAction({
     description:
-      "Finds catalog restaurants around where the person is — GPS coordinates ('onde eu estou') or a typed place/address geocoded server-side — within the chosen radius (2, 5 or 10 km), nearest first with the Nota AXIS on each card, its distance, published menu and direct contacts; also returns the nearest catalog houses beyond the radius so an empty result still says how far the closest registered house is.",
+      "Finds catalog restaurants around where the person is — GPS coordinates ('onde eu estou') or a typed place/address geocoded server-side — STRICTLY within the chosen radius (2, 5 or 10 km): every catalog house with confirmed coordinates participates, the filter uses the real (unrounded) distance, and no house outside the radius is ever returned as a result. Houses without confirmed coordinates never enter. Also returns, separately and only as information, the nearest houses beyond the radius so an empty result can say how far the closest registered house is — the client never renders those as options inside the radius.",
     request: z.object({
       lat: z.number().min(-90).max(90).nullable(),
       lon: z.number().min(-180).max(180).nullable(),
@@ -2770,24 +2923,44 @@ export const Actions = {
         menuByEstab.set(m.establishmentId, list);
       }
       const destName = new Map(destinations.map((d) => [d.id, d.name]));
+      // Every catalog house with confirmed coordinates participates — the
+      // whole establishments table is read, with no per-destination subset.
+      // Houses without confirmed coordinates never enter the radius search
+      // (no estimated distance); they stay reachable from the destination
+      // page and are counted in semLocalizacao.
       const located = rows.filter(
         (e): e is EstabRow & { lat: number; lon: number } => e.lat !== null && e.lon !== null,
       );
       const withDistance = located
-        .map((e) => ({
-          ...publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? []),
-          distanceKm: Math.round(haversineKm(center, e) * 10) / 10,
-          destName: destName.get(e.destId) ?? e.destId,
-        }))
+        .map((e) => {
+          const rawKm = haversineKm(center, e);
+          return {
+            ...publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? []),
+            // Display value (1 decimal). The radius filter below uses the
+            // raw distance, never this rounded one — a house at 2,04 km
+            // does NOT pass a 2 km radius just because it displays "2,0".
+            distanceKm: Math.round(rawKm * 10) / 10,
+            rawKm,
+            destName: destName.get(e.destId) ?? e.destId,
+          };
+        })
         // Nearest first; the Nota AXIS breaks ties and helps choose.
-        .sort((a, b) => a.distanceKm - b.distanceKm || b.notaAxis - a.notaAxis);
+        .sort((a, b) => a.rawKm - b.rawKm || b.notaAxis - a.notaAxis);
+      // RIGID radius (owner correction, 12/12/2026): results are ONLY the
+      // houses whose real distance is within the chosen radius. Houses
+      // beyond it go solely to `nearest`, an information-only field the
+      // client uses to say how far the closest house is — never as cards
+      // inside the radius result (that fallback is what showed a house
+      // 75 km away in a 2 km search).
+      const inside = withDistance.filter((r) => r.rawKm <= args.radiusKm);
+      const outside = withDistance.filter((r) => r.rawKm > args.radiusKm);
       return {
         ok: true,
         error: null,
         center,
         radiusKm: args.radiusKm,
-        restaurants: withDistance.filter((r) => r.distanceKm <= args.radiusKm),
-        nearest: withDistance.slice(0, 3),
+        restaurants: inside.map(({ rawKm: _rawKm, ...r }) => r),
+        nearest: outside.slice(0, 3).map(({ rawKm: _rawKm, ...r }) => r),
         semLocalizacao: rows.length - located.length,
         totalCatalogo: rows.length,
       };
@@ -3557,6 +3730,16 @@ export const Actions = {
       ok: z.boolean(),
       error: z.string().nullable(),
       clients: z.array(clientSchema),
+      // Persistent-login technical facts per client (counts and dates only —
+      // session tokens are never returned anywhere).
+      clientSessions: z.array(
+        z.object({
+          clientId: z.number(),
+          activeSessions: z.number(),
+          lastSeenAt: z.string().nullable(),
+          expiresAt: z.string().nullable(),
+        }),
+      ),
       records: z.array(
         z.object({
           id: z.number(),
@@ -3699,6 +3882,7 @@ export const Actions = {
         ok: false,
         error: "Sessão do proprietário inválida. Entre de novo.",
         clients: [],
+        clientSessions: [],
         records: [],
         searches: [],
         optionRequests: [],
@@ -3762,6 +3946,27 @@ export const Actions = {
       const allSearches = await db.select().from(schema.searches);
       const allRecords = await db.select().from(schema.reservationRecords);
       const nowMs = Date.now();
+      // Persistent-login technical facts per client: how many sessions are
+      // still valid, when the client was last seen and when the longest
+      // session expires. Counts and dates only — never the tokens.
+      const sessionRows = await db.select().from(schema.sessions);
+      const sessionsByClient = new Map<number, { active: number; lastSeen: number | null; expires: number | null }>();
+      for (const s of sessionRows) {
+        const entry = sessionsByClient.get(s.clientId) ?? { active: 0, lastSeen: null, expires: null };
+        if (!s.expiresAt || s.expiresAt.getTime() > nowMs) entry.active += 1;
+        const seen = (s.lastSeenAt ?? s.createdAt).getTime();
+        if (entry.lastSeen === null || seen > entry.lastSeen) entry.lastSeen = seen;
+        if (s.expiresAt && (entry.expires === null || s.expiresAt.getTime() > entry.expires)) {
+          entry.expires = s.expiresAt.getTime();
+        }
+        sessionsByClient.set(s.clientId, entry);
+      }
+      const clientSessions = [...sessionsByClient.entries()].map(([clientId, e]) => ({
+        clientId,
+        activeSessions: e.active,
+        lastSeenAt: e.lastSeen !== null ? new Date(e.lastSeen).toISOString() : null,
+        expiresAt: e.expires !== null ? new Date(e.expires).toISOString() : null,
+      }));
       const fortalezaMidnight = (() => {
         const shifted = new Date(nowMs - 3 * 3600_000);
         shifted.setUTCHours(0, 0, 0, 0);
@@ -3803,6 +4008,7 @@ export const Actions = {
         ok: true,
         error: null,
         clients: clients.map(publicClient),
+        clientSessions,
         records: records.map((r) => ({
           id: r.id,
           code: r.code,
@@ -4411,7 +4617,7 @@ export const Actions = {
         "",
         "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         "CREATE TABLE IF NOT EXISTS clients (id SERIAL PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, whatsapp TEXT NOT NULL, home_city TEXT NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
-        "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, client_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, client_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL, expires_at TIMESTAMPTZ, last_seen_at TIMESTAMPTZ);",
         "CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT, media_json TEXT);",
         "CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, voucher TEXT, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT, media_json TEXT);",
         "CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, ticket DOUBLE PRECISION, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, cardapio_fonte TEXT, cardapio_url TEXT, media_json TEXT);",

@@ -144,8 +144,8 @@ export const SEED: SeedData = {
    "snapHrec": 6,
    "snapNote": "Não há voo direto FOR→JPA nesta janela. A volta mais barata pernoita em Recife; a 2ª opção (GOL+Azul, R$ 2.623) volta em 2h55 e derruba a fricção do retorno — confira no link de voos.",
    "transferH": 0,
-   "img": "hero.jpg",
-   "alt": "Orla de João Pessoa ao pôr do sol"
+   "img": "jpa-tambau.jpg",
+   "alt": "Praia de Tambaú, em João Pessoa, vista da orla com os quiosques e o mar"
   },
   {
    "id": "rec",
@@ -2696,6 +2696,7 @@ export const SEED: SeedData = {
     "voucher": "AXIS-BUGAENDRUS",
     "fluxo": 9,
     "pq": "A cozinha da Pousada Bugaendrus Paradise em Touros.",
+    "endereco": "R. Oceano Atlântico, 368, Carnaubinha, Touros/RN — CEP 59584-000",
     "site": "https://bugaendrus.com.br/",
     "whats": "5584994571001",
     "tel": "(84) 99457-1001",
@@ -2710,7 +2711,8 @@ export const SEED: SeedData = {
     "parceiro": true,
     "voucher": "AXIS-JOAIS",
     "fluxo": 7.5,
-    "pq": "Casa da pousada homônima, com ticket mais leve que a média local. Ressalva: na verificação de 11/12/2026, o Joais do Nordeste consta online como hospedagem (Rua Potengi, 06, Touros) e não foi localizado restaurante/cardápio próprio — confirmar com a casa antes de divulgar."
+    "pq": "Casa da pousada homônima, com ticket mais leve que a média local. Ressalva: na verificação de 11/12/2026, o Joais do Nordeste consta online como hospedagem (Rua Potengi, 06, Touros) e não foi localizado restaurante/cardápio próprio — confirmar com a casa antes de divulgar.",
+    "endereco": "Rua Potengi, 06, Touros/RN — CEP 59584-000"
    },
    {
     "nome": "Restaurante Recanto do Farol",
@@ -3532,7 +3534,8 @@ export const SEED: SeedData = {
  "estabMedia": {},
  "destMedia": {
   "jpa": [
-   { "kind": "foto", "asset": "hero.jpg", "credito": "Base de fotos Axis Viaje", "fonte": "Coleta da equipe Axis Viaje, 10/12/2026", "alt": "Orla de João Pessoa ao pôr do sol" },
+   { "kind": "foto", "asset": "jpa-tambau.jpg", "credito": "Rosanetur — CC BY 2.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Praia_de_Tamba%C3%BA,_Jo%C3%A3o_Pessoa_(PB).jpg", "alt": "Praia de Tambaú, em João Pessoa, vista da orla com os quiosques e o mar" },
+   { "kind": "foto", "asset": "jpa-orla.jpg", "credito": "Rosanetur — CC BY 2.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:Orla_de_Tamba%C3%BA-Cabo_Branco,_Jo%C3%A3o_Pessoa_(PB).jpg", "alt": "Orla de Tambaú em direção a Cabo Branco, em João Pessoa" },
    { "kind": "foto", "asset": "por-do-sol-jacare.jpg", "credito": "Ruy Carvalho — CC BY-SA 3.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:P%C3%B4r_do_Sol_Praia_do_Jacar%C3%A9_-_PB.jpg", "alt": "Pôr do sol na Praia do Jacaré" },
   ],
   "rec": [
@@ -3622,4 +3625,27 @@ export const ESTAB_COORDS: Record<string, { lat: number; lon: number }> = {
   "jpa|Canoa dos Camarões": { lat: -7.1093207, lon: -34.8247711 },
   "jpa|Bar do Cuscuz": { lat: -7.1365777, lon: -34.8196946 },
   "pip|Ponta do Pirambu": { lat: -6.1878564, lon: -35.0853974 },
+  // Geocoded 12/12/2026 from each house's published address (same method as
+  // the entries above) and checked against the locality — these houses now
+  // enter the radius search. Buji Bar (Maracajaú) and Patuá (Olinda) were
+  // NOT confirmed by the geocoder and stay out until the team confirms.
+  "gos|Candieiro Restaurante": { lat: -5.12287, lon: -35.63645 },
+  "gos|Idílico Beach Club": { lat: -5.12381, lon: -35.6313 },
+  "pip|Amô Restaurante": { lat: -6.23275, lon: -35.04245 },
+  "pip|Restaurante Caxangá": { lat: -6.22817, lon: -35.04763 },
+  // Touros (RN) — added 12/12/2026 after the owner, standing at the
+  // Bugaendrus, got an empty 5 km result: the Touros houses had never been
+  // located. Coordinates come from the owner's own collected base
+  // (base_hospedagens_litoral_norte_rn.md, Google Places, 10/12/2026),
+  // taken from each house's published address: Bugaendrus Paradise at
+  // R. Oceano Atlântico, 368, Carnaubinha, Touros/RN (official address of
+  // the pousada; the owner confirmed on site on 12/12/2026 that he was
+  // there, at approx. -5.2179, -35.4285 — the base point sits ~25 m from
+  // that confirmation) and Joais do Nordeste at Rua Potengi, 06, Touros/RN
+  // (address published on Agoda). Restaurante Recanto do Farol stays OUT:
+  // no reliable address for it in Touros/RN was found in the collected
+  // sources (only a homonym in Itapoá/SC) — it remains a pendency in the
+  // Owner Area until the team confirms where it is; no coordinate invented.
+  "tou|Restaurante da Pousada Bugaendrus": { lat: -5.217926, lon: -35.428712 },
+  "tou|Restaurante Joais do Nordeste": { lat: -5.210708, lon: -35.442139 },
 };

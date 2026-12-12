@@ -27,6 +27,14 @@ export const sessions = pgTable("sessions", {
   token: text("token").primaryKey(),
   clientId: integer("client_id").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  // Persistent login (owner requirement, 11/12/2026): a session lasts 30
+  // days and is renewed on use (sliding expiry). expiresAt null = legacy
+  // session created before this rule — it receives a 30-day expiry on its
+  // next successful validation instead of being cut off. lastSeenAt is the
+  // last validated use; the Owner Area shows only these technical facts
+  // (counts and dates), never the token itself.
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true, mode: "date" }),
 });
 
 export const settings = pgTable("settings", {
