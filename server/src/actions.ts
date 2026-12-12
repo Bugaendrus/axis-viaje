@@ -36,6 +36,7 @@ import { SC_PENDENCIAS } from "./seed-sc";
 import { RS_PENDENCIAS } from "./seed-rs";
 import { GODF_PENDENCIAS } from "./seed-godf";
 import { MT_PENDENCIAS } from "./seed-mt";
+import { MS_PENDENCIAS } from "./seed-ms";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2008,6 +2009,7 @@ const SC_DEST_IDS = ["fln", "bcb", "itj", "pnh", "ipb", "bom", "blu", "pom", "jo
 const RS_DEST_IDS = ["poa", "gra", "can", "npt", "ben", "gba", "cbs", "tor", "pel", "sma", "smm", "sja"] as const;
 const GODF_DEST_IDS = ["gyn", "anp", "pre", "cgo", "alp", "vsj", "cav", "cnv", "rqt", "bsb"] as const;
 const MT_DEST_IDS = ["cgb", "lev", "cdg", "nob", "pcn", "cac", "bdg", "afl"] as const;
+const MS_DEST_IDS = ["cgr", "ptp", "cor", "aqd", "mir", "bon", "jar", "bod"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -3735,6 +3737,130 @@ async function loadMatoGrosso(db: Db): Promise<{
   return { loaded: true, destinations: MT_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time load of the Mato Grosso do Sul catalog collected with
+ * source and date in
+ * ~/workspace/axis-travel/dados_reais_2027-02-12/base_matogrossodosul_bonito_bodoquena.md
+ * and base_matogrossodosul_pantanal_capital.md (12/12/2026).
+ * Insert-only, like every state load before it: a destination row
+ * is created only when absent; hotels, establishments and tours
+ * are inserted only when no row with the same normalized name
+ * exists in that destination — nothing is deleted or overwritten,
+ * so owner-edited fichas survive. ALL 8 destinations are NEW ids
+ * (Campo Grande, Ponta Porã, Corumbá, Aquidauana, Miranda, Bonito,
+ * Jardim, Bodoquena — the cut the collected base actually made:
+ * Ponta Porã and Miranda are their own destinations, and
+ * Anastácio has NO fichas in the base). Fee facts respected:
+ * Bonito/Jardim/Bodoquena tours run on the VOUCHER ÚNICO (Lei
+ * 695/1995 — agency-only sale, tabelado prices, no door sale);
+ * Bonito's TCA is R$ 15/person/day of tour since 20/12/2025
+ * (LC 162/2021 + Decreto 412/2025) and is the ONLY visitor fee
+ * launched (taxaDia 15 on Bonito only — its incidence on
+ * Jardim/Bodoquena-only days is NOT officially confirmed and is
+ * registered in MS_PENDENCIAS; NO municipal visitor fee was
+ * located for the other 7 municipalities, which is an honest
+ * "not located", never an invention); the Estrada Parque Pantanal
+ * has NO toll (the Porto da Manga ferry is paid separately, value
+ * not captured); the Caiman lodge's R$ 500/person "taxa ambiental"
+ * is the LODGE's private fee, never a destination fee. DATED
+ * FACTUAL ALERTS in the fichas: the MS PIRACEMA (IMASUL) runs
+ * 05/11–28/02 and prohibits ALL fishing, catch-and-release
+ * included — fishing is NOT sellable Nov–Feb and no fishing tour
+ * enters the offer; Lagoa Misteriosa is SUSPENDED in December
+ * (algae, mid-Oct to mid-Apr, per the attraction's own FAQ) and
+ * its two fichas carry the dated alert; December is FLOOD season
+ * in the Pantanal (no dry-season fauna promises; Onçafari
+ * sightings are never guaranteed). One establishment was EXCLUDED
+ * by the base itself: the Bonito restaurant "Zet's" has literally
+ * no data anywhere — existence unconfirmed, registered in
+ * MS_PENDENCIAS. Guarded by the "matogrossodosul_v1" setting; on a
+ * fresh seed the catalog is already in the SEED (see seed.ts) and
+ * the marker stays unset, exactly like the PR/SC/RS/GO+DF/MT
+ * state loads.
+ */
+async function loadMatoGrossoSul(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "matogrossodosul_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of MS_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "matogrossodosul_v1", new Date().toISOString());
+  return { loaded: true, destinations: MS_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -4441,6 +4567,7 @@ export const Actions = {
         await loadRioGrandeDoSul(db);
         await loadGoiasDf(db);
         await loadMatoGrosso(db);
+        await loadMatoGrossoSul(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -5151,6 +5278,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadMatoGrosso(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadMatoGrossoSulBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Mato Grosso do Sul catalog of 12/12/2026 (Centro-Oeste, macroregion 'centro-oeste'): 8 NEW destinations (Campo Grande, Ponta Porã, Corumbá, Aquidauana, Miranda, Bonito, Jardim and Bodoquena) with 95 lodgings, 59 establishments and 54 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_matogrossodosul_bonito_bodoquena.md and base_matogrossodosul_pantanal_capital.md. The cut follows the collected base: Ponta Porã and Miranda are their own destinations and Anastácio has NO fichas in the base (twin city of Aquidauana, not a separate destination). One listed establishment was EXCLUDED by the base itself: the Bonito restaurant 'Zet's' has literally no data anywhere (name, address, contact or rating) — existence unconfirmed, registered in MS_PENDENCIAS; Bonito therefore enters 8 of its 9 listed establishments. Fee facts respected: ALL Bonito/Jardim/Bodoquena tours run on the VOUCHER ÚNICO (Lei 695/1995 + Resolução COMTUR 09/1995 — sale ONLY through accredited agencies, tabelado baixa×alta prices, NO sale at the gate; transport and the TCA are NOT included); Bonito's TCA (Taxa de Conservação Ambiental, LC 162/2021 + Decreto 412/2025) is R$ 15/person/day of tour in force since 20/12/2025, paid online only, and is the ONLY visitor fee launched in this load (taxaDia 15 on Bonito only — its incidence on Jardim/Bodoquena-only tour days is NOT officially confirmed, so those destinations do NOT auto-charge it; the gap is registered in MS_PENDENCIAS); NO municipal visitor fee was located for Corumbá, Aquidauana, Miranda, Jardim, Bodoquena or Ponta Porã — an honest 'not located' status, never an invention; the Estrada Parque Pantanal is a public road with NO toll (the toll floated in 2019 was never charged; the Porto da Manga ferry is paid separately, value not captured); the Refúgio Ecológico Caiman's R$ 500/person 'taxa ambiental' is the LODGE's private fee, never a destination fee. DATED FACTUAL ALERTS in the fichas: the MS PIRACEMA (IMASUL) runs 05/11–28/02 (Paraná channel 01/11–28/02) and prohibits ALL fishing including catch-and-release — fishing is NOT sellable Nov–Feb, no fishing tour enters the offer, and the alerts sit on the affected fichas (San Francisco's piranha fishing, Aquidauana fazenda packages, the Corumbá boat ride); Lagoa Misteriosa is SUSPENDED in December 2026 (algae, mid-October to mid-April, per the attraction's official FAQ; release decided week by week) and both its fichas (flotation and diving) carry the dated alert; December is FLOOD season in the Pantanal — fauna disperses, Onçafari sightings are never guaranteed, fazenda programs switch to boats and Estrada Parque access turns 4x4/boat; the Balneário Municipal de Bonito closes when the Rio Formoso rises and the Balneário Prudente Corrêa (Bodoquena) was REOPENING in Dec/2026 after the November rains. Paraguay fichas (Hotel Casino Amambay, Shopping China, Cerro Corá park) enter under Ponta Porã MARKED as Paraguay, exactly as the base carries them, with the US$ 500/traveler land customs quota (Receita Federal, updated 27/11/2026) recorded. Pantanal fazenda prices are per-person/period PACKAGES with full board, recorded as packages in the fichas and NEVER converted into a diária. Divergences are recorded side by side, never resolved by fiat (Hotel Arte da Natureza R$ 545 × R$ 880; Aquário Natural tables; Estância Mimosa lunch; Cachoeiras Serra da Bodoquena baixa R$ 360 × R$ 340; Novotel Campo Grande). Lodgings without a published rate enter 'sob consulta' (Jardim 8/10 and Bodoquena 10/10 have none); external ratings always carry their review count, ratings without a count are not launched, and samples the base itself disqualifies (5,0/5 with 1–9 reviews) are recorded in the ficha text but not launched; WhatsApp numbers are stored only where the source labels them as WhatsApp. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for MS — no destination media in this load, and no official priced menus. Guarded by the 'matogrossodosul_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadMatoGrossoSul(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -7555,6 +7712,7 @@ export const Actions = {
           ...RS_PENDENCIAS,
           ...GODF_PENDENCIAS,
           ...MT_PENDENCIAS,
+          ...MS_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
