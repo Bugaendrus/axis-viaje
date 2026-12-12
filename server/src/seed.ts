@@ -17,6 +17,7 @@ import { PI_DEST_MEDIA, PI_DESTINATIONS, PI_ESTABLISHMENTS, PI_HOTELS, PI_HOTELS
 import { MA_DEST_MEDIA, MA_DESTINATIONS, MA_ESTABLISHMENTS, MA_HOTELS, MA_HOTELS_2, MA_HOTELS_3, MA_MENUS, MA_TOURS } from "./seed-ma";
 import { SP_DEST_MEDIA, SP_DESTINATIONS, SP_ESTABLISHMENTS, SP_ESTABLISHMENTS_2, SP_HOTELS, SP_HOTELS_2, SP_HOTELS_3, SP_MENUS, SP_TOURS, SP_TOURS_2 } from "./seed-sp";
 import { RJ_DEST_MEDIA, RJ_DESTINATIONS, RJ_ESTABLISHMENTS, RJ_ESTABLISHMENTS_2, RJ_HOTELS, RJ_HOTELS_2, RJ_HOTELS_3, RJ_HOTELS_4, RJ_HOTELS_5, RJ_MENUS, RJ_TOURS, RJ_TOURS_2 } from "./seed-rj";
+import { MG_DEST_MEDIA, MG_DESTINATIONS, MG_ESTABLISHMENTS, MG_ESTABLISHMENTS_2, MG_ESTABLISHMENTS_3, MG_HOTELS, MG_HOTELS_2, MG_HOTELS_3, MG_HOTELS_4, MG_HOTELS_5, MG_HOTELS_6, MG_MENUS, MG_TOURS, MG_TOURS_2, MG_TOURS_3 } from "./seed-mg";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3906,6 +3907,60 @@ SEED.microMacro["rj-paraty"] = "sudeste";
 SEED.microMacro["rj-angra-ilha-grande"] = "sudeste";
 SEED.microMacro["rj-penedo-itatiaia"] = "sudeste";
 SEED.microMacro["rj-visconde-de-maua"] = "sudeste";
+
+// Minas Gerais base (12/12/2026, see seed-mg.ts): the third Southeast
+// load — Belo Horizonte, the historic towns (Ouro Preto, Mariana,
+// Diamantina, Tiradentes, São João del-Rei), Inhotim/Brumadinho, the
+// Circuito das Águas and southern spas (Poços de Caldas, Araxá, São
+// Lourenço, Caxambu) and the lake/mountain destinations (Capitólio,
+// Serra do Cipó, Serra do Caraça, Lago de Furnas). Monte Verde does NOT
+// enter here (already live via the São Paulo load). On an
+// already-seeded database the loadMinasGeraisBase action applies the
+// same load. All mg-* micros map to the "sudeste" macro. NOTE the ids:
+// "mna" for Mariana ("mar" is Maracajaú) and "crc" for Serra do Caraça
+// ("car" is Caraíva, "crl" is Carolina).
+for (const dest of MG_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, MG_HOTELS, MG_HOTELS_2, MG_HOTELS_3, MG_HOTELS_4, MG_HOTELS_5, MG_HOTELS_6);
+Object.assign(SEED.establishments, MG_ESTABLISHMENTS, MG_ESTABLISHMENTS_2, MG_ESTABLISHMENTS_3);
+Object.assign(SEED.tours, MG_TOURS, MG_TOURS_2, MG_TOURS_3);
+for (const [destId, groups] of Object.entries(MG_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, MG_DEST_MEDIA);
+SEED.microLabels["mg-belo-horizonte"] = "Minas Gerais — Belo Horizonte";
+SEED.microLabels["mg-ouro-preto"] = "Minas Gerais — Ouro Preto";
+SEED.microLabels["mg-mariana"] = "Minas Gerais — Mariana";
+SEED.microLabels["mg-diamantina"] = "Minas Gerais — Diamantina";
+SEED.microLabels["mg-inhotim-brumadinho"] = "Minas Gerais — Inhotim e Brumadinho";
+SEED.microLabels["mg-tiradentes"] = "Minas Gerais — Tiradentes";
+SEED.microLabels["mg-sao-joao-del-rei"] = "Minas Gerais — São João del-Rei";
+SEED.microLabels["mg-pocos-de-caldas"] = "Minas Gerais — Poços de Caldas";
+SEED.microLabels["mg-araxa"] = "Minas Gerais — Araxá";
+SEED.microLabels["mg-sao-lourenco"] = "Minas Gerais — São Lourenço";
+SEED.microLabels["mg-caxambu"] = "Minas Gerais — Caxambu";
+SEED.microLabels["mg-capitolio"] = "Minas Gerais — Capitólio";
+SEED.microLabels["mg-serra-do-cipo"] = "Minas Gerais — Serra do Cipó";
+SEED.microLabels["mg-serra-do-caraca"] = "Minas Gerais — Serra do Caraça";
+SEED.microLabels["mg-lago-de-furnas"] = "Minas Gerais — Lago de Furnas";
+SEED.microMacro["mg-belo-horizonte"] = "sudeste";
+SEED.microMacro["mg-ouro-preto"] = "sudeste";
+SEED.microMacro["mg-mariana"] = "sudeste";
+SEED.microMacro["mg-diamantina"] = "sudeste";
+SEED.microMacro["mg-inhotim-brumadinho"] = "sudeste";
+SEED.microMacro["mg-tiradentes"] = "sudeste";
+SEED.microMacro["mg-sao-joao-del-rei"] = "sudeste";
+SEED.microMacro["mg-pocos-de-caldas"] = "sudeste";
+SEED.microMacro["mg-araxa"] = "sudeste";
+SEED.microMacro["mg-sao-lourenco"] = "sudeste";
+SEED.microMacro["mg-caxambu"] = "sudeste";
+SEED.microMacro["mg-capitolio"] = "sudeste";
+SEED.microMacro["mg-serra-do-cipo"] = "sudeste";
+SEED.microMacro["mg-serra-do-caraca"] = "sudeste";
+SEED.microMacro["mg-lago-de-furnas"] = "sudeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address

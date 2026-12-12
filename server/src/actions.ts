@@ -27,6 +27,7 @@ import { PI_PENDENCIAS } from "./seed-pi";
 import { MA_PENDENCIAS } from "./seed-ma";
 import { SP_PENDENCIAS } from "./seed-sp";
 import { RJ_PENDENCIAS } from "./seed-rj";
+import { MG_PENDENCIAS } from "./seed-mg";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -1737,6 +1738,7 @@ const PI_DEST_IDS = ["phb", "bgr", "lco", "the"] as const;
 const MA_DEST_IDS = ["slz", "alc", "brr", "sam", "ati", "crl"] as const;
 const SP_DEST_IDS = ["sao", "san", "gua", "ilh", "uba", "seb", "pgr", "cjo", "mve", "sap", "hol", "lin", "bro", "olp", "apa", "srq", "rib", "cps"] as const;
 const RJ_DEST_IDS = ["rio", "nit", "buz", "cfr", "arc", "saq", "rdo", "pet", "ter", "nfr", "par", "ang", "pen", "mau"] as const;
+const MG_DEST_IDS = ["bhz", "oup", "mna", "dia", "inh", "tir", "sjd", "poc", "arx", "slo", "cxb", "cap", "cip", "crc", "fur"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -2597,6 +2599,105 @@ async function loadRioDeJaneiro(db: Db): Promise<{
   return { loaded: true, destinations: RJ_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// loadMinasGerais: upserts each destination and swaps its catalog rows
+// for the collected base, guarded by the "minasgerais_v1" settings
+// marker so owner edits made after the load are never overwritten.
+// Monte Verde does NOT enter here (already live via the São Paulo
+// load). No municipal tourism tax exists in any of the 15 destinations
+// (official sources, 12/12/2026), so no destination fee is registered.
+// Inhotim's official ticket is R$ 65/32.50 (the institute's own FAQ
+// still showed R$ 60 — divergence recorded on the ficha); Mina da
+// Passagem is R$ 290 cash-only; the Caraça official table is R$ 35
+// weekdays / R$ 45 weekends-holidays (the Catas Altas city-hall page
+// still shows the superseded R$ 20/30 table); Serra do Cipó park entry
+// is FREE (ICMBio collection suspended) and Biribiri entry is FREE —
+// the Biribiri concession fee is only a bill, never a cost; the Maria
+// Fumaça has NO PRICE (operator changed to ABPF on 01/10/2026, the
+// only table found expired 30/10/2026); São Lourenço's Parque das
+// Águas has NO official number (guides diverge); Poços de Caldas uses
+// the Citur attraction table and the Codemge Thermas table (the R$ 52
+// × R$ 55 official divergence is on the ficha); Caxambu's Parque das
+// Águas is R$ 10/5 (Codemge 01/08/2025). The Ouro Preto–Mariana tourist
+// train (suspended until end-2028), the closed Igreja São Gonçalo
+// Garcia (SJDR) and the "Hotel Radium" (a ruin — tour only) are never
+// loaded as sellable items. Ids avoid collisions: "mna" (Mariana —
+// "mar" is Maracajaú), "crc" (Serra do Caraça — "car" is Caraíva,
+// "crl" is Carolina).
+async function loadMinasGerais(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "minasgerais_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of MG_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (!seedDest) continue;
+    const row = seedDestRow(seedDest);
+    const existingDest = await db
+      .select()
+      .from(schema.destinations)
+      .where(eq(schema.destinations.id, destId));
+    if (existingDest.length > 0) {
+      await db.update(schema.destinations).set(row).where(eq(schema.destinations.id, destId));
+    } else {
+      await db.insert(schema.destinations).values(row);
+    }
+    const oldEstabs = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    for (const e of oldEstabs) {
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, e.id));
+    }
+    await db.delete(schema.establishments).where(eq(schema.establishments.destId, destId));
+    await db.delete(schema.hotels).where(eq(schema.hotels.destId, destId));
+    await db.delete(schema.tours).where(eq(schema.tours.destId, destId));
+
+    const hotelRows = (SEED.hotels[destId] ?? []).map((h) => seedHotelRow(destId, h));
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const estabRows = (SEED.establishments[destId] ?? []).map((e) => seedEstabRow(destId, e));
+    const insertedEstabs =
+      estabRows.length > 0 ? await db.insert(schema.establishments).values(estabRows).returning() : [];
+    establishments += insertedEstabs.length;
+    const estabByName = new Map(insertedEstabs.map((e) => [e.name, e]));
+    for (const [key, items] of Object.entries(SEED.menus)) {
+      const [menuDest, estabName] = key.split("|");
+      if (menuDest !== destId || !estabName) continue;
+      const estab = estabByName.get(estabName);
+      if (!estab || items.length === 0) continue;
+      await db.insert(schema.menuItems).values(
+        items.map((m, i) => ({
+          establishmentId: estab.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += items.length;
+    }
+
+    const tourRows = (SEED.tours[destId] ?? []).map((t) => seedTourRow(destId, t));
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "minasgerais_v1", new Date().toISOString());
+  return { loaded: true, destinations: MG_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -2624,6 +2725,7 @@ export const Actions = {
         await loadMaranhao(db);
         await loadSaoPaulo(db);
         await loadRioDeJaneiro(db);
+        await loadMinasGerais(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -3066,6 +3168,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadRioDeJaneiro(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadMinasGeraisBase: defineAction({
+    description:
+      "One-time load of the Minas Gerais base collected on 12/12/2026 (the third Southeast load: Belo Horizonte, Ouro Preto, Mariana, Diamantina, Inhotim/Brumadinho, Tiradentes, São João del-Rei, Poços de Caldas, Araxá, São Lourenço, Caxambu, Capitólio, Serra do Cipó, Serra do Caraça and Lago de Furnas — Monte Verde does NOT enter, it is already live via the São Paulo load: destinations, lodging, restaurants and tours, prices only where published with source and date; more than 100 fichas have no published R$ rate and enter as 'sob consulta', and USD-only figures were never converted; NO municipal tourism tax exists in any of the 15 destinations, so no destination fee is registered; Inhotim's official ticket is R$ 65/32.50 with free Wednesdays and last Sundays (the institute's FAQ still showing R$ 60 is recorded as a divergence), Mina da Passagem is R$ 290 cash-only, the Caraça official table is R$ 35 weekdays / R$ 45 weekends (the Catas Altas city-hall R$ 20/30 table is superseded), Serra do Cipó and Biribiri park entries are FREE (the Biribiri concession fee is only a bill, never a cost), the Maria Fumaça has NO PRICE (operator ABPF since 01/10/2026, the only table found expired 30/10/2026) and São Lourenço's Parque das Águas has NO official number; Poços de Caldas uses the Citur table (teleférico R$ 78/39) and the Codemge Thermas Antônio Carlos table with the R$ 52 × R$ 55 official divergence on the ficha, and Caxambu's Parque das Águas is R$ 10/5 (Codemge 01/08/2025); the suspended Ouro Preto–Mariana tourist train, the closed Igreja São Gonçalo Garcia and the ruined 'Hotel Radium' as lodging are never loaded). Guarded by a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadMinasGerais(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -5196,6 +5328,7 @@ export const Actions = {
           ...MA_PENDENCIAS,
           ...SP_PENDENCIAS,
           ...RJ_PENDENCIAS,
+          ...MG_PENDENCIAS,
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),
