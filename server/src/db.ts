@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS menu_items (id SERIAL PRIMARY KEY, establishment_id I
 CREATE TABLE IF NOT EXISTS itineraries (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, dest_id TEXT NOT NULL, dest_name TEXT NOT NULL, nights INTEGER NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, teto DOUBLE PRECISION NOT NULL, total_estimado DOUBLE PRECISION, items_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS searches (id SERIAL PRIMARY KEY, client_id INTEGER, client_name TEXT, origin_label TEXT NOT NULL, macro TEXT NOT NULL, micro_text TEXT, teto DOUBLE PRECISION NOT NULL, diarias INTEGER NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, transport TEXT NOT NULL, best_dest_id TEXT, best_score DOUBLE PRECISION, best_verdict TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS option_requests (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, dest_id TEXT NOT NULL, dest_name TEXT NOT NULL, profile TEXT NOT NULL, note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
-CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, kind TEXT NOT NULL DEFAULT 'hospedagem', hotel_id INTEGER, tour_id INTEGER, establishment_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, event_date TEXT, event_time TEXT, people INTEGER, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, client_whats TEXT, kind TEXT NOT NULL DEFAULT 'hospedagem', hotel_id INTEGER, tour_id INTEGER, establishment_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, event_date TEXT, event_time TEXT, people INTEGER, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 -- In-place upgrade for databases created before passeios/cardápios/roteiros:
 CREATE TABLE IF NOT EXISTS accesses (id SERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ALTER TABLE destinations ADD COLUMN IF NOT EXISTS media_json TEXT;
@@ -60,6 +60,7 @@ ALTER TABLE establishments ADD COLUMN IF NOT EXISTS places_id TEXT;
 -- "hospedagens").
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS price_level INTEGER;
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS places_id TEXT;
+ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS client_whats TEXT;
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'hospedagem';
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS tour_id INTEGER;
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS establishment_id INTEGER;
