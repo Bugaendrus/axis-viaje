@@ -25,6 +25,7 @@ import { PR_DEST_MEDIA, PR_DESTINATIONS, PR_ESTABLISHMENTS, PR_ESTABLISHMENTS_2,
 import { SC_DEST_MEDIA, SC_DESTINATIONS, SC_ESTABLISHMENTS, SC_ESTABLISHMENTS_2, SC_ESTABLISHMENTS_3, SC_ESTABLISHMENTS_4, SC_ESTABLISHMENTS_5, SC_ESTABLISHMENTS_6, SC_HOTELS, SC_HOTELS_2, SC_HOTELS_3, SC_HOTELS_4, SC_HOTELS_5, SC_HOTELS_6, SC_MENUS, SC_TOURS, SC_TOURS_2, SC_TOURS_3, SC_TOURS_4, SC_TOURS_5, SC_TOURS_6 } from "./seed-sc";
 import { RS_DEST_MEDIA, RS_DESTINATIONS, RS_ESTABLISHMENTS, RS_ESTABLISHMENTS_2, RS_ESTABLISHMENTS_3, RS_ESTABLISHMENTS_4, RS_ESTABLISHMENTS_5, RS_ESTABLISHMENTS_6, RS_HOTELS, RS_HOTELS_2, RS_HOTELS_3, RS_HOTELS_4, RS_HOTELS_5, RS_HOTELS_6, RS_HOTELS_7, RS_MENUS, RS_TOURS, RS_TOURS_2, RS_TOURS_3, RS_TOURS_4, RS_TOURS_5 } from "./seed-rs";
 import { GODF_DEST_MEDIA, GODF_DESTINATIONS, GODF_ESTABLISHMENTS, GODF_ESTABLISHMENTS_2, GODF_ESTABLISHMENTS_3, GODF_ESTABLISHMENTS_4, GODF_HOTELS, GODF_HOTELS_2, GODF_HOTELS_3, GODF_HOTELS_4, GODF_HOTELS_5, GODF_HOTELS_6, GODF_HOTELS_7, GODF_HOTELS_8, GODF_MENUS, GODF_TOURS, GODF_TOURS_2, GODF_TOURS_3, GODF_TOURS_4 } from "./seed-godf";
+import { MT_DEST_MEDIA, MT_DESTINATIONS, MT_ESTABLISHMENTS, MT_ESTABLISHMENTS_2, MT_ESTABLISHMENTS_3, MT_ESTABLISHMENTS_4, MT_HOTELS, MT_HOTELS_2, MT_HOTELS_3, MT_HOTELS_4, MT_HOTELS_5, MT_HOTELS_6, MT_HOTELS_7, MT_MENUS, MT_TOURS, MT_TOURS_2, MT_TOURS_3, MT_TOURS_4 } from "./seed-mt";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4293,6 +4294,52 @@ SEED.microMacro["go-cavalcante"] = "centro-oeste";
 SEED.microMacro["go-caldas-novas"] = "centro-oeste";
 SEED.microMacro["go-rio-quente"] = "centro-oeste";
 SEED.microMacro["df-brasilia"] = "centro-oeste";
+
+// MATO GROSSO load (seed-mt.ts) — merge the MT base (collected
+// 12/12/2026): 8 destinations (Cuiabá, Santo Antônio de Leverger,
+// Chapada dos Guimarães, Nobres, Poconé, Cáceres, Barra do Garças
+// and Alta Floresta) with 92 lodgings, 59 establishments and 55
+// tours. The task's 8th named destination, Rondonópolis, has NO
+// collected base anywhere — NOTHING was invented for it; the base's
+// actual 8th destination is Santo Antônio de Leverger (registered
+// in MT_PENDENCIAS). Fee facts: NO visitor fee in force in any of
+// the 8 municipalities (Nobres' FUMTUR 10% is embedded in the
+// tabelado voucher prices); Chapada's National Park entry is FREE
+// (no ticket, no voucher); the Transpantaneira has NO toll; Barra
+// do Garças' Águas Quentes official ticket is R$ 10/R$ 5 (the ~R$ 30
+// readjustment is only a study, NOT in force). PIRACEMA MT
+// 01/10/2026–31/01/2027: fishing tours are NOT sellable Dec–Jan and
+// carry dated factual alerts; the Rio Cuiabá is closed to fishing
+// YEAR-ROUND (State Law 12.197/2023). No photos and no priced menus
+// were collected for MT.
+for (const dest of MT_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, MT_HOTELS, MT_HOTELS_2, MT_HOTELS_3, MT_HOTELS_4, MT_HOTELS_5, MT_HOTELS_6, MT_HOTELS_7);
+Object.assign(SEED.establishments, MT_ESTABLISHMENTS, MT_ESTABLISHMENTS_2, MT_ESTABLISHMENTS_3, MT_ESTABLISHMENTS_4);
+Object.assign(SEED.tours, MT_TOURS, MT_TOURS_2, MT_TOURS_3, MT_TOURS_4);
+for (const [destId, groups] of Object.entries(MT_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, MT_DEST_MEDIA);
+SEED.microLabels["mt-cuiaba"] = "Mato Grosso — Cuiabá";
+SEED.microLabels["mt-leverger"] = "Mato Grosso — Santo Antônio de Leverger";
+SEED.microLabels["mt-chapada-dos-guimaraes"] = "Mato Grosso — Chapada dos Guimarães";
+SEED.microLabels["mt-nobres"] = "Mato Grosso — Nobres";
+SEED.microLabels["mt-pocone"] = "Mato Grosso — Poconé";
+SEED.microLabels["mt-caceres"] = "Mato Grosso — Cáceres";
+SEED.microLabels["mt-barra-do-garcas"] = "Mato Grosso — Barra do Garças";
+SEED.microLabels["mt-alta-floresta"] = "Mato Grosso — Alta Floresta";
+SEED.microMacro["mt-cuiaba"] = "centro-oeste";
+SEED.microMacro["mt-leverger"] = "centro-oeste";
+SEED.microMacro["mt-chapada-dos-guimaraes"] = "centro-oeste";
+SEED.microMacro["mt-nobres"] = "centro-oeste";
+SEED.microMacro["mt-pocone"] = "centro-oeste";
+SEED.microMacro["mt-caceres"] = "centro-oeste";
+SEED.microMacro["mt-barra-do-garcas"] = "centro-oeste";
+SEED.microMacro["mt-alta-floresta"] = "centro-oeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
