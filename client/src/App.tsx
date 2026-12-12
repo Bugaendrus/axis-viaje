@@ -12,6 +12,7 @@ GoldButton,
 IMAGES,
 MACROS,
 MediaGallery,
+mediaSrc,
 PROFILES,
 RideButtons,
 SectionTitle,
@@ -401,9 +402,10 @@ function AccountSection({
 // ---------------------------------------------------------------------------
 // Trip search + verdict + lodging.
 
-// Destinations are grouped by state/region in "Ver todas as opções", so a
-// Pipa (RN) search never mixes Recife (PE) into the first screen: other
-// states stay grouped and closed until the client opens that state.
+// Destinations are organized in tabs by state/region in "Ver todas as
+// opções", so a Pipa (RN) search never mixes Recife (PE) into the first
+// screen: the searched state is the first tab, the other states follow in
+// the order of their best Nota AXIS, and only the active tab is on screen.
 const STATE_GROUP_LABELS: Record<string, string> = {
   RN: "Rio Grande do Norte (RN)",
   PE: "Pernambuco (PE)",
@@ -505,7 +507,9 @@ function SearchSection({
       (l) => !remoteSuggestions.some((r) => r.label.toLowerCase() === l.label.toLowerCase()),
     ),
   ].slice(0, 8);
-  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  // "Ver todas as opções" is organized in tabs, one per state/region: only
+  // the active tab's destinations are on screen — never one long queue.
+  const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
   // Defaults from the client account (home city is only the default origin).
@@ -639,9 +643,9 @@ function SearchSection({
         res.results[0];
       setSelectedDest(focus?.destId ?? null);
       // Every new search starts clean: highlights only, and in "Ver todas
-      // as opções" only the searched/main state starts open.
+      // as opções" the active tab is the searched/main state.
       setShowAllOptions(false);
-      setOpenGroups(focus ? [destinationGroup(focus)] : []);
+      setActiveGroup(focus ? destinationGroup(focus) : null);
       window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
     },
     onError: () => setError("A pesquisa falhou. Confira a conexão e tente de novo."),
@@ -694,9 +698,29 @@ function SearchSection({
     if (group) group[1].push(r);
     else groupedResults.push([label, [r]]);
   }
-  groupedResults.sort(([a], [b]) =>
-    a === mainGroup ? -1 : b === mainGroup ? 1 : a.localeCompare(b, "pt-BR"),
+  // Tab order: the searched state/region first; the other states follow in
+  // the order of their best Nota AXIS in this search (best state first).
+  const groupBestScore = (items: TripResult[]) =>
+    items.reduce((max, r) => Math.max(max, r.iamx), 0);
+  groupedResults.sort(([a, itemsA], [b, itemsB]) =>
+    a === mainGroup
+      ? -1
+      : b === mainGroup
+        ? 1
+        : groupBestScore(itemsB) - groupBestScore(itemsA) || a.localeCompare(b, "pt-BR"),
   );
+  const activeTabLabel =
+    activeGroup && groupedResults.some(([label]) => label === activeGroup)
+      ? activeGroup
+      : (groupedResults[0]?.[0] ?? null);
+  const showHotelsFor = (destId: string) => {
+    setSelectedDest(destId);
+    if (destId !== searchInfo?.focusDestId) setPinHotelId(null);
+    window.setTimeout(
+      () => hotelsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      120,
+    );
+  };
   const renderDestinationRow = (r: TripResult) => (
     <DestinationRow
       key={r.destId}
@@ -708,6 +732,7 @@ function SearchSection({
         setSelectedDest(r.destId);
         if (r.destId !== searchInfo?.focusDestId) setPinHotelId(null);
       }}
+      onShowHotels={() => showHotelsFor(r.destId)}
     />
   );
 
@@ -951,7 +976,7 @@ function SearchSection({
             <div className="mb-4">
               <h3 className="font-display text-xl font-semibold">Destaques de {searchInfo.scopeLabel}</h3>
               <p className="mt-1 text-sm text-[var(--dim)]">
-                {scopeResults.length} {scopeResults.length === 1 ? "destino" : "destinos"} na base. Para não poluir a tela, mostramos primeiro o veredito do mais viável e os principais destaques — o restante fica em “Ver todas as opções”, agrupado por estado. Toque em qualquer destino para ver as hospedagens dele.
+                {scopeResults.length} {scopeResults.length === 1 ? "destino" : "destinos"} na base. Para não poluir a tela, mostramos primeiro o veredito do mais viável e os principais destaques — o restante fica em “Ver todas as opções”, em abas por estado. Toque no nome de um destino para ver as fotos dele, ou em “Ver hospedagens” para consultar as pousadas e hotéis dele.
               </p>
             </div>
           )}
@@ -961,15 +986,20 @@ function SearchSection({
               <p className="mt-1 text-sm text-[var(--dim)]">
                 Fomos direto para lá: ele vem primeiro, com o veredito dele para esta viagem
                 {focus.destId === bestId ? " — e é também o destino mais viável da região." : "."}{" "}
-                Depois vêm só os principais destaques de {searchInfo.scopeLabel} para comparar; o restante fica em “Ver todas as opções”, agrupado por estado — sem misturar outros estados aqui.
+                Depois vêm só os principais destaques de {searchInfo.scopeLabel} para comparar; o restante fica em “Ver todas as opções”, em abas por estado — sem misturar outros estados aqui.
               </p>
             </div>
           )}
           {searchInfo?.mode === "localidade" && searchInfo.focusPlace && (
             <div className="mb-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
-              <h3 className="font-display text-xl font-semibold">Você pediu {searchInfo.focusPlace.label}</h3>
-              <p className="mt-1 text-sm text-[var(--dim)]">
-                Seu destino é {searchInfo.focusPlace.label} mesmo — aceito. A base curada da Axis Viaje ainda não
+              <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">O DESTINO QUE VOCÊ PEDIU</p>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <h3 className="font-display text-xl font-semibold">Você pediu {searchInfo.focusPlace.label}</h3>
+                <StatusPill status="ALERTA" chosen />
+              </div>
+              <p className="mt-2 text-sm text-[var(--dim)]">
+                Seu destino é <strong className="text-[var(--text)]">{searchInfo.focusPlace.label}</strong> mesmo —
+                aprovado com reservas, e a decisão é sua. A reserva é esta: a base curada da Axis Viaje ainda não
                 cobre hospedagens, restaurantes e passeios de lá, então registramos o seu pedido
                 {searchInfo.focusPlace.pedidoCode ? (
                   <>
@@ -977,9 +1007,9 @@ function SearchSection({
                     (<strong className="text-[var(--text)]">{searchInfo.focusPlace.pedidoCode}</strong>)
                   </>
                 ) : null}{" "}
-                para a equipe ampliar a base para esta localidade. Enquanto isso, logo abaixo estão os destinos
-                da base mais próximos, ranqueados pela Nota AXIS para esta viagem — toque em qualquer um para ver
-                hospedagens, passeios e restaurantes dele.
+                para a equipe ampliar a base para esta localidade. As opções da base logo abaixo são só
+                alternativas perto de lá, para comparar — nenhuma delas entra no lugar do seu destino. Toque em
+                qualquer uma para ver hospedagens, passeios e restaurantes dela.
               </p>
             </div>
           )}
@@ -987,7 +1017,7 @@ function SearchSection({
             <div className="mb-4">
               <h3 className="font-display text-xl font-semibold">Você procurou {searchInfo.focusLabel}</h3>
               <p className="mt-1 text-sm text-[var(--dim)]">
-                A casa fica em {focus.name} e vem em destaque logo abaixo, antes das outras opções. Aqui está o veredito do destino para esta viagem; depois vêm só os principais destaques de {searchInfo.scopeLabel}, e o restante fica em “Ver todas as opções”, agrupado por estado.
+                A casa fica em {focus.name} e vem em destaque logo abaixo, antes das outras opções. Aqui está o veredito do destino para esta viagem; depois vêm só os principais destaques de {searchInfo.scopeLabel}, e o restante fica em “Ver todas as opções”, em abas por estado.
               </p>
             </div>
           )}
@@ -1004,7 +1034,7 @@ function SearchSection({
                     : searchInfo?.mode === "regiao"
                       ? `DESTINO MAIS VIÁVEL DE ${(searchInfo.scopeLabel ?? "").toUpperCase()}`
                       : searchInfo?.mode === "localidade"
-                        ? "DESTINO DA BASE MAIS VIÁVEL PERTO DE LÁ"
+                        ? "ALTERNATIVA DA BASE MAIS VIÁVEL PERTO DE LÁ — PARA COMPARAR"
                         : "DESTINO MAIS VIÁVEL DA MACRORREGIÃO"
               }
             />
@@ -1029,16 +1059,18 @@ function SearchSection({
               <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
                 {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
                   ? `O que você procurou primeiro, e os destaques de ${searchInfo.scopeLabel} para comparar. Nada de outros estados misturados aqui.`
-                  : "Os destinos mais viáveis para esta viagem. O restante fica guardado, agrupado por estado."}
+                  : searchInfo?.mode === "localidade"
+                    ? `Alternativas da base perto de ${searchInfo.focusPlace?.label ?? "lá"}, da mais viável para a menos viável. O seu destino continua sendo ${searchInfo.focusPlace?.label ?? "o que você pediu"} — estas opções são só para comparar.`
+                    : "Os destinos mais viáveis para esta viagem. O restante fica guardado, em abas por estado."}
               </p>
               <div className="space-y-3">{highlightResults.map(renderDestinationRow)}</div>
               {hiddenCount > 0 && (
                 <div className="mt-4">
                   <GhostButton onClick={() => setShowAllOptions(true)} aria-expanded={false}>
-                    Ver todas as opções ({orderedResults?.length ?? 0} destinos, agrupados por estado)
+                    Ver todas as opções ({orderedResults?.length ?? 0} destinos, em abas por estado)
                   </GhostButton>
                   <p className="mt-2 text-sm text-[var(--dim)]">
-                    Abre todas de uma vez, separadas por estado: {mainGroup} aberto, os outros estados fechados até você querer olhar um deles.
+                    Cada estado vira uma aba: {mainGroup} vem primeiro; os outros estados vêm na sequência, na ordem da melhor Nota AXIS deles. Você abre uma aba de cada vez — nada de uma fila única com tudo.
                   </p>
                 </div>
               )}
@@ -1046,50 +1078,52 @@ function SearchSection({
           ) : (
             <div className="mt-6">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <h3 className="font-display text-xl font-semibold">Todas as opções, por estado</h3>
+                <h3 className="font-display text-xl font-semibold">Todas as opções, em abas por estado</h3>
                 <GhostButton onClick={() => setShowAllOptions(false)} aria-expanded={true}>
                   Mostrar só os destaques
                 </GhostButton>
               </div>
               <p className="mb-4 text-sm text-[var(--dim)]">
-                {mainGroup} já vem aberto. Os outros estados ficam fechados: abra só o estado que você quiser olhar.
+                Uma aba por estado: a primeira é {mainGroup}
+                {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
+                  ? ", onde fica o que você procurou"
+                  : ", onde fica o destino mais viável"}
+                ; as seguintes são os outros estados, na ordem da melhor Nota AXIS de cada um nesta pesquisa. Toque numa aba para ver só os destinos daquele estado — e, dentro dela, toque no nome de um destino para ver as fotos dele, ou em “Ver hospedagens” para consultar as pousadas e hotéis dele.
               </p>
-              <div className="space-y-4">
+              <div role="tablist" aria-label="Destinos por estado ou região" className="flex flex-wrap gap-2">
                 {groupedResults.map(([label, items]) => {
-                  const open = openGroups.includes(label);
+                  const active = label === activeTabLabel;
                   return (
-                    <section key={label} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
-                      <button
-                        type="button"
-                        aria-expanded={open}
-                        aria-label={`${open ? "Fechar" : "Abrir"} as opções de ${label}`}
-                        onClick={() =>
-                          setOpenGroups((prev) =>
-                            open ? prev.filter((l) => l !== label) : [...prev, label],
-                          )
-                        }
-                        className="flex w-full items-center justify-between gap-3 text-left"
-                      >
-                        <span>
-                          <span className="font-display block text-lg font-semibold">{label}</span>
-                          <span className="block text-sm text-[var(--dim)]">
-                            {items.length} {items.length === 1 ? "destino" : "destinos"}
-                            {label === mainGroup
-                              ? searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
-                                ? " · onde fica o que você procurou"
-                                : " · onde fica o destino mais viável"
-                              : ""}
-                          </span>
-                        </span>
-                        <span className="shrink-0 rounded-full border border-[var(--accent)] px-3 py-1 text-sm font-semibold text-[var(--accent-2)]">
-                          {open ? "Fechar" : "Abrir"}
-                        </span>
-                      </button>
-                      {open && <div className="mt-3 space-y-3">{items.map(renderDestinationRow)}</div>}
-                    </section>
+                    <button
+                      key={label}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-label={`Ver os destinos de ${label}`}
+                      onClick={() => setActiveGroup(label)}
+                      className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+                    >
+                      {label} · {items.length} {items.length === 1 ? "destino" : "destinos"} · melhor score {groupBestScore(items).toFixed(2)} de 1
+                    </button>
                   );
                 })}
               </div>
+              {groupedResults
+                .filter(([label]) => label === activeTabLabel)
+                .map(([label, items]) => (
+                  <section
+                    key={label}
+                    role="tabpanel"
+                    aria-label={`Destinos de ${label}`}
+                    className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+                  >
+                    <h4 className="font-display text-lg font-semibold">{label}</h4>
+                    <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
+                      {items.length} {items.length === 1 ? "destino" : "destinos"}, do melhor para o menos viável nesta viagem. Toque no nome ou na foto de um destino para abrir as fotos reais dele.
+                    </p>
+                    <div className="space-y-3">{items.map(renderDestinationRow)}</div>
+                  </section>
+                ))}
             </div>
           )}
           <p className="mt-4 text-xs text-[var(--dim)]">{SNAPSHOT_NOTE}</p>
@@ -1194,7 +1228,17 @@ function VerdictCard({
   const [showPhotos, setShowPhotos] = useState(false);
   return (
     <article className="overflow-hidden rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)]">
-      {img && <img src={img} alt={result.alt ?? ""} className="h-44 w-full object-cover sm:h-56" />}
+      {img && (
+        <button
+          type="button"
+          onClick={() => setShowPhotos((v) => !v)}
+          aria-expanded={showPhotos}
+          aria-label={`Ver fotos de ${result.name} — cidade, praias e pontos turísticos`}
+          className="block w-full"
+        >
+          <img src={img} alt={result.alt ?? ""} className="h-44 w-full object-cover sm:h-56" />
+        </button>
+      )}
       <div className="p-5">
         <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">{kicker}</p>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
@@ -1277,27 +1321,47 @@ function DestinationRow({
   isFocus,
   isSelected,
   onSelect,
+  onShowHotels,
 }: {
   result: TripResult;
   isBest: boolean;
   isFocus: boolean;
   isSelected: boolean;
   onSelect: () => void;
+  onShowHotels: () => void;
 }) {
   const img = result.img ? IMAGES[result.img] : undefined;
   const [showPhotos, setShowPhotos] = useState(false);
+  // The destination's name and photo are the door to its gallery: tapping
+  // either opens the verified real photos of the place (and selects the
+  // destination, so its lodging loads below). "Ver hospedagens" is the
+  // separate, explicit door to the houses.
+  const togglePhotos = () => {
+    onSelect();
+    setShowPhotos((v) => !v);
+  };
   return (
     <div className={`rounded-[var(--radius)] border bg-[var(--surface)] p-3 ${isSelected ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
-      <div className="flex w-full items-center gap-4">
-        <button
-          type="button"
-          onClick={onSelect}
-          className="flex min-w-0 flex-1 items-center gap-4 text-left"
-          aria-pressed={isSelected}
-          aria-label={`Ver hospedagens, passeios e restaurantes de ${result.name}`}
-        >
-          {img && <img src={img} alt={result.alt ?? ""} className="h-16 w-20 shrink-0 rounded-[8px] object-cover" />}
-          <span className="min-w-0 flex-1">
+      <div className="flex w-full items-start gap-4">
+        {img && (
+          <button
+            type="button"
+            onClick={togglePhotos}
+            aria-expanded={showPhotos}
+            aria-label={`Ver fotos de ${result.name} — cidade, praias e pontos turísticos`}
+            className="shrink-0"
+          >
+            <img src={img} alt={result.alt ?? ""} className="h-16 w-20 rounded-[8px] object-cover" />
+          </button>
+        )}
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={togglePhotos}
+            aria-expanded={showPhotos}
+            aria-label={`Ver fotos de ${result.name} — cidade, praias e pontos turísticos`}
+            className="w-full text-left"
+          >
             <span className="flex flex-wrap items-center gap-2">
               <strong className="underline decoration-[var(--accent)] decoration-2 underline-offset-4">{result.name}</strong>
               {isFocus && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">VOCÊ PEDIU</span>}
@@ -1307,18 +1371,24 @@ function DestinationRow({
               {fmtBRL(result.custo)} · {result.mode === "voo" ? "avião" : result.mode === "carro" ? "carro" : "elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h
               {result.carImpossible ? " · sem estrada viável: foi de avião" : ""}
             </span>
-          </span>
-          <span className="shrink-0 text-right">
-            <span className="font-display block text-2xl font-bold text-[var(--accent-2)]">{result.iamx.toFixed(2)}</span>
-            <StatusPill status={result.status} chosen={isFocus} />
-          </span>
-        </button>
+            <span className="mt-0.5 block text-xs font-medium text-[var(--accent-2)]">
+              {result.media.length > 0
+                ? `Toque no nome ou na foto para ${showPhotos ? "fechar" : "ver"} as fotos de ${result.name}`
+                : "Toque no nome para ver os detalhes"}
+            </span>
+          </button>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <span className="font-display text-2xl font-bold text-[var(--accent-2)]">{result.iamx.toFixed(2)}</span>
+        <StatusPill status={result.status} chosen={isFocus} />
+        <span className="text-xs text-[var(--dim)]">Score AXIS (0 a 1)</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <GhostButton onClick={() => setShowPhotos((v) => !v)} aria-expanded={showPhotos}>
+        <GhostButton onClick={togglePhotos} aria-expanded={showPhotos}>
           {showPhotos ? `Fechar as fotos de ${result.name}` : `Ver fotos de ${result.name}`}
         </GhostButton>
-        {!isSelected && <GhostButton onClick={onSelect}>Ver hospedagens de {result.name}</GhostButton>}
+        <GhostButton onClick={onShowHotels}>Ver hospedagens de {result.name}</GhostButton>
       </div>
       {showPhotos &&
         (result.media.length > 0 ? (
@@ -1328,6 +1398,11 @@ function DestinationRow({
             Ainda não temos fotos verificadas de {result.name} na base — a equipe está coletando fotos reais da cidade, das praias e dos pontos turísticos, com fonte e crédito.
           </p>
         ))}
+      {showPhotos && (
+        <div className="mt-3">
+          <GhostButton onClick={onShowHotels}>Ver hospedagens, passeios e restaurantes de {result.name}</GhostButton>
+        </div>
+      )}
       {showPhotos && <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />}
     </div>
   );
@@ -1451,9 +1526,22 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
   };
 
   const bandLabel = hotel.band === 0 ? "Econômica" : hotel.band === 1 ? "Intermediária" : hotel.band === 2 ? "Premium" : null;
+  const coverFoto = hotel.media.find((m) => m.kind === "foto" && mediaSrc(m));
+  const coverSrc = coverFoto ? mediaSrc(coverFoto) : null;
 
   return (
     <article className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
+      {coverSrc && coverFoto && (
+        <button
+          type="button"
+          onClick={() => setShowDetail((v) => !v)}
+          aria-expanded={showDetail}
+          aria-label={`Ver fotos de ${hotel.name} — fachada, piscina, quarto e vista`}
+          className="mb-3 block w-full"
+        >
+          <img src={coverSrc} alt={coverFoto.alt ?? `Foto real de ${hotel.name}`} className="h-40 w-full rounded-[10px] object-cover" loading="lazy" />
+        </button>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-xl font-semibold">
