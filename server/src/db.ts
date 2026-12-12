@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS clients (id SERIAL PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, whatsapp TEXT NOT NULL, home_city TEXT NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, client_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ, last_seen_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT, media_json TEXT);
-CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, voucher TEXT, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT, media_json TEXT);
+CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, price_level INTEGER, places_id TEXT, voucher TEXT, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT, media_json TEXT);
 CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, ticket DOUBLE PRECISION, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, fonte_nota TEXT, cardapio_fonte TEXT, cardapio_url TEXT, media_json TEXT);
 CREATE TABLE IF NOT EXISTS tours (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, descricao TEXT, preco DOUBLE PRECISION, preco_tipo TEXT NOT NULL DEFAULT 'pessoa', duracao TEXT, horario_saida TEXT, inclui TEXT, operadora TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, voucher TEXT, parceiro INTEGER NOT NULL DEFAULT 0, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, fluxo DOUBLE PRECISION, pq TEXT, fonte TEXT, fonte_url TEXT, media_json TEXT, ativo INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS menu_items (id SERIAL PRIMARY KEY, establishment_id INTEGER NOT NULL, nome TEXT NOT NULL, descricao TEXT, preco DOUBLE PRECISION, categoria TEXT, ordem INTEGER NOT NULL DEFAULT 0);
@@ -54,6 +54,12 @@ ALTER TABLE establishments ADD COLUMN IF NOT EXISTS fonte_nota TEXT;
 -- matched place id and the Places price level of each establishment.
 ALTER TABLE establishments ADD COLUMN IF NOT EXISTS price_level INTEGER;
 ALTER TABLE establishments ADD COLUMN IF NOT EXISTS places_id TEXT;
+-- In-place upgrade for the Google Places recollection of LODGING
+-- (12/12/2026): the matched place id and the Places price level of each
+-- hotel/pousada, written by ownerRefreshPlacesRatings (target
+-- "hospedagens").
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS price_level INTEGER;
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS places_id TEXT;
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'hospedagem';
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS tour_id INTEGER;
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS establishment_id INTEGER;

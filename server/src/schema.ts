@@ -80,6 +80,13 @@ export const hotels = pgTable("hotels", {
   nota: doublePrecision("nota"),
   aval: integer("aval"),
   fonteNota: text("fonte_nota"),
+  // Google Places recollection for lodging (12/12/2026): the place id
+  // matched by the owner-triggered recollection (target "hospedagens" of
+  // ownerRefreshPlacesRatings) and the Places price level (0–4). The
+  // price level is stored for future use — F_tarifa keeps being computed
+  // from the published daily rate, as in the owner's document.
+  priceLevel: integer("price_level"),
+  placesId: text("places_id"),
   voucher: text("voucher"),
   apelidos: text("apelidos"),
   site: text("site"),

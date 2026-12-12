@@ -793,30 +793,95 @@ function priceBand(diaria: number | null): number | null {
 }
 
 interface HotelScore {
-  notaAxis: number;
+  notaAxis: number | null;
   band: number | null;
   ressalvas: string[];
 }
 
+// ---------------------------------------------------------------------------
+// Nota AXIS de hospedagem — fórmula do documento do proprietário
+// (score_hoteis_restaurantes.md, 10/12/2026), com a MESMA correção de
+// tratamento de dado ausente aplicada aos estabelecimentos em 12/12/2026
+// (auditoria das notas, achado da seção de hotéis):
+//
+//   Nota_Hotel = (50·S_ext + 15·parceria + 20·F_tarifa + 15·L_acesso) / 100
+//   S_ext,10 = (N_ajustada / 5) · 10
+//   N_ajustada = 3,5 · (1 − C) + R_ext · C,   C = min(1, N_aval / 200)
+//
+// A estrutura e os pesos do documento NÃO mudaram (50/15/20/15; N_ref de
+// hospedagem = 200; N_base = 3,5). O que estava errado era o tratamento do
+// dado ausente: o código antigo fazia `aval ?? 0`, e 499 fichas (27,2% da
+// base) têm nota mas NÃO têm o volume transcrito — o S_ext dessas casas
+// colapsava para 7,0 fixo, IGNORANDO a nota real (Booking 8,1/8,7/8,9
+// exibidos como casa 7,0), e a ressalva imprimia "Poucas avaliações
+// externas (0)", factualmente errado.
+//
+// ESCALA da ficha: `hotels.nota` é gravada SEMPRE em 0–10, qualquer que
+// seja a fonte (a fonte e a escala de origem ficam em `fonteNota` — ex.:
+// Booking 8,1 já é 0–10; "Google 3,3/5" foi transcrito como 6,6). Por
+// isso R_ext = nota / 2 devolve a escala 0–5 que a fórmula espera. A
+// recoleta do Google Places grava nota = rating(0–5) × 2, mantendo esta
+// convenção — nunca se mistura 0–5 com 0–10 no mesmo campo.
+//
+// Regras de aplicação (as mesmas dos estabelecimentos):
+// R2 — S_ext exige nota E volume. Sem um dos dois, não há Nota AXIS
+//      pública: notaAxis = null, o cliente vê "em coleta" e a casa vai
+//      para o fim das listas ordenadas por nota. Os demais componentes
+//      sem dado saem da conta e os pesos presentes RENORMALIZAM.
+// R3 — fase 1, sem programa de parceiros: a parceria fica FORA da conta
+//      (o peso de 15 renormaliza). O código antigo somava parceria = 0
+//      para toda casa sem voucher, punindo silenciosamente quem não é
+//      parceiro. Quando o programa existir, entra aqui como componente:
+//      parceiro = 10, não-parceiro = 5 — bônus, nunca punição.
+// F_tarifa — adequação da faixa da diária à faixa do cliente, com a
+//      operacionalização que o app já usava (faixa igual 10, diferença
+//      de uma faixa 5, de duas faixas 2). Sem diária publicada, o
+//      componente SAI da conta — o código antigo usava um "neutro" 5
+//      silencioso.
+// L_acesso — segue na operacionalização atual (8 fixo): ainda não há
+//      dado de acesso coletado por casa, e o documento deixa a definição
+//      operacional para o app. Componente sempre presente.
+// R7 — ressalvas honestas: nunca "(0 avaliações)" quando o volume só não
+//      foi coletado; distinguir "avaliações ainda não coletadas" de
+//      volume real baixo (confiança cheia a partir de 200).
 function notaHotel(
   h: { nota: number | null; aval: number | null; diaria: number | null; voucher: string | null; site: string | null; whats: string | null; tel: string | null },
   profile: string,
 ): HotelScore {
-  const rExt = (h.nota ?? 0) / 2;
-  const nAval = h.aval ?? 0;
-  const c = Math.min(1, nAval / 200);
-  const sExt = ((3.5 * (1 - c) + rExt * c) / 5) * 10;
-  const aParc = h.voucher ? 10 : 0;
   const band = priceBand(h.diaria);
-  const wanted = profileIndex(profile);
-  const fTarifa = band === null ? 5 : band === wanted ? 10 : Math.abs(band - wanted) === 1 ? 5 : 2;
-  const lAcesso = 8;
-  const notaAxis = (50 * sExt + 15 * aParc + 20 * fTarifa + 15 * lAcesso) / 100;
   const ressalvas: string[] = [];
-  if (nAval < 30) ressalvas.push(`Poucas avaliações externas (${nAval}) — a reputação entra no cálculo com cautela.`);
+  const rExt = h.nota === null ? null : h.nota / 2;
+  const sExt = sExt10(rExt, h.aval, 200);
+  if (sExt === null) {
+    // R2/R7: no public note until rating AND volume are collected — and
+    // the ressalva says WHICH of the two is missing, never "(0)".
+    if (h.nota === null)
+      ressalvas.push("Nota e avaliações ainda não coletadas — a Nota AXIS desta hospedagem aparece como 'em coleta' até a reputação ser levantada.");
+    else
+      ressalvas.push("Avaliações externas ainda não coletadas — a Nota AXIS desta hospedagem aparece quando o volume de avaliações for levantado.");
+    if (h.diaria === null) ressalvas.push("Diária não encontrada nas fontes consultadas — o preço é cotado direto com a casa.");
+    if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para esta hospedagem.");
+    return { notaAxis: null, band, ressalvas };
+  }
+  let soma = 50 * sExt;
+  let pesos = 50;
+  if (band !== null) {
+    const wanted = profileIndex(profile);
+    const fTarifa = band === wanted ? 10 : Math.abs(band - wanted) === 1 ? 5 : 2;
+    soma += 20 * fTarifa;
+    pesos += 20;
+  }
+  // R3: parceria fora da conta na fase 1 — o peso de 15 renormaliza.
+  soma += 15 * 8; // L_acesso (operacionalização atual: 8 fixo)
+  pesos += 15;
+  const notaAxis = Math.round((soma / pesos) * 100) / 100;
+  if (h.aval !== null && h.aval < 200)
+    ressalvas.push(
+      `Nota baseada em ${h.aval.toLocaleString("pt-BR")} ${h.aval === 1 ? "avaliação" : "avaliações"} — reputação tratada com cautela (a confiança cheia vem a partir de 200 avaliações).`,
+    );
   if (h.diaria === null) ressalvas.push("Diária não encontrada nas fontes consultadas — o preço é cotado direto com a casa.");
-  if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para este estabelecimento.");
-  return { notaAxis: Math.round(notaAxis * 100) / 100, band, ressalvas };
+  if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para esta hospedagem.");
+  return { notaAxis, band, ressalvas };
 }
 
 // ---------------------------------------------------------------------------
@@ -862,10 +927,12 @@ function notaHotel(
 //      não foi coletado; distinguir "avaliações ainda não coletadas".
 
 /** S_ext,10 do documento: reputação externa (0–5) ajustada pelo volume.
- * Exige nota E volume coletados — sem um dos dois não há S_ext (R2). */
-function sExt10(rExt: number | null, nAval: number | null): number | null {
+ * Exige nota E volume coletados — sem um dos dois não há S_ext (R2).
+ * N_ref é o volume de confiança cheia do documento: 150 para
+ * estabelecimentos/passeios (padrão) e 200 para hospedagem. */
+function sExt10(rExt: number | null, nAval: number | null, nRef = 150): number | null {
   if (rExt === null || nAval === null) return null;
-  const c = Math.min(1, nAval / 150);
+  const c = Math.min(1, nAval / nRef);
   const nAjustada = 3.5 * (1 - c) + rExt * c;
   return (nAjustada / 5) * 10;
 }
@@ -1161,7 +1228,10 @@ const hotelSchema = z.object({
   lon: z.number().nullable(),
   pq: z.string().nullable(),
   media: mediaSchema,
-  notaAxis: z.number(),
+  // Null while the house is "em coleta": no public Nota AXIS until the
+  // external rating AND its volume are collected (correction R2 applied
+  // to lodging, 12/12/2026).
+  notaAxis: z.number().nullable(),
   band: z.number().nullable(),
   ressalvas: z.array(z.string()),
 });
@@ -2984,7 +3054,10 @@ function placesSuggestion(
 // ---------------------------------------------------------------------------
 // Recoleta de reputação via Google Places (R1 da correção das notas,
 // 12/12/2026): a fonte única de nota + volume + priceLevel dos
-// estabelecimentos. A ação ownerRefreshPlacesRatings percorre as fichas em
+// estabelecimentos — e, desde a correção de hospedagem do mesmo dia, das
+// hospedagens também (target "hospedagens" da mesma ação, função
+// recollectHotelsPlaces, com a conversão de escala documentada lá).
+// A ação ownerRefreshPlacesRatings percorre as fichas em
 // lotes usando a MESMA chave salva que o suggestLocalities lê
 // (settings "apikey_google_places") — a chave nunca sai do servidor e nunca
 // é retornada a ninguém. Casamento por nome + cidade do destino: só grava
@@ -2993,6 +3066,20 @@ function placesSuggestion(
 // seguro (idempotente): no modo normal, fichas já recolhidas (fonteNota
 // começando com "Google Places") são puladas; no modo force, um cursor em
 // settings pagina por todas as fichas.
+//
+// CICLO DE TENTATIVAS (correção cirúrgica de 12/12/2026): no modo normal,
+// as fichas que FALHAM (não encontrada/ambígua/sem nota) mantêm a fonteNota
+// antiga — sem um registro de tentativas, elas voltavam a ser selecionadas
+// no lote seguinte, na mesma ordem, e a fila travava nas mesmas 25 fichas
+// para sempre ("restantes" congelado, fichas mais novas inalcançáveis).
+// Agora cada alvo guarda em settings o conjunto de ids já TENTADOS no
+// ciclo ("places_ratings_attempted" / "places_ratings_hotels_attempted"),
+// gravado a cada lote: a seleção do modo normal exclui recolhidas E
+// tentadas, e "restantes" conta só as ainda não tentadas. Quando não resta
+// nenhuma não-tentada, o ciclo se encerra (a resposta traz cycleComplete)
+// e o registro é limpo — a próxima execução começa um ciclo novo e tenta
+// as falhas outra vez. O modo force mantém o cursor e limpa o registro de
+// tentativas ao ser usado.
 //
 // LIMITAÇÃO CONHECIDA: a chave só existe no banco de produção — este código
 // não pôde ser testado contra a API real no ambiente de desenvolvimento.
@@ -3107,6 +3194,218 @@ async function placesPendencies(db: Db): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+const PLACES_ATTEMPTED_KEYS = {
+  estabelecimentos: "places_ratings_attempted",
+  hospedagens: "places_ratings_hotels_attempted",
+} as const;
+
+/** Ids já tentados no ciclo atual de recoleta de um alvo (ver o bloco
+ * "CICLO DE TENTATIVAS" no topo desta seção). JSON em settings, mesmo
+ * padrão das pendências: um conjunto por alvo, gravado a cada lote. */
+async function placesAttemptedIds(db: Db, settingsKey: string): Promise<Set<number>> {
+  const raw = await getSetting(db, settingsKey);
+  if (!raw) return new Set();
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((x): x is number => typeof x === "number" && Number.isFinite(x)));
+  } catch {
+    return new Set();
+  }
+}
+
+async function savePlacesAttemptedIds(db: Db, settingsKey: string, ids: Set<number>): Promise<void> {
+  await setSetting(db, settingsKey, JSON.stringify([...ids].sort((a, b) => a - b)));
+}
+
+async function clearPlacesAttemptedIds(db: Db, settingsKey: string): Promise<void> {
+  await setSetting(db, settingsKey, "[]");
+}
+
+/** Lote de recoleta de HOSPEDAGEM da ação ownerRefreshPlacesRatings
+ * (target "hospedagens", 12/12/2026): o mesmo padrão dos estabelecimentos
+ * — mesmos helpers do Places, mesmo casamento conservador nome + cidade,
+ * mesmas pendências sem chute, mesmo ciclo de tentativas do modo normal
+ * (registro próprio, "places_ratings_hotels_attempted") e mesmo cursor do
+ * modo force (próprio, "places_ratings_hotels_cursor"). Diferenças, todas
+ * de escala
+ * e de campo:
+ * — a reputação de hotel mora em `hotels.nota`/`hotels.aval` (não há
+ *   rExt/nAval separados como nos estabelecimentos);
+ * — `hotels.nota` é gravada SEMPRE em 0–10 (convenção da ficha, com a
+ *   fonte em `fonteNota`): a nota do Places (0–5) entra como
+ *   rating × 2, para o S_ext de `notaHotel` (que faz nota / 2) nunca
+ *   misturar escalas;
+ * — o priceLevel é gravado na ficha, mas NÃO alimenta o F_tarifa por
+ *   enquanto: a faixa do hotel continua vindo da diária publicada, como
+ *   no documento do proprietário. */
+async function recollectHotelsPlaces(
+  db: Db,
+  key: string,
+  limit: number,
+  force: boolean,
+): Promise<{
+  ok: boolean;
+  error: string | null;
+  keyConfigured: boolean;
+  processed: number;
+  updated: number;
+  notFound: number;
+  ambiguous: number;
+  noRating: number;
+  remaining: number;
+  cycleComplete: boolean;
+}> {
+  const dests = await db.select().from(schema.destinations);
+  const destName = new Map(dests.map((d) => [d.id, d.name]));
+  const all = (await db.select().from(schema.hotels)).sort((a, b) => a.id - b.id);
+  const isCollected = (h: (typeof all)[number]) => (h.fonteNota ?? "").startsWith("Google Places");
+  const attemptedKey = PLACES_ATTEMPTED_KEYS.hospedagens;
+  // No modo force, quem pagina é o cursor e o registro de tentativas do
+  // ciclo é limpo ao usar a ação; no modo normal, o registro é a memória
+  // do ciclo (fichas que falharam não voltam a ser selecionadas nele).
+  const attempted = force ? new Set<number>() : await placesAttemptedIds(db, attemptedKey);
+  if (force) await clearPlacesAttemptedIds(db, attemptedKey);
+  let candidates: typeof all;
+  if (force) {
+    const cursor = Number((await getSetting(db, "places_ratings_hotels_cursor")) ?? "0") || 0;
+    const start = all.findIndex((h) => h.id > cursor);
+    candidates = start === -1 ? [] : all.slice(start, start + limit);
+    if (candidates.length === 0 && all.length > 0) {
+      // End of the table reached: wrap around to the beginning.
+      candidates = all.slice(0, limit);
+      await setSetting(db, "places_ratings_hotels_cursor", "0");
+    } else if (candidates.length > 0) {
+      await setSetting(db, "places_ratings_hotels_cursor", String(candidates[candidates.length - 1]!.id));
+    }
+  } else {
+    const pool = all.filter((h) => !isCollected(h) && !attempted.has(h.id));
+    if (pool.length === 0) {
+      // Ciclo completo: toda ficha ou já foi recolhida ou já foi tentada
+      // neste ciclo. Limpa o registro para a próxima execução começar um
+      // ciclo novo (e tentar as falhas outra vez).
+      if (attempted.size > 0) await clearPlacesAttemptedIds(db, attemptedKey);
+      return {
+        ok: true,
+        error: null,
+        keyConfigured: true,
+        processed: 0,
+        updated: 0,
+        notFound: 0,
+        ambiguous: 0,
+        noRating: 0,
+        remaining: 0,
+        cycleComplete: true,
+      };
+    }
+    candidates = pool.slice(0, limit);
+  }
+  const markAttempted = async (id: number): Promise<void> => {
+    if (force) return;
+    attempted.add(id);
+    await savePlacesAttemptedIds(db, attemptedKey, attempted);
+  };
+  const fonte = `Google Places (consulta em ${new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })})`;
+  let processed = 0;
+  let updated = 0;
+  let notFound = 0;
+  let ambiguous = 0;
+  let noRating = 0;
+  for (const h of candidates) {
+    processed += 1;
+    let place: PlacesPlace | null = null;
+    if (h.placesId) place = await placesDetails(key, h.placesId);
+    if (!place) {
+      const city = destName.get(h.destId) ?? "";
+      const results = await placesTextSearch(key, `${h.name} ${city}`.trim());
+      if (results === null) {
+        return {
+          ok: false,
+          error:
+            "O Google Places recusou as chamadas (chave inválida, API não habilitada ou cota esgotada). Confira a chave salva e tente de novo.",
+          keyConfigured: true,
+          processed,
+          updated,
+          notFound,
+          ambiguous,
+          noRating,
+          remaining: all.filter((x) => !isCollected(x) && !attempted.has(x.id)).length,
+          cycleComplete: false,
+        };
+      }
+      const matches = results.filter((p) => placesNameMatch(h.name, p.displayName?.text ?? ""));
+      if (matches.length === 0) {
+        notFound += 1;
+        await recordPlacesPendency(
+          db,
+          `Recoleta Google Places (hospedagem): "${h.name}" (${destName.get(h.destId) ?? h.destId}) não foi encontrado no Places — conferir nome/endereço da ficha ou cadastrar manualmente.`,
+        );
+        await markAttempted(h.id);
+        continue;
+      }
+      if (matches.length > 1) {
+        ambiguous += 1;
+        await recordPlacesPendency(
+          db,
+          `Recoleta Google Places (hospedagem): "${h.name}" (${destName.get(h.destId) ?? h.destId}) retornou ${matches.length} resultados compatíveis — casamento ambíguo, nada foi gravado; conferir manualmente.`,
+        );
+        await markAttempted(h.id);
+        continue;
+      }
+      place = matches[0]!;
+    }
+    const priceLevel =
+      place.priceLevel && PLACES_PRICE_LEVEL[place.priceLevel] !== undefined
+        ? PLACES_PRICE_LEVEL[place.priceLevel]!
+        : null;
+    if (typeof place.rating !== "number" || typeof place.userRatingCount !== "number") {
+      // Found, but Places publishes no rating for it: keep the place id
+      // and the price level, and say so in the pendencies — "no rating
+      // published" is different from "not collected" (R7).
+      noRating += 1;
+      await db
+        .update(schema.hotels)
+        .set({ placesId: place.id ?? h.placesId, priceLevel: priceLevel ?? h.priceLevel })
+        .where(eq(schema.hotels.id, h.id));
+      await recordPlacesPendency(
+        db,
+        `Recoleta Google Places (hospedagem): "${h.name}" (${destName.get(h.destId) ?? h.destId}) foi localizada, mas o Places não publica nota/avaliações para ela — a hospedagem segue "em coleta".`,
+      );
+      await markAttempted(h.id);
+      continue;
+    }
+    await db
+      .update(schema.hotels)
+      .set({
+        // ESCALA: hotels.nota é 0–10 — a nota do Places (0–5) entra × 2.
+        nota: Math.round(place.rating * 20) / 10,
+        aval: place.userRatingCount,
+        fonteNota: fonte,
+        placesId: place.id ?? h.placesId,
+        priceLevel: priceLevel ?? h.priceLevel,
+      })
+      .where(eq(schema.hotels.id, h.id));
+    updated += 1;
+    await markAttempted(h.id);
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  const after = await db
+    .select({ id: schema.hotels.id, fonteNota: schema.hotels.fonteNota })
+    .from(schema.hotels);
+  const remaining = after.filter(
+    (x) => !(x.fonteNota ?? "").startsWith("Google Places") && !attempted.has(x.id),
+  ).length;
+  let cycleComplete = false;
+  if (!force && remaining === 0) {
+    // O lote esvaziou a fila de não-tentadas: o ciclo se encerra e o
+    // registro de tentativas é limpo para a próxima execução começar um
+    // ciclo novo.
+    cycleComplete = true;
+    await clearPlacesAttemptedIds(db, attemptedKey);
+  }
+  return { ok: true, error: null, keyConfigured: true, processed, updated, notFound, ambiguous, noRating, remaining, cycleComplete };
 }
 
 export const Actions = {
@@ -4391,7 +4690,8 @@ export const Actions = {
             ressalvas: s.ressalvas,
           };
         })
-        .sort((a, b) => b.notaAxis - a.notaAxis);
+        // Houses "em coleta" (notaAxis null) go last (R2).
+        .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       if (args.pinHotelId !== null) {
         const idx = hotels.findIndex((h) => h.id === args.pinHotelId);
         if (idx > 0) {
@@ -4796,7 +5096,7 @@ export const Actions = {
           id: z.number(),
           name: z.string(),
           diaria: z.number().nullable(),
-          notaAxis: z.number(),
+          notaAxis: z.number().nullable(),
           site: z.string().nullable(),
           reserva: z.string().nullable(),
           whats: z.string().nullable(),
@@ -4847,7 +5147,8 @@ export const Actions = {
       const hotelRows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, args.destId));
       const hotelsRanked = hotelRows
         .map((h) => ({ h, notaAxis: notaHotel(h, args.profile).notaAxis }))
-        .sort((a, b) => b.notaAxis - a.notaAxis);
+        // Houses "em coleta" (notaAxis null) go last (R2).
+        .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       const chosenHotel =
         hotelsRanked.find((x) => x.h.id === args.hotelId) ?? hotelsRanked[0] ?? null;
 
@@ -6175,11 +6476,12 @@ export const Actions = {
 
   ownerRefreshPlacesRatings: defineAction({
     description:
-      "Owner-only: recollects establishment reputations from Google Places (single source of rating + review count + price level, R1 of the 12/12/2026 score correction) in batches, using the Places key already saved in the owner settings. Matches by house name + destination name; unmatched or ambiguous houses are recorded as owner pendencies instead of being guessed. Idempotent: without force it only processes houses whose rating source is not Google Places yet; with force it re-reads every house, paginated by a stored cursor.",
+      "Owner-only: recollects reputations from Google Places (single source of rating + review count + price level, R1 of the 12/12/2026 score correction) in batches, using the Places key already saved in the owner settings. The target selects the catalog: 'estabelecimentos' (default) recollects restaurants/establishments; 'hospedagens' recollects hotels/pousadas, writing the Places rating converted to the hotels' 0–10 scale (rating × 2). Matches by house name + destination name; unmatched or ambiguous houses are recorded as owner pendencies instead of being guessed. Idempotent: without force it processes houses in a per-target cycle — houses not yet collected from Google Places and not yet attempted in the current cycle (failed houses are kept in a stored attempted registry and are NOT re-selected within the cycle, so the queue always advances); 'remaining' counts only houses not yet attempted, and when none are left the response reports cycleComplete and clears the registry so the next run starts a fresh cycle. With force it re-reads every house, paginated by a stored cursor (one cursor per target), and clears the attempted registry.",
     request: z.object({
       token: z.string().min(1).max(200),
       limit: z.number().int().min(1).max(50).optional().default(25),
       force: z.boolean().optional().default(false),
+      target: z.enum(["estabelecimentos", "hospedagens"]).optional().default("estabelecimentos"),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -6191,15 +6493,27 @@ export const Actions = {
       ambiguous: z.number(),
       noRating: z.number(),
       remaining: z.number(),
+      cycleComplete: z.boolean(),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      const zero = { processed: 0, updated: 0, notFound: 0, ambiguous: 0, noRating: 0, remaining: 0 };
+      const zero = {
+        processed: 0,
+        updated: 0,
+        notFound: 0,
+        ambiguous: 0,
+        noRating: 0,
+        remaining: 0,
+        cycleComplete: false,
+      };
       if (!(await isOwner(ctx, args.token)))
         return { ok: false, error: "Acesso restrito ao proprietário.", keyConfigured: false, ...zero };
       const key = (await getSetting(db, "apikey_google_places")) ?? "";
       if (!key) {
-        const total = await db.select({ id: schema.establishments.id }).from(schema.establishments);
+        const total =
+          args.target === "hospedagens"
+            ? await db.select({ id: schema.hotels.id }).from(schema.hotels)
+            : await db.select({ id: schema.establishments.id }).from(schema.establishments);
         return {
           ok: false,
           error: "A chave do Google Places ainda não está salva nas configurações do proprietário.",
@@ -6208,10 +6522,21 @@ export const Actions = {
           remaining: total.length,
         };
       }
+      if (args.target === "hospedagens") {
+        const res = await recollectHotelsPlaces(db, key, args.limit, args.force);
+        if (res.ok) ctx.invalidateQueries();
+        return res;
+      }
       const dests = await db.select().from(schema.destinations);
       const destName = new Map(dests.map((d) => [d.id, d.name]));
       const all = (await db.select().from(schema.establishments)).sort((a, b) => a.id - b.id);
       const isCollected = (e: (typeof all)[number]) => (e.fonteNota ?? "").startsWith("Google Places");
+      const attemptedKey = PLACES_ATTEMPTED_KEYS.estabelecimentos;
+      // No modo force, quem pagina é o cursor e o registro de tentativas
+      // do ciclo é limpo ao usar a ação; no modo normal, o registro é a
+      // memória do ciclo (fichas que falharam não voltam nele).
+      const attempted = args.force ? new Set<number>() : await placesAttemptedIds(db, attemptedKey);
+      if (args.force) await clearPlacesAttemptedIds(db, attemptedKey);
       let candidates: typeof all;
       if (args.force) {
         const cursor = Number((await getSetting(db, "places_ratings_cursor")) ?? "0") || 0;
@@ -6225,8 +6550,33 @@ export const Actions = {
           await setSetting(db, "places_ratings_cursor", String(candidates[candidates.length - 1]!.id));
         }
       } else {
-        candidates = all.filter((e) => !isCollected(e)).slice(0, args.limit);
+        const pool = all.filter((e) => !isCollected(e) && !attempted.has(e.id));
+        if (pool.length === 0) {
+          // Ciclo completo: toda ficha ou já foi recolhida ou já foi
+          // tentada neste ciclo. Limpa o registro para a próxima execução
+          // começar um ciclo novo (e tentar as falhas outra vez).
+          if (attempted.size > 0) await clearPlacesAttemptedIds(db, attemptedKey);
+          ctx.invalidateQueries();
+          return {
+            ok: true,
+            error: null,
+            keyConfigured: true,
+            processed: 0,
+            updated: 0,
+            notFound: 0,
+            ambiguous: 0,
+            noRating: 0,
+            remaining: 0,
+            cycleComplete: true,
+          };
+        }
+        candidates = pool.slice(0, args.limit);
       }
+      const markAttempted = async (id: number): Promise<void> => {
+        if (args.force) return;
+        attempted.add(id);
+        await savePlacesAttemptedIds(db, attemptedKey, attempted);
+      };
       const fonte = `Google Places (consulta em ${new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })})`;
       let processed = 0;
       let updated = 0;
@@ -6251,7 +6601,8 @@ export const Actions = {
               notFound,
               ambiguous,
               noRating,
-              remaining: all.filter((x) => !isCollected(x)).length,
+              remaining: all.filter((x) => !isCollected(x) && !attempted.has(x.id)).length,
+              cycleComplete: false,
             };
           }
           const matches = results.filter((p) => placesNameMatch(e.name, p.displayName?.text ?? ""));
@@ -6261,6 +6612,7 @@ export const Actions = {
               db,
               `Recoleta Google Places: "${e.name}" (${destName.get(e.destId) ?? e.destId}) não foi encontrado no Places — conferir nome/endereço da ficha ou cadastrar manualmente.`,
             );
+            await markAttempted(e.id);
             continue;
           }
           if (matches.length > 1) {
@@ -6269,6 +6621,7 @@ export const Actions = {
               db,
               `Recoleta Google Places: "${e.name}" (${destName.get(e.destId) ?? e.destId}) retornou ${matches.length} resultados compatíveis — casamento ambíguo, nada foi gravado; conferir manualmente.`,
             );
+            await markAttempted(e.id);
             continue;
           }
           place = matches[0]!;
@@ -6290,6 +6643,7 @@ export const Actions = {
             db,
             `Recoleta Google Places: "${e.name}" (${destName.get(e.destId) ?? e.destId}) foi localizado, mas o Places não publica nota/avaliações para ele — a casa segue "em coleta".`,
           );
+          await markAttempted(e.id);
           continue;
         }
         await db
@@ -6303,14 +6657,25 @@ export const Actions = {
           })
           .where(eq(schema.establishments.id, e.id));
         updated += 1;
+        await markAttempted(e.id);
         await new Promise((r) => setTimeout(r, 60));
       }
       const after = await db
-        .select({ fonteNota: schema.establishments.fonteNota })
+        .select({ id: schema.establishments.id, fonteNota: schema.establishments.fonteNota })
         .from(schema.establishments);
-      const remaining = after.filter((x) => !(x.fonteNota ?? "").startsWith("Google Places")).length;
+      const remaining = after.filter(
+        (x) => !(x.fonteNota ?? "").startsWith("Google Places") && !attempted.has(x.id),
+      ).length;
+      let cycleComplete = false;
+      if (!args.force && remaining === 0) {
+        // O lote esvaziou a fila de não-tentadas: o ciclo se encerra e o
+        // registro de tentativas é limpo para a próxima execução começar
+        // um ciclo novo.
+        cycleComplete = true;
+        await clearPlacesAttemptedIds(db, attemptedKey);
+      }
       ctx.invalidateQueries();
-      return { ok: true, error: null, keyConfigured: true, processed, updated, notFound, ambiguous, noRating, remaining };
+      return { ok: true, error: null, keyConfigured: true, processed, updated, notFound, ambiguous, noRating, remaining, cycleComplete };
     },
   }),
 
