@@ -28,6 +28,7 @@ import { MA_PENDENCIAS } from "./seed-ma";
 import { SP_PENDENCIAS } from "./seed-sp";
 import { RJ_PENDENCIAS } from "./seed-rj";
 import { MG_PENDENCIAS } from "./seed-mg";
+import { ES_PENDENCIAS } from "./seed-es";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -1739,6 +1740,7 @@ const MA_DEST_IDS = ["slz", "alc", "brr", "sam", "ati", "crl"] as const;
 const SP_DEST_IDS = ["sao", "san", "gua", "ilh", "uba", "seb", "pgr", "cjo", "mve", "sap", "hol", "lin", "bro", "olp", "apa", "srq", "rib", "cps"] as const;
 const RJ_DEST_IDS = ["rio", "nit", "buz", "cfr", "arc", "saq", "rdo", "pet", "ter", "nfr", "par", "ang", "pen", "mau"] as const;
 const MG_DEST_IDS = ["bhz", "oup", "mna", "dia", "inh", "tir", "sjd", "poc", "arx", "slo", "cxb", "cap", "cip", "crc", "fur"] as const;
+const ES_DEST_IDS = ["vix", "vve", "gpi", "anc", "sra", "dma", "ste", "vni", "itn", "cdb", "smt"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -2698,6 +2700,105 @@ async function loadMinasGerais(db: Db): Promise<{
   return { loaded: true, destinations: MG_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// loadEspiritoSanto: upserts each destination and swaps its catalog
+// rows for the collected base, guarded by the "espiritosanto_v1"
+// settings marker so owner edits made after the load are never
+// overwritten. NO municipal tourism tax was located in any of the 11
+// destinations (official sources, 12/12/2026), so no destination fee
+// is registered. Five destinations (Anchieta/Iriri, Serra, Santa
+// Teresa, Venda Nova do Imigrante and Conceição da Barra town) have NO
+// published R$ rate at all — every ficha enters "sob consulta"; Serra's
+// aggregators showed USD only (US$ 47–75), never converted. Pedra Azul
+// park entry is FREE with mandatory booking (150/day); Itaúnas and
+// Paulo César Vinha parks are FREE; Convento da Penha is FREE (the van
+// diverges R$ 5 × R$ 6 × R$ 7 across the Sanctuary's own sources —
+// recorded side by side, never chosen); Morro da Pescaria is R$ 5 with
+// a VIGÊNCIA divergence (2023 decree × reported 2024 suspension ×
+// 2025–26 guides charging again — ficha carries the alert, never
+// affirms); the Terceira Ponte toll ENDED on 22/12/2023 and
+// Guarapari's parking rotativo has been SUSPENDED since Jul/2024 —
+// neither is ever a cost. The closed Museu Vale, the interdicted
+// Morro do Moreno, the suspended Garoto factory internal tour, the
+// cancelled Festa da Polenta 2026 and the non-existent "Pousada Buraco
+// do Tatu" are never loaded as sellable items. Ids avoid collisions:
+// "gpi" (Guarapari — "gua" is Guarujá), "sra" (Serra — "seb" is São
+// Sebastião), "itn" (Itaúnas — "itc" is Itacaré), "smt" (São Mateus —
+// "sam" is São Miguel do Gostoso).
+async function loadEspiritoSanto(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "espiritosanto_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of ES_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (!seedDest) continue;
+    const row = seedDestRow(seedDest);
+    const existingDest = await db
+      .select()
+      .from(schema.destinations)
+      .where(eq(schema.destinations.id, destId));
+    if (existingDest.length > 0) {
+      await db.update(schema.destinations).set(row).where(eq(schema.destinations.id, destId));
+    } else {
+      await db.insert(schema.destinations).values(row);
+    }
+    const oldEstabs = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    for (const e of oldEstabs) {
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, e.id));
+    }
+    await db.delete(schema.establishments).where(eq(schema.establishments.destId, destId));
+    await db.delete(schema.hotels).where(eq(schema.hotels.destId, destId));
+    await db.delete(schema.tours).where(eq(schema.tours.destId, destId));
+
+    const hotelRows = (SEED.hotels[destId] ?? []).map((h) => seedHotelRow(destId, h));
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const estabRows = (SEED.establishments[destId] ?? []).map((e) => seedEstabRow(destId, e));
+    const insertedEstabs =
+      estabRows.length > 0 ? await db.insert(schema.establishments).values(estabRows).returning() : [];
+    establishments += insertedEstabs.length;
+    const estabByName = new Map(insertedEstabs.map((e) => [e.name, e]));
+    for (const [key, items] of Object.entries(SEED.menus)) {
+      const [menuDest, estabName] = key.split("|");
+      if (menuDest !== destId || !estabName) continue;
+      const estab = estabByName.get(estabName);
+      if (!estab || items.length === 0) continue;
+      await db.insert(schema.menuItems).values(
+        items.map((m, i) => ({
+          establishmentId: estab.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += items.length;
+    }
+
+    const tourRows = (SEED.tours[destId] ?? []).map((t) => seedTourRow(destId, t));
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "espiritosanto_v1", new Date().toISOString());
+  return { loaded: true, destinations: ES_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -2766,6 +2867,7 @@ export const Actions = {
         await loadSaoPaulo(db);
         await loadRioDeJaneiro(db);
         await loadMinasGerais(db);
+        await loadEspiritoSanto(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -3238,6 +3340,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadMinasGerais(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadEspiritoSantoBase: defineAction({
+    description:
+      "One-time load of the Espírito Santo base collected on 12/12/2026 (the fourth and last Southeast load: Vitória, Vila Velha, Guarapari, Anchieta/Iriri, Serra, Domingos Martins/Pedra Azul, Santa Teresa, Venda Nova do Imigrante, Itaúnas, Conceição da Barra and São Mateus: destinations, lodging, restaurants and tours, prices only where published with source and date; five destinations have NO published R$ rate at all and enter entirely as 'sob consulta', and Serra's USD-only aggregator figures were never converted; NO municipal tourism tax was located in any of the 11 destinations, so no destination fee is registered; Pedra Azul park entry is FREE with mandatory booking (Agenda ES, 150/day, climbing 21/day separate), Itaúnas and Paulo César Vinha parks are FREE, Convento da Penha is FREE with the van divergence R$ 5 × R$ 6 × R$ 7 recorded side by side, Projeto Tamar Vitória is R$ 40/20 with family pass R$ 100, Casa Lambert is R$ 2/1, the Anchieta Sanctuary museum is R$ 10/5 and the Grande Vitória Aquaviário is R$ 5.10; Morro da Pescaria's R$ 5 carries a vigência divergence alert (2023 decree × reported 2024 suspension × 2025–26 guides charging again), the Terceira Ponte toll ended on 22/12/2023 and Guarapari's parking rotativo has been suspended since Jul/2024 — neither is ever a cost; the closed Museu Vale, the interdicted Morro do Moreno, the suspended Garoto factory internal tour (only the Chocotour Museum loads, with the alert), the cancelled Festa da Polenta 2026 and the non-existent 'Pousada Buraco do Tatu' are never loaded). Guarded by a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadEspiritoSanto(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -5364,6 +5496,7 @@ export const Actions = {
           ...SP_PENDENCIAS,
           ...RJ_PENDENCIAS,
           ...MG_PENDENCIAS,
+          ...ES_PENDENCIAS,
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),

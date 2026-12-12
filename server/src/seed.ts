@@ -18,6 +18,7 @@ import { MA_DEST_MEDIA, MA_DESTINATIONS, MA_ESTABLISHMENTS, MA_HOTELS, MA_HOTELS
 import { SP_DEST_MEDIA, SP_DESTINATIONS, SP_ESTABLISHMENTS, SP_ESTABLISHMENTS_2, SP_HOTELS, SP_HOTELS_2, SP_HOTELS_3, SP_MENUS, SP_TOURS, SP_TOURS_2 } from "./seed-sp";
 import { RJ_DEST_MEDIA, RJ_DESTINATIONS, RJ_ESTABLISHMENTS, RJ_ESTABLISHMENTS_2, RJ_HOTELS, RJ_HOTELS_2, RJ_HOTELS_3, RJ_HOTELS_4, RJ_HOTELS_5, RJ_MENUS, RJ_TOURS, RJ_TOURS_2 } from "./seed-rj";
 import { MG_DEST_MEDIA, MG_DESTINATIONS, MG_ESTABLISHMENTS, MG_ESTABLISHMENTS_2, MG_ESTABLISHMENTS_3, MG_HOTELS, MG_HOTELS_2, MG_HOTELS_3, MG_HOTELS_4, MG_HOTELS_5, MG_HOTELS_6, MG_MENUS, MG_TOURS, MG_TOURS_2, MG_TOURS_3 } from "./seed-mg";
+import { ES_DEST_MEDIA, ES_DESTINATIONS, ES_ESTABLISHMENTS, ES_ESTABLISHMENTS_2, ES_ESTABLISHMENTS_3, ES_HOTELS, ES_HOTELS_2, ES_HOTELS_3, ES_HOTELS_4, ES_HOTELS_5, ES_MENUS, ES_TOURS, ES_TOURS_2, ES_TOURS_3 } from "./seed-es";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3961,6 +3962,54 @@ SEED.microMacro["mg-capitolio"] = "sudeste";
 SEED.microMacro["mg-serra-do-cipo"] = "sudeste";
 SEED.microMacro["mg-serra-do-caraca"] = "sudeste";
 SEED.microMacro["mg-lago-de-furnas"] = "sudeste";
+
+// Espírito Santo load — the capital and coast (Vitória, Vila Velha,
+// Guarapari, Anchieta/Iriri, Serra) and the mountains and north
+// (Domingos Martins/Pedra Azul, Santa Teresa, Venda Nova do Imigrante,
+// Itaúnas, Conceição da Barra, São Mateus): the fourth and last
+// Southeast load. On an already-seeded database the
+// loadEspiritoSantoBase action applies the same load. All es-* micros
+// map to the "sudeste" macro. NOTE the ids: "gpi" for Guarapari ("gua"
+// is Guarujá), "sra" for Serra ("seb" is São Sebastião), "itn" for
+// Itaúnas ("itc" is Itacaré) and "smt" for São Mateus ("sam" is São
+// Miguel do Gostoso). No municipal tourism tax was located in any of
+// the 11 destinations, so no destination fee is registered; five
+// destinations have NO published R$ rate at all (every ficha "sob
+// consulta") and Serra's aggregators showed USD only — never converted.
+for (const dest of ES_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, ES_HOTELS, ES_HOTELS_2, ES_HOTELS_3, ES_HOTELS_4, ES_HOTELS_5);
+Object.assign(SEED.establishments, ES_ESTABLISHMENTS, ES_ESTABLISHMENTS_2, ES_ESTABLISHMENTS_3);
+Object.assign(SEED.tours, ES_TOURS, ES_TOURS_2, ES_TOURS_3);
+for (const [destId, groups] of Object.entries(ES_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, ES_DEST_MEDIA);
+SEED.microLabels["es-vitoria"] = "Espírito Santo — Vitória";
+SEED.microLabels["es-vila-velha"] = "Espírito Santo — Vila Velha";
+SEED.microLabels["es-guarapari"] = "Espírito Santo — Guarapari";
+SEED.microLabels["es-anchieta-iriri"] = "Espírito Santo — Anchieta e Iriri";
+SEED.microLabels["es-serra"] = "Espírito Santo — Serra";
+SEED.microLabels["es-domingos-martins-pedra-azul"] = "Espírito Santo — Domingos Martins e Pedra Azul";
+SEED.microLabels["es-santa-teresa"] = "Espírito Santo — Santa Teresa";
+SEED.microLabels["es-venda-nova-do-imigrante"] = "Espírito Santo — Venda Nova do Imigrante";
+SEED.microLabels["es-itaunas"] = "Espírito Santo — Itaúnas";
+SEED.microLabels["es-conceicao-da-barra"] = "Espírito Santo — Conceição da Barra";
+SEED.microLabels["es-sao-mateus"] = "Espírito Santo — São Mateus";
+SEED.microMacro["es-vitoria"] = "sudeste";
+SEED.microMacro["es-vila-velha"] = "sudeste";
+SEED.microMacro["es-guarapari"] = "sudeste";
+SEED.microMacro["es-anchieta-iriri"] = "sudeste";
+SEED.microMacro["es-serra"] = "sudeste";
+SEED.microMacro["es-domingos-martins-pedra-azul"] = "sudeste";
+SEED.microMacro["es-santa-teresa"] = "sudeste";
+SEED.microMacro["es-venda-nova-do-imigrante"] = "sudeste";
+SEED.microMacro["es-itaunas"] = "sudeste";
+SEED.microMacro["es-conceicao-da-barra"] = "sudeste";
+SEED.microMacro["es-sao-mateus"] = "sudeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
