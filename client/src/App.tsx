@@ -29,7 +29,7 @@ type GoNow,
 type Hotel,
 type TripResult,
 } from "./ui";
-import { AIRPORTS } from "./airports";
+import { AIRPORT_CATEGORIES, AIRPORT_HUBS, airportCategoryUrl, airportSiteUrl } from "./airports";
 import { InstallAppSection } from "./pwa";
 import { OwnerSection } from "./Owner";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection } from "./Modules";
@@ -184,7 +184,7 @@ export function App() {
           <RouteSection goNowRequest={goNowRequest} />
         </div>
 
-        <AirportSection />
+        <AirportSection onGoNow={onGoNow} />
 
         {internoAxis && (
           <OwnerSection ownerConfigured={catalog.data?.ownerConfigured ?? false} onClose={closeInternoAxis} />
@@ -2668,61 +2668,65 @@ function RouteSection({
 }
 
 // ---------------------------------------------------------------------------
-// Airport orientation.
+// Airport orientation. Practical by design (owner decision, Dec/2026): pick
+// the airport, tap a category, and Google Maps' indoor map of the terminal
+// opens already filtered to it — the section organizes the access, it does
+// not draw its own indoor map. "Como chegar ao aeroporto" reuses the
+// "Ir agora" prefill (onGoNow): the route section above receives the
+// airport as the destination and traces the route.
 
-function AirportSection() {
-  const [airportId, setAirportId] = useState("gru");
-  const airport = AIRPORTS.find((a) => a.id === airportId) ?? AIRPORTS[0];
-  const [spotId, setSpotId] = useState<string>("");
-  const spot = airport?.spots.find((s) => s.id === spotId) ?? airport?.spots[0];
+function AirportSection({ onGoNow }: { onGoNow: GoNow }) {
+  const [hubIata, setHubIata] = useState("GRU");
+  const hub = AIRPORT_HUBS.find((h) => h.iata === hubIata) ?? AIRPORT_HUBS[0];
+  if (!hub) return null;
+
+  const outlineBtn =
+    "btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-3 text-center text-sm font-semibold text-[var(--accent-2)]";
 
   return (
     <section className="mb-12">
-      <SectionTitle sub="Em aeroportos grandes, ache o caminho até o portão, a sala VIP ou a praça de alimentação a partir de onde você entra no terminal.">
+      <SectionTitle sub="Escolha o aeroporto e toque no que você procura: o mapa interno do terminal abre no Google Maps já na categoria — portões, salas VIP, alimentação, lojas e estacionamento.">
         Dentro do aeroporto
       </SectionTitle>
       <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Aeroporto">
-            <select
-              className={inputCls}
-              value={airportId}
-              onChange={(e) => {
-                setAirportId(e.target.value);
-                setSpotId("");
-              }}
-              aria-label="Aeroporto"
-            >
-              {AIRPORTS.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="O que você procura?">
-            <select className={inputCls} value={spot?.id ?? ""} onChange={(e) => setSpotId(e.target.value)} aria-label="O que você procura no aeroporto">
-              {airport?.spots.map((s) => (
-                <option key={s.id} value={s.id}>{s.label}</option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        {spot && (
-          <ol className="mt-5 space-y-3">
-            {spot.steps.map((step, i) => (
-              <li key={step} className="flex gap-3 text-sm">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-xs font-bold text-[var(--accent-2)]">{i + 1}</span>
-                <span>{step}</span>
-              </li>
+        <Field label="Aeroporto">
+          <select className={inputCls} value={hubIata} onChange={(e) => setHubIata(e.target.value)} aria-label="Aeroporto">
+            {AIRPORT_HUBS.map((h) => (
+              <option key={h.iata} value={h.iata}>
+                {h.name} ({h.iata})
+              </option>
             ))}
-          </ol>
-        )}
-        <p className="mt-4 text-xs text-[var(--dim)]">
-          Orientação geral do terminal: portões e salas mudam — confirme sempre nos painéis do aeroporto e no app da companhia.{" "}
-          {airport && (
-            <a className="underline" href={airport.mapUrl} target="_blank" rel="noopener">
-              Mapa oficial do aeroporto
+          </select>
+        </Field>
+        <p className="mt-4 text-sm font-medium">O que você procura lá dentro?</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {AIRPORT_CATEGORIES.map((c) => (
+            <a
+              key={c.id}
+              className={outlineBtn}
+              href={airportCategoryUrl(hub, c.query)}
+              target="_blank"
+              rel="noopener"
+              aria-label={`${c.label} no aeroporto ${hub.name} (${hub.iata}) — abre o Google Maps`}
+            >
+              {c.label}
             </a>
-          )}
+          ))}
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <a className={outlineBtn} href={airportSiteUrl(hub)} target="_blank" rel="noopener" aria-label={`Site oficial do aeroporto ${hub.name} (${hub.iata})`}>
+            Site oficial do aeroporto
+          </a>
+          <button
+            type="button"
+            className="btn-like inline-flex items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-3 text-center text-sm font-bold text-[var(--on-accent)]"
+            onClick={() => onGoNow({ text: `Aeroporto de ${hub.mapsName} (${hub.iata})`, lat: null, lon: null })}
+          >
+            Como chegar ao aeroporto
+          </button>
+        </div>
+        <p className="mt-4 text-xs text-[var(--dim)]">
+          O mapa interno é o do Google Maps — a Axis Viaje só organiza o acesso. Portões e salas mudam: confirme o seu portão no cartão de embarque e nos painéis do aeroporto.
         </p>
       </div>
     </section>
