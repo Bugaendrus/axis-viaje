@@ -13,6 +13,8 @@ GhostButton,
 GoldButton,
 MediaGallery,
 NavButtons,
+PlaceSwitcher,
+placeHereLabel,
 RideButtons,
 isHereExpression,
 SectionTitle,
@@ -20,11 +22,13 @@ TICKET_BANDS,
 fmtBRL,
 inputCls,
 useGuestGate,
+usePlaceHere,
 type Estab,
 type GoNow,
 type GuestId,
 type Hotel,
 type NearbyEstab,
+type PlaceHerePlace,
 type Itinerary,
 type ItineraryItem,
 type Tour,
@@ -683,6 +687,12 @@ export function NearbyRestaurantsSection({
     onError: () => {},
   });
 
+  // Establishment at the GPS point: the "Sua localização atual" label names
+  // the commerce the person is in when one is glued to the coordinates;
+  // the radius search always uses the raw GPS coordinates (see
+  // usePlaceHere in ui.tsx).
+  const placeHere = usePlaceHere();
+
   // Fresh GPS read — ALWAYS a new getCurrentPosition (maximumAge: 0), never
   // a silent reuse of an earlier fix: the person may have moved since. On
   // success the place name is reverse-geocoded and shown in the section,
@@ -699,6 +709,7 @@ export function NearbyRestaurantsSection({
       return;
     }
     locatingRef.current = true;
+    placeHere.reset();
     setGpsMsg("Buscando onde você está…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -712,8 +723,16 @@ export function NearbyRestaurantsSection({
           }
         };
         reverse.mutate(coords, {
-          onSuccess: (res) => finish(res.label),
-          onError: () => finish(null),
+          onSuccess: (res) => {
+            void placeHere
+              .identify(coords)
+              .then((found) => finish(found ? placeHereLabel(found) : res.label));
+          },
+          onError: () => {
+            void placeHere
+              .identify(coords)
+              .then((found) => finish(found ? placeHereLabel(found) : null));
+          },
         });
       },
       () => {
@@ -736,6 +755,14 @@ export function NearbyRestaurantsSection({
     locate(false, 5);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Switching the establishment ("Está em outro lugar?") changes ONLY the
+  // displayed label — the gps coordinates (and the radius search around
+  // them) stay exactly as read from the device.
+  const pickPlace = (candidate: PlaceHerePlace) => {
+    const label = placeHere.pick(candidate);
+    setGps((g) => (g ? { ...g, label } : g));
+  };
 
   const runSearch = (radius: number) => {
     const typed = placeText.trim();
@@ -836,6 +863,9 @@ export function NearbyRestaurantsSection({
               {" "}— mudou de lugar? Toque em “Atualizar minha localização”, que leio o GPS de novo e refaço a busca.
             </span>
           </p>
+        )}
+        {gps && (
+          <PlaceSwitcher candidates={placeHere.candidates} current={placeHere.place} onPick={pickPlace} />
         )}
         {gpsMsg && <p className="mt-3 text-sm text-[var(--dim)]">{gpsMsg}</p>}
         {search.isError && (
