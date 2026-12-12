@@ -125,6 +125,15 @@ export function OwnerSection({ ownerConfigured, onClose }: { ownerConfigured: bo
           {token !== null && data.data && !data.data.ok && (
             <p role="alert" className="mt-3 text-sm text-[var(--bad)]">A sessão do proprietário expirou. Entre de novo.</p>
           )}
+          {token !== null && data.isError && (
+            <p role="alert" className="mt-3 text-sm text-[var(--bad)]">
+              Entramos, mas o painel não carregou — não é a sua senha: foi um problema ao montar os dados do painel.
+              Avise o Bugo para ele corrigir e tente entrar de novo mais tarde.
+            </p>
+          )}
+          {token !== null && !data.isError && data.isLoading && (
+            <p className="mt-3 text-sm text-[var(--dim)]">Carregando o painel…</p>
+          )}
           {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
           {ownerConfigured && (
             <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
