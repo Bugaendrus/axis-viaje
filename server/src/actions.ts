@@ -22,6 +22,7 @@ import { PE_PENDENCIAS } from "./seed-pe";
 import { AL_PENDENCIAS } from "./seed-al";
 import { BA_PENDENCIAS } from "./seed-ba";
 import { CE_PENDENCIAS } from "./seed-ce";
+import { SE_PENDENCIAS } from "./seed-se";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -1661,6 +1662,7 @@ const PE_DEST_IDS = ["rec", "oli", "pga", "tam", "nor"] as const;
 const AL_DEST_IDS = ["mco", "mrg", "jap", "mil", "bsm", "pir"] as const;
 const BA_DEST_IDS = ["ssa", "mor", "bps", "arr", "tra", "car", "ios", "itc", "mru"] as const;
 const CE_DEST_IDS = ["for", "aqz", "jer", "cam", "cnq", "beb", "cum", "fle"] as const;
+const SE_DEST_IDS = ["aju", "bar", "sac", "scr", "can"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -2103,6 +2105,88 @@ async function loadCeara(db: Db): Promise<{
   return { loaded: true, destinations: CE_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// loadSergipe: upserts each destination and swaps its catalog rows for the
+// collected base, guarded by the "sergipe_v1" settings marker so owner
+// edits made after the load are never overwritten. The Vidam Hotel is the
+// former Radisson (closed brand) — only the Vidam entry exists; the
+// Oceanário ticket is the current R$ 44 / R$ 22 and the Crôa do Goré price
+// is registered as the R$ 80–180 range with sources, never a single
+// invented number.
+async function loadSergipe(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "sergipe_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of SE_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (!seedDest) continue;
+    const row = seedDestRow(seedDest);
+    const existingDest = await db
+      .select()
+      .from(schema.destinations)
+      .where(eq(schema.destinations.id, destId));
+    if (existingDest.length > 0) {
+      await db.update(schema.destinations).set(row).where(eq(schema.destinations.id, destId));
+    } else {
+      await db.insert(schema.destinations).values(row);
+    }
+    const oldEstabs = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    for (const e of oldEstabs) {
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, e.id));
+    }
+    await db.delete(schema.establishments).where(eq(schema.establishments.destId, destId));
+    await db.delete(schema.hotels).where(eq(schema.hotels.destId, destId));
+    await db.delete(schema.tours).where(eq(schema.tours.destId, destId));
+
+    const hotelRows = (SEED.hotels[destId] ?? []).map((h) => seedHotelRow(destId, h));
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const estabRows = (SEED.establishments[destId] ?? []).map((e) => seedEstabRow(destId, e));
+    const insertedEstabs =
+      estabRows.length > 0 ? await db.insert(schema.establishments).values(estabRows).returning() : [];
+    establishments += insertedEstabs.length;
+    const estabByName = new Map(insertedEstabs.map((e) => [e.name, e]));
+    for (const [key, items] of Object.entries(SEED.menus)) {
+      const [menuDest, estabName] = key.split("|");
+      if (menuDest !== destId || !estabName) continue;
+      const estab = estabByName.get(estabName);
+      if (!estab || items.length === 0) continue;
+      await db.insert(schema.menuItems).values(
+        items.map((m, i) => ({
+          establishmentId: estab.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += items.length;
+    }
+
+    const tourRows = (SEED.tours[destId] ?? []).map((t) => seedTourRow(destId, t));
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "sergipe_v1", new Date().toISOString());
+  return { loaded: true, destinations: SE_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -2125,6 +2209,7 @@ export const Actions = {
         await loadAlagoas(db);
         await loadBahia(db);
         await loadCeara(db);
+        await loadSergipe(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -2226,6 +2311,7 @@ export const Actions = {
       await setSetting(db, "alagoas_v1", new Date().toISOString());
       await setSetting(db, "bahia_v1", new Date().toISOString());
       await setSetting(db, "ceara_v1", new Date().toISOString());
+      await setSetting(db, "sergipe_v1", new Date().toISOString());
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
@@ -2412,6 +2498,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadCeara(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadSergipeBase: defineAction({
+    description:
+      "One-time load of the Sergipe base collected on 12/12/2026 (Aracaju, Barra dos Coqueiros, Praia do Saco/Estância, São Cristóvão/Laranjeiras and Canindé de São Francisco/Xingó: destinations, lodging, restaurants and tours, prices only where published with source and date; the Vidam Hotel is the former Radisson and is the only entry for that property; the Oceanário ticket is the current R$ 44 / R$ 22; the Crôa do Goré price is the R$ 80–180 range with sources). Guarded by a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadSergipe(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -4538,6 +4654,7 @@ export const Actions = {
           ...AL_PENDENCIAS,
           ...BA_PENDENCIAS,
           ...CE_PENDENCIAS,
+          ...SE_PENDENCIAS,
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),

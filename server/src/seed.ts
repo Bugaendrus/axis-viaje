@@ -12,6 +12,7 @@ import { PE_DESTINATIONS, PE_DEST_MEDIA, PE_ESTABLISHMENTS, PE_HOTELS, PE_MENUS,
 import { AL_DEST_MEDIA, AL_DESTINATIONS, AL_ESTABLISHMENTS, AL_HOTELS, AL_HOTELS_2, AL_MENUS, AL_TOURS } from "./seed-al";
 import { BA_DEST_MEDIA, BA_DESTINATIONS, BA_ESTABLISHMENTS, BA_HOTELS, BA_HOTELS_2, BA_HOTELS_3, BA_MENUS, BA_TOURS } from "./seed-ba";
 import { CE_DEST_MEDIA, CE_DESTINATIONS, CE_ESTABLISHMENTS, CE_HOTELS, CE_HOTELS_2, CE_HOTELS_3, CE_MENUS, CE_TOURS } from "./seed-ce";
+import { SE_DEST_MEDIA, SE_DESTINATIONS, SE_ESTABLISHMENTS, SE_HOTELS, SE_HOTELS_2, SE_HOTELS_3, SE_MENUS, SE_TOURS } from "./seed-se";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3709,6 +3710,33 @@ SEED.microMacro["ce-canoa-quebrada"] = "nordeste";
 SEED.microMacro["ce-beberibe"] = "nordeste";
 SEED.microMacro["ce-cumbuco"] = "nordeste";
 SEED.microMacro["ce-flecheiras"] = "nordeste";
+
+// Sergipe base (12/12/2026, see seed-se.ts): Aracaju, Barra dos Coqueiros,
+// Praia do Saco/Estância, São Cristóvão/Laranjeiras and Canindé de São
+// Francisco/Xingó extend the catalog on a fresh seed. On an already-seeded
+// database the loadSergipeBase action applies the same load.
+for (const dest of SE_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, SE_HOTELS, SE_HOTELS_2, SE_HOTELS_3);
+Object.assign(SEED.establishments, SE_ESTABLISHMENTS);
+Object.assign(SEED.tours, SE_TOURS);
+for (const [destId, groups] of Object.entries(SE_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, SE_DEST_MEDIA);
+SEED.microLabels["se-aracaju"] = "Sergipe — Aracaju";
+SEED.microLabels["se-barra-coqueiros"] = "Sergipe — Barra dos Coqueiros";
+SEED.microLabels["se-praia-saco"] = "Sergipe — Praia do Saco e Estância";
+SEED.microLabels["se-sao-cristovao"] = "Sergipe — São Cristóvão e Laranjeiras";
+SEED.microLabels["se-caninde-xingo"] = "Sergipe — Canindé e Xingó";
+SEED.microMacro["se-aracaju"] = "nordeste";
+SEED.microMacro["se-barra-coqueiros"] = "nordeste";
+SEED.microMacro["se-praia-saco"] = "nordeste";
+SEED.microMacro["se-sao-cristovao"] = "nordeste";
+SEED.microMacro["se-caninde-xingo"] = "nordeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
