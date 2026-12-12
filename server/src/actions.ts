@@ -649,13 +649,23 @@ function autoCalc(
   }
 
   const recommendedTerra = terraTempo !== null && terraTempo < vooTempo;
+  // Short-hop guard (automatic branch only): the generic flight formula
+  // (2.2h + airKm/750) presumes a DIRECT flight exists. Below ~300 km
+  // that presumption fails on most Brazilian routes — there is no direct
+  // Natal→João Pessoa flight, yet the formula priced the real 185 km /
+  // 2.6h road from the ficha as a 2.4h "flight" and beat the road on
+  // paper. With no real snapshot in use for this origin and a road route
+  // available, the road is the honest hypothesis. An explicit "voo"
+  // choice by the user is still respected above, and Noronha (no road)
+  // keeps falling into the terraTempo === null branch and stays "voo".
+  const shortHopRoad = !useSnap && airKm < 300 && terraTempo !== null;
   const wantsCar = transport === "carro" || transport === "eletrico";
   const carImpossible = wantsCar && terraTempo === null;
   let mode: AutoResult["mode"];
   if (terraTempo === null) mode = "voo";
   else if (transport === "voo") mode = "voo";
   else if (wantsCar) mode = transport === "eletrico" ? "carro-eletrico" : "carro";
-  else mode = recommendedTerra ? "carro" : "voo";
+  else mode = recommendedTerra || shortHopRoad ? "carro" : "voo";
 
   const tempo = mode === "voo" ? vooTempo : (terraTempo ?? vooTempo);
   const transp = mode === "voo" ? vooTransp : (terraTransp ?? vooTransp);
@@ -1582,7 +1592,7 @@ async function applySeedMedia(db: Db): Promise<void> {
 // da ficha) e com o pop errado de Maceió (4,0 gravado; a auditoria IBGE de
 // 12/12/2026 mediu a RM real em ~1,35 mi e a ficha foi corrigida para 1,3).
 //
-// Esta etapa roda UMA vez, guardada pelo marcador "dest_inputs_sync_v1"
+// Esta etapa roda UMA vez, guardada pelo marcador "dest_inputs_sync_v2"
 // em settings: na primeira subida sem o marcador, ela atualiza SOMENTE as
 // colunas de insumo do modelo (pop, desloc, nota, fit_json) das linhas de
 // destinations que já existem, a partir das fichas do SEED, grava o
@@ -1591,7 +1601,13 @@ async function applySeedMedia(db: Db): Promise<void> {
 // linhas ficam exatamente como estão. Destinos do SEED que ainda não
 // estão no banco NÃO são inseridos aqui (inserção é papel dos
 // carregadores); linhas do banco sem ficha no SEED são ignoradas.
-const DEST_INPUTS_SYNC_KEY = "dest_inputs_sync_v1";
+//
+// Marcador v2 (12/12/2026): a v1 pode ter sido consumida por um deploy
+// intermediário que subiu o código da sincronização ANTES das fichas
+// corrigidas (pop) — nesse caso a passagem única rodou com os insumos
+// antigos e gravou a v1. A v2 garante uma nova passagem única, já com as
+// fichas corrigidas, e depois nunca repete.
+const DEST_INPUTS_SYNC_KEY = "dest_inputs_sync_v2";
 
 export async function syncDestInputs(db: Db): Promise<{ synced: boolean; updated: number }> {
   const done = await getSetting(db, DEST_INPUTS_SYNC_KEY);
@@ -4787,7 +4803,7 @@ export const Actions = {
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
-        // (Gramado, Maceió). Guarded by the dest_inputs_sync_v1 marker.
+        // (Gramado, Maceió). Guarded by the dest_inputs_sync_v2 marker.
         await syncDestInputs(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
@@ -4907,7 +4923,7 @@ export const Actions = {
       // itself.
       await loadRestaurantesRN(db);
       // Fresh seed: the rows just inserted already carry the seed inputs,
-      // so this only records the dest_inputs_sync_v1 marker — the one-time
+      // so this only records the dest_inputs_sync_v2 marker — the one-time
       // sync then never has to run on this database.
       await syncDestInputs(db);
       const loaded = await seedToursMenus(db);
