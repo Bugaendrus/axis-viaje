@@ -13,6 +13,8 @@ IMAGES,
 MACROS,
 MediaGallery,
 mediaSrc,
+PlaceSwitcher,
+placeHereLabel,
 PROFILES,
 RideButtons,
 SectionTitle,
@@ -24,11 +26,13 @@ isHereExpression,
 inputCls,
 setClientToken,
 useGuestGate,
+usePlaceHere,
 type Catalog,
 type Client,
 type GoNow,
 type GuestId,
 type Hotel,
+type PlaceHerePlace,
 type TripResult,
 } from "./ui";
 import { AIRPORT_CATEGORIES, AIRPORT_HUBS, airportShortName, airportSiteUrl, matchAirportHub, type AirportHub } from "./airports";
@@ -618,6 +622,11 @@ function SearchSection({
     onError: () => {},
   });
 
+  // Establishment at the GPS point ("Você está em: Pousada ... — Touros/RN"):
+  // names the label when a commerce is glued to the coordinates; the
+  // coordinates themselves never change (see usePlaceHere in ui.tsx).
+  const placeHere = usePlaceHere();
+
   const locatingRef = useRef(false);
   // "Onde eu estou" / "minha localização" typed as the origin means: use the
   // GPS position, show the place name, and (when the client already pressed
@@ -635,6 +644,7 @@ function SearchSection({
       return;
     }
     locatingRef.current = true;
+    placeHere.reset();
     setOriginMode("gps");
     setGpsMsg("Buscando onde você está…");
     navigator.geolocation.getCurrentPosition(
@@ -642,19 +652,25 @@ function SearchSection({
         locatingRef.current = false;
         const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         setGps({ ...coords, label: null });
+        const applyLabel = (label: string | null) => {
+          setGps({ ...coords, label });
+          setGpsMsg(
+            label
+              ? `Você está em: ${label}. As pesquisas passam a sair deste ponto exato.`
+              : "Posição encontrada. As pesquisas passam a sair deste ponto exato.",
+          );
+          onReady?.({ ...coords, label });
+        };
         reverse.mutate(coords, {
           onSuccess: (res) => {
-            setGps({ ...coords, label: res.label });
-            setGpsMsg(
-              res.label
-                ? `Você está em: ${res.label}. As pesquisas passam a sair deste ponto exato.`
-                : "Posição encontrada. As pesquisas passam a sair deste ponto exato.",
-            );
-            onReady?.({ ...coords, label: res.label });
+            void placeHere
+              .identify(coords)
+              .then((found) => applyLabel(found ? placeHereLabel(found) : res.label));
           },
           onError: () => {
-            setGpsMsg("Posição encontrada. As pesquisas passam a sair deste ponto exato.");
-            onReady?.({ ...coords, label: null });
+            void placeHere
+              .identify(coords)
+              .then((found) => applyLabel(found ? placeHereLabel(found) : null));
           },
         });
       },
@@ -667,6 +683,15 @@ function SearchSection({
       },
       { enableHighAccuracy: true, timeout: 12000 },
     );
+  };
+
+  // Switching the establishment ("Está em outro lugar?") changes ONLY the
+  // displayed origin label — the gps state keeps the exact coordinates read
+  // from the device, so every search still departs from the GPS point.
+  const pickPlace = (candidate: PlaceHerePlace) => {
+    const label = placeHere.pick(candidate);
+    setGps((g) => (g ? { ...g, label } : g));
+    setGpsMsg(`Você está em: ${label}. As pesquisas passam a sair deste ponto exato.`);
   };
 
   const search = useMutation({
@@ -873,6 +898,9 @@ function SearchSection({
           <div>
             <GoldButton onClick={() => locate()}>Localizar-me agora</GoldButton>
             {gpsMsg && <p className="mt-2 text-sm text-[var(--dim)]">{gpsMsg}</p>}
+            {gps && (
+              <PlaceSwitcher candidates={placeHere.candidates} current={placeHere.place} onPick={pickPlace} />
+            )}
             {!gpsMsg && (
               <p className="mt-2 text-sm text-[var(--dim)]">
                 Sem o GPS ativado, o app não sabe onde você está e usa a cidade de origem da pesquisa como ponto de partida. Tocando em localizar e permitindo o acesso, tudo passa a ser calculado do lugar exato onde você está — sem digitar endereço nenhum. O mesmo vale escrevendo “onde eu estou” no campo de origem digitada.
@@ -2143,6 +2171,11 @@ function RouteSection({
     onError: () => {},
   });
 
+  // Establishment at the GPS point: names the origin label when a
+  // commerce is glued to the coordinates; routes always depart from the
+  // raw GPS coordinates (see usePlaceHere in ui.tsx).
+  const placeHere = usePlaceHere();
+
   const locatingRef = useRef(false);
 
   const runRoute = (originOverride?: { text: string; lat: number | null; lon: number | null }) => {
@@ -2171,6 +2204,7 @@ function RouteSection({
       return;
     }
     locatingRef.current = true;
+    placeHere.reset();
     setGpsMsg("Buscando onde você está…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -2202,8 +2236,16 @@ function RouteSection({
           }
         };
         reverse.mutate(coords, {
-          onSuccess: (res) => finish(res.label),
-          onError: () => finish(null),
+          onSuccess: (res) => {
+            void placeHere
+              .identify(coords)
+              .then((found) => finish(found ? placeHereLabel(found) : res.label));
+          },
+          onError: () => {
+            void placeHere
+              .identify(coords)
+              .then((found) => finish(found ? placeHereLabel(found) : null));
+          },
         });
       },
       () => {
@@ -2217,6 +2259,16 @@ function RouteSection({
     );
   };
 
+
+  // Switching the establishment ("Está em outro lugar?") changes ONLY the
+  // displayed origin label — the route keeps departing from the exact GPS
+  // coordinates already in use.
+  const pickPlace = (candidate: PlaceHerePlace) => {
+    const label = placeHere.pick(candidate);
+    setGpsLabel(label);
+    setOriginText(label);
+    setGpsMsg(`Você está em: ${label}. A rota sai daqui.`);
+  };
 
   // "Ir agora" from a restaurant/tour card: destination prefilled here; if
   // the GPS position is already known the route draws immediately, otherwise
@@ -2409,6 +2461,11 @@ function RouteSection({
           {gpsLabel && <span className="text-sm text-[var(--dim)]">{gpsLabel}</span>}
         </div>
         {gpsMsg && <p className="mb-3 text-sm text-[var(--dim)]">{gpsMsg}</p>}
+        {gps && (
+          <div className="mb-3">
+            <PlaceSwitcher candidates={placeHere.candidates} current={placeHere.place} onPick={pickPlace} />
+          </div>
+        )}
         <form
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
