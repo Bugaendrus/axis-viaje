@@ -23,6 +23,7 @@ import { RNEXP_HOTELS } from "./seed-rn-exp";
 import { RNREST_ESTABS } from "./seed-rn-rest";
 import { PR_DEST_MEDIA, PR_DESTINATIONS, PR_ESTABLISHMENTS, PR_ESTABLISHMENTS_2, PR_ESTABLISHMENTS_3, PR_HOTELS, PR_HOTELS_2, PR_HOTELS_3, PR_HOTELS_4, PR_HOTELS_5, PR_MENUS, PR_TOURS, PR_TOURS_2, PR_TOURS_3 } from "./seed-pr";
 import { SC_DEST_MEDIA, SC_DESTINATIONS, SC_ESTABLISHMENTS, SC_ESTABLISHMENTS_2, SC_ESTABLISHMENTS_3, SC_ESTABLISHMENTS_4, SC_ESTABLISHMENTS_5, SC_ESTABLISHMENTS_6, SC_HOTELS, SC_HOTELS_2, SC_HOTELS_3, SC_HOTELS_4, SC_HOTELS_5, SC_HOTELS_6, SC_MENUS, SC_TOURS, SC_TOURS_2, SC_TOURS_3, SC_TOURS_4, SC_TOURS_5, SC_TOURS_6 } from "./seed-sc";
+import { RS_DEST_MEDIA, RS_DESTINATIONS, RS_ESTABLISHMENTS, RS_ESTABLISHMENTS_2, RS_ESTABLISHMENTS_3, RS_ESTABLISHMENTS_4, RS_ESTABLISHMENTS_5, RS_ESTABLISHMENTS_6, RS_HOTELS, RS_HOTELS_2, RS_HOTELS_3, RS_HOTELS_4, RS_HOTELS_5, RS_HOTELS_6, RS_HOTELS_7, RS_MENUS, RS_TOURS, RS_TOURS_2, RS_TOURS_3, RS_TOURS_4, RS_TOURS_5 } from "./seed-rs";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4185,6 +4186,61 @@ SEED.microMacro["sc-sao-joaquim"] = "sul";
 SEED.microMacro["sc-garopaba"] = "sul";
 SEED.microMacro["sc-imbituba-praia-do-rosa"] = "sul";
 SEED.microMacro["sc-laguna"] = "sul";
+
+// ── Rio Grande do Sul load (12/12/2026, seed-rs.ts) ─────────────────────────
+// 12 destinations, 138 lodgings, 92 establishments, 79 tours from the real
+// bases collected on 12/12/2026 (Serra Gaúcha, capital/litoral, interior/
+// Missões). The collection counted 139 lodgings and 93 establishments:
+// Castello Benvenutti appears in two bases (Bento + Garibaldi/Vale) and
+// enters ONCE, in Bento; Valle Rústico's Garibaldi listing is a
+// cross-reference to the Bento record — hence 138/92 in the load, with the
+// dedupe documented in the seed-rs.ts header and in RS_PENDENCIAS.
+// Gramado (gra) ALREADY EXISTS in the base seed: its RS entry replaces the
+// destination in place, preserving the flight snap (LATAM R$ 1,622) and
+// cover, with the snapNote corrected — and RS_HOTELS.gra carries the 14
+// real Gramado lodgings (the base seed's "gra" hotels were Porto Alegre
+// hotels filed as the flight base; Porto Alegre is now its own
+// destination, poa). NO RS municipality charges a visitor fee in force:
+// Gramado's Tourism Tax was REVOKED by Lei 4.522/2026 (never charge it),
+// Cambará has no TPA, and Torres' Guarita charge is per-vehicle parking,
+// kept inside the tour record. Museu da Baronesa (Pelotas) is CLOSED and
+// out of every list. No photos and no priced menus were collected for RS.
+for (const dest of RS_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, RS_HOTELS, RS_HOTELS_2, RS_HOTELS_3, RS_HOTELS_4, RS_HOTELS_5, RS_HOTELS_6, RS_HOTELS_7);
+Object.assign(SEED.establishments, RS_ESTABLISHMENTS, RS_ESTABLISHMENTS_2, RS_ESTABLISHMENTS_3, RS_ESTABLISHMENTS_4, RS_ESTABLISHMENTS_5, RS_ESTABLISHMENTS_6);
+Object.assign(SEED.tours, RS_TOURS, RS_TOURS_2, RS_TOURS_3, RS_TOURS_4, RS_TOURS_5);
+for (const [destId, groups] of Object.entries(RS_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, RS_DEST_MEDIA);
+SEED.microLabels["rs-porto-alegre"] = "Rio Grande do Sul — Porto Alegre";
+SEED.microLabels["rs-gramado"] = "Serra Gaúcha — Gramado";
+SEED.microLabels["rs-canela"] = "Rio Grande do Sul — Canela";
+SEED.microLabels["rs-nova-petropolis"] = "Rio Grande do Sul — Nova Petrópolis";
+SEED.microLabels["rs-bento-goncalves"] = "Rio Grande do Sul — Bento Gonçalves";
+SEED.microLabels["rs-garibaldi"] = "Rio Grande do Sul — Garibaldi";
+SEED.microLabels["rs-cambara-do-sul"] = "Rio Grande do Sul — Cambará do Sul";
+SEED.microLabels["rs-torres"] = "Rio Grande do Sul — Torres";
+SEED.microLabels["rs-pelotas"] = "Rio Grande do Sul — Pelotas";
+SEED.microLabels["rs-santa-maria"] = "Rio Grande do Sul — Santa Maria";
+SEED.microLabels["rs-sao-miguel-das-missoes"] = "Rio Grande do Sul — São Miguel das Missões";
+SEED.microLabels["rs-sao-jose-dos-ausentes"] = "Rio Grande do Sul — São José dos Ausentes";
+SEED.microMacro["rs-porto-alegre"] = "sul";
+SEED.microMacro["rs-gramado"] = "sul";
+SEED.microMacro["rs-canela"] = "sul";
+SEED.microMacro["rs-nova-petropolis"] = "sul";
+SEED.microMacro["rs-bento-goncalves"] = "sul";
+SEED.microMacro["rs-garibaldi"] = "sul";
+SEED.microMacro["rs-cambara-do-sul"] = "sul";
+SEED.microMacro["rs-torres"] = "sul";
+SEED.microMacro["rs-pelotas"] = "sul";
+SEED.microMacro["rs-santa-maria"] = "sul";
+SEED.microMacro["rs-sao-miguel-das-missoes"] = "sul";
+SEED.microMacro["rs-sao-jose-dos-ausentes"] = "sul";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
