@@ -24,6 +24,7 @@ import { RNREST_ESTABS } from "./seed-rn-rest";
 import { PR_DEST_MEDIA, PR_DESTINATIONS, PR_ESTABLISHMENTS, PR_ESTABLISHMENTS_2, PR_ESTABLISHMENTS_3, PR_HOTELS, PR_HOTELS_2, PR_HOTELS_3, PR_HOTELS_4, PR_HOTELS_5, PR_MENUS, PR_TOURS, PR_TOURS_2, PR_TOURS_3 } from "./seed-pr";
 import { SC_DEST_MEDIA, SC_DESTINATIONS, SC_ESTABLISHMENTS, SC_ESTABLISHMENTS_2, SC_ESTABLISHMENTS_3, SC_ESTABLISHMENTS_4, SC_ESTABLISHMENTS_5, SC_ESTABLISHMENTS_6, SC_HOTELS, SC_HOTELS_2, SC_HOTELS_3, SC_HOTELS_4, SC_HOTELS_5, SC_HOTELS_6, SC_MENUS, SC_TOURS, SC_TOURS_2, SC_TOURS_3, SC_TOURS_4, SC_TOURS_5, SC_TOURS_6 } from "./seed-sc";
 import { RS_DEST_MEDIA, RS_DESTINATIONS, RS_ESTABLISHMENTS, RS_ESTABLISHMENTS_2, RS_ESTABLISHMENTS_3, RS_ESTABLISHMENTS_4, RS_ESTABLISHMENTS_5, RS_ESTABLISHMENTS_6, RS_HOTELS, RS_HOTELS_2, RS_HOTELS_3, RS_HOTELS_4, RS_HOTELS_5, RS_HOTELS_6, RS_HOTELS_7, RS_MENUS, RS_TOURS, RS_TOURS_2, RS_TOURS_3, RS_TOURS_4, RS_TOURS_5 } from "./seed-rs";
+import { GODF_DEST_MEDIA, GODF_DESTINATIONS, GODF_ESTABLISHMENTS, GODF_ESTABLISHMENTS_2, GODF_ESTABLISHMENTS_3, GODF_ESTABLISHMENTS_4, GODF_HOTELS, GODF_HOTELS_2, GODF_HOTELS_3, GODF_HOTELS_4, GODF_HOTELS_5, GODF_HOTELS_6, GODF_HOTELS_7, GODF_HOTELS_8, GODF_MENUS, GODF_TOURS, GODF_TOURS_2, GODF_TOURS_3, GODF_TOURS_4 } from "./seed-godf";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4241,6 +4242,57 @@ SEED.microMacro["rs-pelotas"] = "sul";
 SEED.microMacro["rs-santa-maria"] = "sul";
 SEED.microMacro["rs-sao-miguel-das-missoes"] = "sul";
 SEED.microMacro["rs-sao-jose-dos-ausentes"] = "sul";
+
+// Goiás + Distrito Federal real catalog of 12/12/2026 (collection in
+// ~/workspace/axis-travel/dados_reais_2027-02-12/base_goias_{capital_
+// serras,chapada_termas}.md and base_distritofederal.md): 10 NEW
+// destinations (Goiânia, Anápolis, Pirenópolis, Cidade de Goiás, Alto
+// Paraíso, Vila de São Jorge, Cavalcante, Caldas Novas, Rio Quente and
+// Brasília) with 133 lodgings, 77 establishments and 66 tours. The
+// base seed's generic "Chapada dos Veadeiros" destination (cha) is
+// NOT touched — alp/vsj/cav are their own destinations now; the
+// overlap is registered in GODF_PENDENCIAS for the owner's call.
+// Fee facts: the ONLY visitor fee in force is Alto Paraíso's TCA
+// (LC 064/2024, R$ 20/person for up to 7 days, municipality-wide
+// including São Jorge — taxaUnica on alp and vsj); Caldas Novas' TPA
+// was revoked 01/01/2025 without ever being charged; Rio Quente's
+// R$ 2.40 environmental fee lives INSIDE the Hot Park ticket. The
+// Hotel Nacional (Brasília) is CLOSED until 2028 and out of every
+// list; the PNB pools are interdicted since 24/02/2026 and the Torre
+// de TV mirante is closed — both as dated factual alerts in the tour
+// fichas. No photos and no priced menus were collected for GO+DF.
+for (const dest of GODF_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, GODF_HOTELS, GODF_HOTELS_2, GODF_HOTELS_3, GODF_HOTELS_4, GODF_HOTELS_5, GODF_HOTELS_6, GODF_HOTELS_7, GODF_HOTELS_8);
+Object.assign(SEED.establishments, GODF_ESTABLISHMENTS, GODF_ESTABLISHMENTS_2, GODF_ESTABLISHMENTS_3, GODF_ESTABLISHMENTS_4);
+Object.assign(SEED.tours, GODF_TOURS, GODF_TOURS_2, GODF_TOURS_3, GODF_TOURS_4);
+for (const [destId, groups] of Object.entries(GODF_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, GODF_DEST_MEDIA);
+SEED.microLabels["go-goiania"] = "Goiás — Goiânia";
+SEED.microLabels["go-anapolis"] = "Goiás — Anápolis";
+SEED.microLabels["go-pirenopolis"] = "Goiás — Pirenópolis";
+SEED.microLabels["go-cidade-de-goias"] = "Goiás — Cidade de Goiás";
+SEED.microLabels["go-alto-paraiso"] = "Goiás — Alto Paraíso de Goiás";
+SEED.microLabels["go-vila-de-sao-jorge"] = "Goiás — Vila de São Jorge";
+SEED.microLabels["go-cavalcante"] = "Goiás — Cavalcante";
+SEED.microLabels["go-caldas-novas"] = "Goiás — Caldas Novas";
+SEED.microLabels["go-rio-quente"] = "Goiás — Rio Quente";
+SEED.microLabels["df-brasilia"] = "Distrito Federal — Brasília";
+SEED.microMacro["go-goiania"] = "centro-oeste";
+SEED.microMacro["go-anapolis"] = "centro-oeste";
+SEED.microMacro["go-pirenopolis"] = "centro-oeste";
+SEED.microMacro["go-cidade-de-goias"] = "centro-oeste";
+SEED.microMacro["go-alto-paraiso"] = "centro-oeste";
+SEED.microMacro["go-vila-de-sao-jorge"] = "centro-oeste";
+SEED.microMacro["go-cavalcante"] = "centro-oeste";
+SEED.microMacro["go-caldas-novas"] = "centro-oeste";
+SEED.microMacro["go-rio-quente"] = "centro-oeste";
+SEED.microMacro["df-brasilia"] = "centro-oeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
