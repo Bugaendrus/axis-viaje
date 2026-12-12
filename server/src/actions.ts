@@ -708,12 +708,42 @@ function fmtBRL(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 }
 
+// ---------------------------------------------------------------------------
+// V3 — tranquilidade do destino (densidade urbana percebida), FORMA SUAVE
+// adotada pelo proprietário em 12/12/2026, valendo para as DUAS notas
+// (calcScore e calcDestNote chamam esta mesma função — nunca divergem).
+//
+// A forma original era linear: durb = 0,5·(pop/3) + 0,5·(desloc/4), com pop
+// em milhões. Ela saturava: qualquer destino com pop/desloc empurrando o
+// durb a 1+ tinha V3 = 0 — e, na Nota do Destino, o zero zerava o pilar CR
+// inteiro, colando as grandes capitais em 3,1–3,3 (Recife = Salvador =
+// Fortaleza = 3,1) e lendo "lugar ruim" onde o modelo queria dizer "lugar
+// agitado". A auditoria das constantes (analise_constantes_v3_2026-12-12.md)
+// testou divisor maior (÷5 + piso), escalonamento por faixas de população
+// (rejeitado: criava inversões nas fronteiras — Salvador, 3,9 mi, ficava
+// com V3 0,01 e Recife, 4,0 mi, com 0,13) e a curva suave abaixo.
+//
+// Forma suave (retornos decrescentes): o peso da população é
+// pop/(pop + 3) — o 3 (milhões) deixa de ser o ponto de saturação total e
+// vira o ponto de MEIA-saturação: com 3 mi o termo populacional chega à
+// metade do seu máximo; cada habitante a mais pesa menos que o anterior
+// (a diferença entre 50 mil e 500 mil é enorme; entre 5 e 10 milhões, é
+// pequena — como a tranquilidade se comporta no mundo real). O termo de
+// deslocamento interno mantém o ÷4, agora com teto 1: a ficha de São
+// Paulo usa desloc 5, fora da escala 0–4 que o divisor pressupunha, e o
+// teto impede o termo de passar de 1. Resultado: nenhum destino zera
+// (o mínimo do catálogo é São Paulo, V3 ≈ 0,10) e o piso que chegou a ser
+// desenhado para a forma linear foi descartado — a curva resolve sozinha.
+function v3Tranquilidade(pop: number, desloc: number): number {
+  const durb = 0.5 * (pop / (pop + 3)) + 0.5 * Math.min(1, desloc / 4);
+  return 1 - Math.min(1, durb);
+}
+
 function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: string): ScoreResult {
   const v1 = clamp01(1 - (auto.tempo - 1) / 7);
   const ip = teto > 0 ? auto.custo / teto : 99;
   const v2 = ip <= 1 ? 1 - 0.5 * ip : ip <= 2 ? Math.max(0, 0.5 * (2 - ip)) : 0;
-  const durb = 0.5 * ((d.pop ?? 0) / 3) + 0.5 * ((d.desloc ?? 0) / 4);
-  const v3 = 1 - Math.min(1, durb);
+  const v3 = v3Tranquilidade(d.pop ?? 0, d.desloc ?? 0);
   const v4 = clamp01((d.nota ?? 0) / 10);
   const v5 = clamp01(1 - (auto.fr - 1) / 4);
   const v6 = Math.max(0, 1 - auto.hrec / 12);
@@ -826,16 +856,21 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
 }
 
 // ---------------------------------------------------------------------------
-// Nota do Destino — apresentação em duas notas (decisão do proprietário,
+// Nota do Destino — apresentação em notas (decisão do proprietário,
 // 12/12/2026; método validado na peça Lençóis × Maldivas, apêndices de
 // avaliacao-lencois-maldivas.md: Lençóis V3 0,74 · V4 0,94 · V7 0,85 → 8,4).
+// Desde 12/12/2026 a página do destino publica TRÊS notas rotuladas: a
+// Nota do Mercado (a ficha `nota` — reputação média das hospedagens), esta
+// Nota do Destino e a Nota da Viagem, com a explicação em linguagem simples
+// de por que as nossas são menores (descontam o agito e o cansaço).
 //
 // A Nota da Viagem (calcScore, acima) mede a viagem inteira a partir de uma
 // origem — e penaliza destino distante a ponto de "reprovar" lugares
 // excelentes. A Nota do Destino mede só O LUGAR, sem o efeito do caminho:
 // entram apenas os fatores que são do próprio destino, com as MESMAS
 // derivações que o calcScore usa hoje —
-//   V3 (densidade):  1 − min(1, 0,5·(pop/3) + 0,5·(desloc/4)), da ficha;
+//   V3 (tranquilidade): v3Tranquilidade(pop, desloc) — a forma SUAVE
+//                    (pop/(pop+3) + desloc/4 com teto), da ficha;
 //   V4 (hospedagem): nota/10, da ficha;
 //   V7 (motivação):  fit da motivação da pesquisa; quando a ficha não tem
 //                    fit para ela (ou não há pesquisa), o melhor fit do
@@ -856,8 +891,7 @@ function calcDestNote(d: DestData, motivation: string | null): number | null {
   if (d.pop === null || d.desloc === null || d.nota === null) return null;
   const fitVals = Object.values(d.fit).filter((x) => typeof x === "number" && Number.isFinite(x));
   if (fitVals.length === 0) return null;
-  const durb = 0.5 * (d.pop / 3) + 0.5 * (d.desloc / 4);
-  const v3 = 1 - Math.min(1, durb);
+  const v3 = v3Tranquilidade(d.pop, d.desloc);
   const v4 = clamp01(d.nota / 10);
   const v7 = clamp01(
     motivation !== null && d.fit[motivation] !== undefined ? d.fit[motivation] : Math.max(...fitVals),
@@ -1300,6 +1334,12 @@ const tripResultSchema = z.object({
     .object({ preco: z.number(), cia: z.string(), esc: z.number(), idaTxt: z.string(), voltaTxt: z.string() })
     .nullable(),
   iamx: z.number(),
+  // Nota do Mercado (0–10): a ficha `nota` do destino — a reputação média
+  // das hospedagens dele na base coletada, ou seja, a avaliação de quem já
+  // foi (comparável às notas de Booking/TripAdvisor). Publicada ao lado
+  // das nossas duas notas desde 12/12/2026, para o viajante decidir com
+  // os três números rotulados. Null = reputação ainda em coleta.
+  notaMercado: z.number().nullable(),
   // Nota do Destino (0–10): a nota do lugar, sem o efeito da viagem e sem
   // depender da origem (calcDestNote). Null = insumo ainda em coleta.
   notaDestino: z.number().nullable(),
@@ -1531,6 +1571,49 @@ async function applySeedMedia(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "media_seed_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
+// Sincronização ÚNICA dos insumos do modelo nos destinos (decisão do
+// proprietário, 12/12/2026). Os carregadores estaduais são insert-only
+// (ON CONFLICT DO NOTHING): uma ficha corrigida no SEED nunca atualizava a
+// linha já gravada no banco. Foi assim que a produção ficou com a linha
+// legada de Gramado (insumos antigos, Nota do Destino 7,8 no ar contra 8,0
+// da ficha) e com o pop errado de Maceió (4,0 gravado; a auditoria IBGE de
+// 12/12/2026 mediu a RM real em ~1,35 mi e a ficha foi corrigida para 1,3).
+//
+// Esta etapa roda UMA vez, guardada pelo marcador "dest_inputs_sync_v1"
+// em settings: na primeira subida sem o marcador, ela atualiza SOMENTE as
+// colunas de insumo do modelo (pop, desloc, nota, fit_json) das linhas de
+// destinations que já existem, a partir das fichas do SEED, grava o
+// marcador e nunca repete. Nenhuma outra tabela e nenhum outro campo são
+// tocados — nome, coordenadas, preços-base, estrada, snapshot e mídia das
+// linhas ficam exatamente como estão. Destinos do SEED que ainda não
+// estão no banco NÃO são inseridos aqui (inserção é papel dos
+// carregadores); linhas do banco sem ficha no SEED são ignoradas.
+const DEST_INPUTS_SYNC_KEY = "dest_inputs_sync_v1";
+
+export async function syncDestInputs(db: Db): Promise<{ synced: boolean; updated: number }> {
+  const done = await getSetting(db, DEST_INPUTS_SYNC_KEY);
+  if (done) return { synced: false, updated: 0 };
+  const existing = await db.select({ id: schema.destinations.id }).from(schema.destinations);
+  const existingIds = new Set(existing.map((r) => r.id));
+  let updated = 0;
+  for (const d of SEED.destinations) {
+    if (!existingIds.has(d.id)) continue;
+    await db
+      .update(schema.destinations)
+      .set({
+        pop: d.pop ?? null,
+        desloc: d.desloc ?? null,
+        nota: d.nota ?? null,
+        fitJson: d.fit ? JSON.stringify(d.fit) : null,
+      })
+      .where(eq(schema.destinations.id, d.id));
+    updated += 1;
+  }
+  await setSetting(db, DEST_INPUTS_SYNC_KEY, new Date().toISOString());
+  return { synced: true, updated };
 }
 
 // Cover repair (11/12/2026): the cover img/alt of a destination are
@@ -4701,6 +4784,11 @@ export const Actions = {
         await loadMatoGrosso(db);
         await loadMatoGrossoSul(db);
         await loadRondonia(db);
+        // One-time sync of the model inputs (pop/desloc/nota/fit) from the
+        // seed fichas into the rows that already exist — the loaders above
+        // are insert-only and never repaired stale inputs on legacy rows
+        // (Gramado, Maceió). Guarded by the dest_inputs_sync_v1 marker.
+        await syncDestInputs(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -4818,6 +4906,10 @@ export const Actions = {
       // every new house, applies the completions and sets the marker
       // itself.
       await loadRestaurantesRN(db);
+      // Fresh seed: the rows just inserted already carry the seed inputs,
+      // so this only records the dest_inputs_sync_v1 marker — the one-time
+      // sync then never has to run on this database.
+      await syncDestInputs(db);
       const loaded = await seedToursMenus(db);
       ctx.invalidateQueries();
       return {
@@ -6073,6 +6165,7 @@ export const Actions = {
               ? { preco: d.snap.preco, cia: d.snap.cia, esc: d.snap.esc, idaTxt: d.snap.idaTxt, voltaTxt: d.snap.voltaTxt }
               : null,
           iamx: Math.round(score.iamx * 1000) / 1000,
+          notaMercado: d.nota,
           notaDestino: calcDestNote(d, args.motivation),
           status: score.status,
           reasons: score.reasons,
