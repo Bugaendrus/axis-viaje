@@ -26,6 +26,7 @@ import { SC_DEST_MEDIA, SC_DESTINATIONS, SC_ESTABLISHMENTS, SC_ESTABLISHMENTS_2,
 import { RS_DEST_MEDIA, RS_DESTINATIONS, RS_ESTABLISHMENTS, RS_ESTABLISHMENTS_2, RS_ESTABLISHMENTS_3, RS_ESTABLISHMENTS_4, RS_ESTABLISHMENTS_5, RS_ESTABLISHMENTS_6, RS_HOTELS, RS_HOTELS_2, RS_HOTELS_3, RS_HOTELS_4, RS_HOTELS_5, RS_HOTELS_6, RS_HOTELS_7, RS_MENUS, RS_TOURS, RS_TOURS_2, RS_TOURS_3, RS_TOURS_4, RS_TOURS_5 } from "./seed-rs";
 import { GODF_DEST_MEDIA, GODF_DESTINATIONS, GODF_ESTABLISHMENTS, GODF_ESTABLISHMENTS_2, GODF_ESTABLISHMENTS_3, GODF_ESTABLISHMENTS_4, GODF_HOTELS, GODF_HOTELS_2, GODF_HOTELS_3, GODF_HOTELS_4, GODF_HOTELS_5, GODF_HOTELS_6, GODF_HOTELS_7, GODF_HOTELS_8, GODF_MENUS, GODF_TOURS, GODF_TOURS_2, GODF_TOURS_3, GODF_TOURS_4 } from "./seed-godf";
 import { MT_DEST_MEDIA, MT_DESTINATIONS, MT_ESTABLISHMENTS, MT_ESTABLISHMENTS_2, MT_ESTABLISHMENTS_3, MT_ESTABLISHMENTS_4, MT_HOTELS, MT_HOTELS_2, MT_HOTELS_3, MT_HOTELS_4, MT_HOTELS_5, MT_HOTELS_6, MT_HOTELS_7, MT_MENUS, MT_TOURS, MT_TOURS_2, MT_TOURS_3, MT_TOURS_4 } from "./seed-mt";
+import { MS_DEST_MEDIA, MS_DESTINATIONS, MS_ESTABLISHMENTS, MS_ESTABLISHMENTS_2, MS_ESTABLISHMENTS_3, MS_ESTABLISHMENTS_4, MS_HOTELS, MS_HOTELS_2, MS_HOTELS_3, MS_HOTELS_4, MS_HOTELS_5, MS_HOTELS_6, MS_MENUS, MS_TOURS, MS_TOURS_2, MS_TOURS_3, MS_TOURS_4 } from "./seed-ms";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4340,6 +4341,50 @@ SEED.microMacro["mt-pocone"] = "centro-oeste";
 SEED.microMacro["mt-caceres"] = "centro-oeste";
 SEED.microMacro["mt-barra-do-garcas"] = "centro-oeste";
 SEED.microMacro["mt-alta-floresta"] = "centro-oeste";
+
+// ── MATO GROSSO DO SUL (carga 12/12/2026, bases
+// base_matogrossodosul_bonito_bodoquena.md e
+// base_matogrossodosul_pantanal_capital.md): 8 destinos — Campo
+// Grande, Ponta Porã, Corumbá, Aquidauana, Miranda, Bonito, Jardim
+// e Bodoquena — com 95 hospedagens, 59 estabelecimentos e 54
+// passeios. Bonito/Jardim/Bodoquena operam pelo VOUCHER ÚNICO (Lei
+// 695/1995): passeios só via agência credenciada, preço tabelado,
+// sem venda na portaria. TCA de Bonito: R$ 15/pessoa/dia de passeio
+// desde 20/12/2025 (taxaDia 15 só em Bonito; a incidência em dias
+// só de Jardim/Bodoquena não foi confirmada — pendência). PIRACEMA
+// MS (IMASUL) 05/11–28/02: TODA pesca proibida, inclusive
+// pesque-e-solte — passeios de pesca NÃO vendáveis de novembro a
+// fevereiro. Lagoa Misteriosa SUSPENSA em dezembro (algas). Estrada
+// Parque Pantanal SEM pedágio. Sem fotos e sem cardápios com preço
+// coletados para MS.
+for (const dest of MS_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, MS_HOTELS, MS_HOTELS_2, MS_HOTELS_3, MS_HOTELS_4, MS_HOTELS_5, MS_HOTELS_6);
+Object.assign(SEED.establishments, MS_ESTABLISHMENTS, MS_ESTABLISHMENTS_2, MS_ESTABLISHMENTS_3, MS_ESTABLISHMENTS_4);
+Object.assign(SEED.tours, MS_TOURS, MS_TOURS_2, MS_TOURS_3, MS_TOURS_4);
+for (const [destId, groups] of Object.entries(MS_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, MS_DEST_MEDIA);
+SEED.microLabels["ms-campo-grande"] = "Mato Grosso do Sul — Campo Grande";
+SEED.microLabels["ms-ponta-pora"] = "Mato Grosso do Sul — Ponta Porã";
+SEED.microLabels["ms-corumba"] = "Mato Grosso do Sul — Corumbá";
+SEED.microLabels["ms-aquidauana"] = "Mato Grosso do Sul — Aquidauana";
+SEED.microLabels["ms-miranda"] = "Mato Grosso do Sul — Miranda";
+SEED.microLabels["ms-bonito"] = "Mato Grosso do Sul — Bonito";
+SEED.microLabels["ms-jardim"] = "Mato Grosso do Sul — Jardim";
+SEED.microLabels["ms-bodoquena"] = "Mato Grosso do Sul — Bodoquena";
+SEED.microMacro["ms-campo-grande"] = "centro-oeste";
+SEED.microMacro["ms-ponta-pora"] = "centro-oeste";
+SEED.microMacro["ms-corumba"] = "centro-oeste";
+SEED.microMacro["ms-aquidauana"] = "centro-oeste";
+SEED.microMacro["ms-miranda"] = "centro-oeste";
+SEED.microMacro["ms-bonito"] = "centro-oeste";
+SEED.microMacro["ms-jardim"] = "centro-oeste";
+SEED.microMacro["ms-bodoquena"] = "centro-oeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
