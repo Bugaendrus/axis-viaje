@@ -174,6 +174,21 @@ import ceCnqVilaImg from "./assets/ce-cnq-vila.jpg";
 import ceCnqFalesiasImg from "./assets/ce-cnq-falesias.jpg";
 import ceBebFontesImg from "./assets/ce-beb-fontes.jpg";
 import ceBebFalesiasImg from "./assets/ce-beb-falesias.jpg";
+import seAjuOrlaImg from "./assets/se-aju-orla.jpg";
+import seAjuCaranguejoImg from "./assets/se-aju-caranguejo.jpg";
+import seAjuMuseuImg from "./assets/se-aju-museu.jpg";
+import seAjuMuseu2024Img from "./assets/se-aju-museu-2024.jpg";
+import seSacPraiaImg from "./assets/se-sac-praia.jpg";
+import seSacDunasImg from "./assets/se-sac-dunas.jpg";
+import seScrPracaImg from "./assets/se-scr-praca.jpg";
+import seScrLaranjeirasImg from "./assets/se-scr-laranjeiras.jpg";
+import seScrLaranjeiras2Img from "./assets/se-scr-laranjeiras-2.jpg";
+import seCanCanionsImg from "./assets/se-can-canions.jpg";
+import seCanParedoesImg from "./assets/se-can-paredoes.jpg";
+import seCanRioImg from "./assets/se-can-rio.jpg";
+import seCanNavegacaoImg from "./assets/se-can-navegacao.jpg";
+import seCanMaxImg from "./assets/se-can-max.jpg";
+import seCanUsinaImg from "./assets/se-can-usina.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -295,6 +310,21 @@ export const IMAGES: Record<string, string> = {
   "ce-cnq-falesias.jpg": ceCnqFalesiasImg,
   "ce-beb-fontes.jpg": ceBebFontesImg,
   "ce-beb-falesias.jpg": ceBebFalesiasImg,
+  "se-aju-orla.jpg": seAjuOrlaImg,
+  "se-aju-caranguejo.jpg": seAjuCaranguejoImg,
+  "se-aju-museu.jpg": seAjuMuseuImg,
+  "se-aju-museu-2024.jpg": seAjuMuseu2024Img,
+  "se-sac-praia.jpg": seSacPraiaImg,
+  "se-sac-dunas.jpg": seSacDunasImg,
+  "se-scr-praca.jpg": seScrPracaImg,
+  "se-scr-laranjeiras.jpg": seScrLaranjeirasImg,
+  "se-scr-laranjeiras-2.jpg": seScrLaranjeiras2Img,
+  "se-can-canions.jpg": seCanCanionsImg,
+  "se-can-paredoes.jpg": seCanParedoesImg,
+  "se-can-rio.jpg": seCanRioImg,
+  "se-can-navegacao.jpg": seCanNavegacaoImg,
+  "se-can-max.jpg": seCanMaxImg,
+  "se-can-usina.jpg": seCanUsinaImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,
