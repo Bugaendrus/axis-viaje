@@ -2,6 +2,12 @@
 // terminals the Axis Viaje clients use most — gate numbers and lounge locations
 // change, so each guide tells the traveller to confirm on the airport screens
 // and in the airline app, and points to the official airport map.
+//
+// The "Dentro do aeroporto" section itself works from AIRPORT_HUBS below
+// (Dec/2026 decision): the section does not draw its own indoor map — each
+// category button opens Google Maps' indoor search for that airport, the
+// official-site button goes to the operator's site when the official domain
+// is verified (siteUrl), and "Como chegar" reuses the "Ir agora" route.
 
 export interface AirportSpot {
   id: string;
@@ -187,3 +193,70 @@ export const AIRPORTS: AirportGuide[] = [
     ],
   },
 ];
+
+// ---------------------------------------------------------------------------
+// "Dentro do aeroporto" section picker: the main Brazilian airports tied to
+// the catalog destinations. `siteUrl` is set only where the official domain
+// of the airport/operator is verified (GRU/GIG/FOR were already linked in
+// the guides above; VCP, BSB, CNF and FLN confirmed against ANAC/operator
+// sources in Dec/2026). Without it, the section's official-site button uses
+// the Google-search fallback — the same pattern the "Ir agora" airport
+// card already uses.
+
+export interface AirportHub {
+  iata: string;
+  /** Display name in the picker, e.g. "São Paulo — Guarulhos". */
+  name: string;
+  city: string;
+  /** Place name used in the Maps category queries and as the route destination. */
+  mapsName: string;
+  /** Verified official site; omit to use the Google-search fallback. */
+  siteUrl?: string;
+}
+
+export const AIRPORT_HUBS: AirportHub[] = [
+  { iata: "GRU", name: "São Paulo — Guarulhos", city: "Guarulhos, SP", mapsName: "Guarulhos", siteUrl: "https://www.gru.com.br" },
+  { iata: "CGH", name: "São Paulo — Congonhas", city: "São Paulo, SP", mapsName: "Congonhas São Paulo" },
+  { iata: "VCP", name: "Campinas — Viracopos", city: "Campinas, SP", mapsName: "Viracopos Campinas", siteUrl: "https://www.viracopos.com" },
+  { iata: "GIG", name: "Rio de Janeiro — Galeão", city: "Rio de Janeiro, RJ", mapsName: "Galeão Rio de Janeiro", siteUrl: "https://www.riogaleao.com.br" },
+  { iata: "SDU", name: "Rio de Janeiro — Santos Dumont", city: "Rio de Janeiro, RJ", mapsName: "Santos Dumont Rio de Janeiro" },
+  { iata: "BSB", name: "Brasília", city: "Brasília, DF", mapsName: "Brasília", siteUrl: "https://www.bsb.aero" },
+  { iata: "CNF", name: "Belo Horizonte — Confins", city: "Confins, MG", mapsName: "Confins Belo Horizonte", siteUrl: "https://www.bh-airport.com.br" },
+  { iata: "SSA", name: "Salvador", city: "Salvador, BA", mapsName: "Salvador" },
+  { iata: "REC", name: "Recife", city: "Recife, PE", mapsName: "Recife" },
+  { iata: "FOR", name: "Fortaleza", city: "Fortaleza, CE", mapsName: "Fortaleza", siteUrl: "https://www.fortaleza-airport.com.br" },
+  { iata: "NAT", name: "Natal", city: "São Gonçalo do Amarante, RN", mapsName: "Natal" },
+  { iata: "JPA", name: "João Pessoa", city: "Bayeux, PB", mapsName: "João Pessoa" },
+  { iata: "SLZ", name: "São Luís", city: "São Luís, MA", mapsName: "São Luís" },
+  { iata: "MAO", name: "Manaus", city: "Manaus, AM", mapsName: "Manaus" },
+  { iata: "POA", name: "Porto Alegre", city: "Porto Alegre, RS", mapsName: "Porto Alegre" },
+  { iata: "CWB", name: "Curitiba", city: "São José dos Pinhais, PR", mapsName: "Curitiba" },
+  { iata: "FLN", name: "Florianópolis", city: "Florianópolis, SC", mapsName: "Florianópolis", siteUrl: "https://floripa-airport.com" },
+  { iata: "VIX", name: "Vitória", city: "Vitória, ES", mapsName: "Vitória" },
+  { iata: "BEL", name: "Belém", city: "Belém, PA", mapsName: "Belém" },
+  { iata: "CGB", name: "Cuiabá", city: "Várzea Grande, MT", mapsName: "Cuiabá" },
+];
+
+/** The five things travellers look for inside a terminal. `query` is the
+ * term combined with the airport in the Google Maps indoor search. */
+export const AIRPORT_CATEGORIES: { id: string; label: string; query: string }[] = [
+  { id: "gates", label: "Portões e embarque", query: "portões de embarque" },
+  { id: "vip", label: "Salas VIP", query: "sala VIP" },
+  { id: "food", label: "Alimentação", query: "restaurantes" },
+  { id: "shops", label: "Lojas e serviços", query: "lojas" },
+  { id: "parking", label: "Estacionamento e transporte", query: "estacionamento" },
+];
+
+/** Google Maps search URL for one category inside one airport — Maps'
+ * indoor mapping of the terminal, already filtered to the category
+ * (e.g. ".../maps/search/sala+VIP+aeroporto+Guarulhos+GRU"). */
+export function airportCategoryUrl(hub: AirportHub, categoryQuery: string): string {
+  const q = encodeURIComponent(`${categoryQuery} aeroporto ${hub.mapsName} ${hub.iata}`).replace(/%20/g, "+");
+  return `https://www.google.com/maps/search/${q}`;
+}
+
+/** Official-site link for the airport: the verified operator site when
+ * known, otherwise a Google search for it (same fallback as "Ir agora"). */
+export function airportSiteUrl(hub: AirportHub): string {
+  return hub.siteUrl ?? `https://www.google.com/search?q=${encodeURIComponent(`Aeroporto ${hub.mapsName} ${hub.iata} site oficial`)}`;
+}
