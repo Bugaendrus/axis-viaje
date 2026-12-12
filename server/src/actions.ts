@@ -822,6 +822,53 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
 }
 
 // ---------------------------------------------------------------------------
+// Nota do Destino — apresentação em duas notas (decisão do proprietário,
+// 12/12/2026; método validado na peça Lençóis × Maldivas, apêndices de
+// avaliacao-lencois-maldivas.md: Lençóis V3 0,74 · V4 0,94 · V7 0,85 → 8,4).
+//
+// A Nota da Viagem (calcScore, acima) mede a viagem inteira a partir de uma
+// origem — e penaliza destino distante a ponto de "reprovar" lugares
+// excelentes. A Nota do Destino mede só O LUGAR, sem o efeito do caminho:
+// entram apenas os fatores que são do próprio destino, com as MESMAS
+// derivações que o calcScore usa hoje —
+//   V3 (densidade):  1 − min(1, 0,5·(pop/3) + 0,5·(desloc/4)), da ficha;
+//   V4 (hospedagem): nota/10, da ficha;
+//   V7 (motivação):  fit da motivação da pesquisa; quando a ficha não tem
+//                    fit para ela (ou não há pesquisa), o melhor fit do
+//                    destino — a nota é do lugar, não de uma origem.
+// Ficam fora V1/V5/V6 (deslocamento, retorno e recuperação: são o caminho,
+// não o lugar) e V2 (orçamento: é da viagem e do bolso, não do lugar).
+//
+// Estrutura de pilares idêntica, sobre o conjunto reduzido (k = 3):
+// FN = média, PD = 1 − dispersão/√3, CR = ∛(V3·V4·V7) — as âncoras são as
+// variáveis do próprio conjunto, porque as âncoras do modelo completo
+// (V1·V5·V2) são todas fatores da viagem. Pesos 0,40/0,30/0,30.
+//
+// A nota NÃO depende da origem. Insumo faltando (pop, desloc, nota ou
+// nenhum fit gravado) → null: o cliente vê "em coleta" e NENHUM insumo é
+// inventado. Escala 0–10 com uma casa decimal — a mesma escala das Notas
+// AXIS de hospedagem e de estabelecimento já exibidas no app.
+function calcDestNote(d: DestData, motivation: string | null): number | null {
+  if (d.pop === null || d.desloc === null || d.nota === null) return null;
+  const fitVals = Object.values(d.fit).filter((x) => typeof x === "number" && Number.isFinite(x));
+  if (fitVals.length === 0) return null;
+  const durb = 0.5 * (d.pop / 3) + 0.5 * (d.desloc / 4);
+  const v3 = 1 - Math.min(1, durb);
+  const v4 = clamp01(d.nota / 10);
+  const v7 = clamp01(
+    motivation !== null && d.fit[motivation] !== undefined ? d.fit[motivation] : Math.max(...fitVals),
+  );
+  const v = [v3, v4, v7];
+  const fn = v.reduce((a, b) => a + b, 0) / 3;
+  const dreal = Math.sqrt(v.reduce((a, x) => a + (1 - x) ** 2, 0));
+  const pd = 1 - dreal / Math.sqrt(3);
+  const cr = Math.cbrt(Math.max(0, v3 * v4 * v7));
+  const iam = 0.4 * fn + 0.3 * pd + 0.3 * cr;
+  if (!Number.isFinite(iam)) return null;
+  return Math.round(iam * 100) / 10;
+}
+
+// ---------------------------------------------------------------------------
 // Hotel / establishment scores (owner's formulas, computed server-side).
 
 const PROFILES = ["economica", "intermediaria", "premium"] as const;
@@ -1249,6 +1296,9 @@ const tripResultSchema = z.object({
     .object({ preco: z.number(), cia: z.string(), esc: z.number(), idaTxt: z.string(), voltaTxt: z.string() })
     .nullable(),
   iamx: z.number(),
+  // Nota do Destino (0–10): a nota do lugar, sem o efeito da viagem e sem
+  // depender da origem (calcDestNote). Null = insumo ainda em coleta.
+  notaDestino: z.number().nullable(),
   status: z.string(),
   reasons: z.array(z.object({ kind: z.string(), text: z.string() })),
 });
@@ -5413,6 +5463,7 @@ export const Actions = {
               ? { preco: d.snap.preco, cia: d.snap.cia, esc: d.snap.esc, idaTxt: d.snap.idaTxt, voltaTxt: d.snap.voltaTxt }
               : null,
           iamx: Math.round(score.iamx * 1000) / 1000,
+          notaDestino: calcDestNote(d, args.motivation),
           status: score.status,
           reasons: score.reasons,
         })),
