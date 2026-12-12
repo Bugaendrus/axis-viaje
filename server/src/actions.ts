@@ -3724,6 +3724,110 @@ function cityUfFromAddress(formattedAddress: string | undefined): string | null 
   return city && uf ? `${city}/${uf}` : null;
 }
 
+/** Raio de busca da placeHere, nas duas fontes (a nossa base e o Google). */
+const PLACE_HERE_RADIUS_M = 150;
+
+/** Candidato da placeHere já com a distância real calculada. `placesId` e
+ * `lodging` são internos da mescla das fontes — não vão na resposta. */
+interface PlaceHereCandidate {
+  name: string;
+  primaryType: string | null;
+  types: string[];
+  endereco: string | null;
+  cityUf: string | null;
+  lat: number;
+  lng: number;
+  distanceM: number;
+  source: "google" | "axis";
+  placesId: string | null;
+  lodging: boolean;
+}
+
+/** "Cidade/UF" de um destino da nossa base: o nome gravado costuma ser
+ * "Touros (RN)"; quando não traz a UF entre parênteses, ela é o prefixo
+ * da microrregião ("rn-touros" → "RN"). Sem padrão, null — o cliente
+ * mostra só o nome do estabelecimento. */
+function destCityUf(destName: string, micro: string): string | null {
+  const m = destName.match(/^(.*?)\s*\(([A-Z]{2})\)\s*$/);
+  if (m) {
+    const city = (m[1] ?? "").trim();
+    return city ? `${city}/${m[2]}` : null;
+  }
+  const uf = (micro.split("-")[0] ?? "").toUpperCase();
+  const city = destName.trim();
+  return city && /^[A-Z]{2}$/.test(uf) ? `${city}/${uf}` : null;
+}
+
+/** A fonte interna da placeHere: hotéis e estabelecimentos da nossa base
+ * com coordenada — a gravada na ficha ou a de ESTAB_COORDS, o mesmo
+ * preenchimento que o seedCatalog aplica (applyEstabCoords). Uma
+ * hospedagem sem coordenada própria herda o ponto da ficha-irmã da mesma
+ * casa no mesmo destino quando o nome casa por contenção — é o caso da
+ * Pousada Bugaendrus, cujo ponto verificado está na ficha do restaurante
+ * dela. Só entra quem está dentro do raio, pela distância real. */
+async function internalPlacesHere(
+  db: Db,
+  center: { lat: number; lon: number },
+): Promise<PlaceHereCandidate[]> {
+  const [hotelRows, estabRows, destRows] = await Promise.all([
+    db.select().from(schema.hotels),
+    db.select().from(schema.establishments),
+    db.select().from(schema.destinations),
+  ]);
+  const cityUfByDest = new Map(destRows.map((d) => [d.id, destCityUf(d.name, d.micro)]));
+  const coordsOf = (destId: string, name: string, lat: number | null, lon: number | null) =>
+    lat != null && lon != null ? { lat, lon } : (ESTAB_COORDS[`${destId}|${name}`] ?? null);
+
+  const estabs = estabRows
+    .map((e) => ({ row: e, coords: coordsOf(e.destId, e.name, e.lat, e.lon) }))
+    .filter(
+      (x): x is { row: (typeof estabRows)[number]; coords: { lat: number; lon: number } } =>
+        x.coords !== null,
+    );
+
+  const out: PlaceHereCandidate[] = [];
+  const push = (
+    name: string,
+    destId: string,
+    endereco: string | null,
+    coords: { lat: number; lon: number },
+    primaryType: string | null,
+    types: string[],
+    placesId: string | null,
+    lodging: boolean,
+  ) => {
+    const distanceM = Math.round(haversineKm(center, coords) * 1000);
+    if (distanceM > PLACE_HERE_RADIUS_M) return;
+    out.push({
+      name,
+      primaryType,
+      types,
+      endereco,
+      cityUf: cityUfByDest.get(destId) ?? null,
+      lat: coords.lat,
+      lng: coords.lon,
+      distanceM,
+      source: "axis",
+      placesId,
+      lodging,
+    });
+  };
+
+  for (const { row: e, coords } of estabs) {
+    push(e.name, e.destId, e.endereco, coords, null, [], e.placesId, false);
+  }
+  for (const h of hotelRows) {
+    let coords = coordsOf(h.destId, h.name, h.lat, h.lon);
+    if (!coords) {
+      const sibling = estabs.find((x) => x.row.destId === h.destId && placesNameMatch(h.name, x.row.name));
+      if (sibling) coords = sibling.coords;
+    }
+    if (!coords) continue;
+    push(h.name, h.destId, h.endereco, coords, "lodging", ["lodging"], h.placesId, true);
+  }
+  return out;
+}
+
 /** Place Details (New) para fichas que já têm o place id gravado. Retorna
  * null em qualquer falha — a chamada então cai para a busca por texto. */
 async function placesDetails(key: string, placeId: string): Promise<PlacesPlace | null> {
@@ -5491,7 +5595,7 @@ export const Actions = {
 
   placeHere: defineAction({
     description:
-      "Names the establishment the person is physically in, from their GPS position: a Google Places Nearby Search (owner's server-side key) in a short ~120 m circle around the point, restricted to commerce/establishment types, returning the candidates ordered by real distance — name, place types, address, 'Cidade/UF' parsed from the address, coordinates and distance in meters. The client shows 'Você está em: <establishment> — <city/UF>' when the nearest candidate is within ~60 m and offers the neighbors for a one-tap label switch; the identification changes ONLY the displayed origin label — every calculation keeps using the raw GPS coordinates. Without a configured key, when the API refuses the call, or when no establishment is around (a residence, open street), it returns an honest empty list and the client keeps the reverse-geocoded place name, with no error shown.",
+      "Names the establishment the person is physically in, from their GPS position, merging TWO sources into one candidate list ordered by real distance: (1) our own catalog — hotels and establishments with stored coordinates (the same ESTAB_COORDS backfill the seeding applies; a lodging without its own coordinates inherits the point of a same-destination sibling ficha of the same house whose name matches by containment, e.g. the pousada's restaurant), and (2) a Google Places Nearby Search (owner's server-side key) in a ~150 m circle around the point, restricted to commerce/establishment types. The same establishment coming from both sources (same place id, or matching name with nearby pins) is deduplicated to one record with the smaller distance. Each candidate carries its source ('axis' | 'google'): the client auto-names 'Você está em: <establishment> — <city/UF>' when the nearest qualifying candidate is within ~60 m for a Google pin or ~120 m for our own verified coordinate (which may sit anywhere inside a large property), and offers the neighbors within the search radius for a one-tap label switch. The identification changes ONLY the displayed origin label — every calculation keeps using the raw GPS coordinates. With no key, a refused API call, or no establishment around (a residence, open street), the list is just whatever the internal source found (possibly empty) and the client keeps the reverse-geocoded place name, with no error shown.",
     request: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }),
     response: z.object({
       places: z.array(
@@ -5504,43 +5608,95 @@ export const Actions = {
           lat: z.number(),
           lng: z.number(),
           distanceM: z.number(),
+          source: z.enum(["google", "axis"]),
         }),
       ),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      const key = await getSetting(db, "apikey_google_places");
-      if (!key) return { places: [] };
       const center = { lat: args.lat, lon: args.lon };
-      const found = await placesSearchNearby(key, center, 120);
-      if (found === null) return { places: [] };
-      const seen = new Set<string>();
-      const places = found
-        .filter((p) => {
-          const id = p.id ?? p.displayName?.text ?? "";
-          if (!id || seen.has(id)) return false;
-          seen.add(id);
-          return p.location?.latitude != null && p.location?.longitude != null && !!p.displayName?.text?.trim();
-        })
-        .map((p) => {
-          const lat = p.location?.latitude as number;
-          const lng = p.location?.longitude as number;
-          return {
-            name: p.displayName?.text?.trim() as string,
-            primaryType: p.primaryType ?? null,
-            types: p.types ?? [],
-            endereco: p.formattedAddress?.trim() || null,
-            cityUf: cityUfFromAddress(p.formattedAddress),
-            lat,
-            lng,
-            distanceM: Math.round(haversineKm(center, { lat, lon: lng }) * 1000),
-          };
-        })
-        // Só o que está de verdade colado ao ponto: o círculo de 120 m é
-        // o pedido, e a distância real calculada confirma cada candidato.
-        .filter((p) => p.distanceM <= 120)
-        .sort((a, b) => a.distanceM - b.distanceM)
-        .slice(0, 10);
+
+      // Fonte interna primeiro: a nossa base, com as coordenadas que a
+      // equipe verificou — responde mesmo sem chave do Google e cobre o
+      // ponto exato das casas que nós mesmos localizamos (o pino do
+      // Google de um resort grande pode ficar longe de onde a pessoa
+      // está, e a chamada externa pode voltar vazia; nos dois casos a
+      // fonte interna é quem nomeia).
+      const internal = await internalPlacesHere(db, center);
+
+      const google: PlaceHereCandidate[] = [];
+      const key = await getSetting(db, "apikey_google_places");
+      if (key) {
+        const found = await placesSearchNearby(key, center, PLACE_HERE_RADIUS_M);
+        if (found !== null) {
+          const seen = new Set<string>();
+          for (const p of found) {
+            const id = p.id ?? p.displayName?.text ?? "";
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            const lat = p.location?.latitude;
+            const lng = p.location?.longitude;
+            const name = p.displayName?.text?.trim();
+            if (lat == null || lng == null || !name) continue;
+            // Só o que está de verdade colado ao ponto: o círculo é o
+            // pedido, e a distância real calculada confirma o candidato.
+            const distanceM = Math.round(haversineKm(center, { lat, lon: lng }) * 1000);
+            if (distanceM > PLACE_HERE_RADIUS_M) continue;
+            google.push({
+              name,
+              primaryType: p.primaryType ?? null,
+              types: p.types ?? [],
+              endereco: p.formattedAddress?.trim() || null,
+              cityUf: cityUfFromAddress(p.formattedAddress),
+              lat,
+              lng,
+              distanceM,
+              source: "google",
+              placesId: p.id ?? null,
+              lodging: (p.types ?? []).includes("lodging"),
+            });
+          }
+        }
+      }
+
+      // Uma lista só: o mesmo estabelecimento vindo das duas fontes
+      // (mesmo place id, ou nome casando com pinos próximos) vale um
+      // registro só, com a menor distância e os dados do pino mais
+      // próximo.
+      const samePlace = (a: PlaceHereCandidate, b: PlaceHereCandidate) =>
+        (a.placesId !== null && a.placesId === b.placesId) ||
+        (placesNameMatch(a.name, b.name) &&
+          haversineKm({ lat: a.lat, lon: a.lng }, { lat: b.lat, lon: b.lng }) * 1000 <= 200);
+      const merged: PlaceHereCandidate[] = [];
+      for (const cand of [...internal, ...google]) {
+        const idx = merged.findIndex((m) => samePlace(m, cand));
+        if (idx === -1) merged.push(cand);
+        else if (cand.distanceM < (merged[idx] as PlaceHereCandidate).distanceM) merged[idx] = cand;
+      }
+
+      const places = merged
+        // Dentro da nossa base, a hospedagem representa a casa: se um
+        // estabelecimento nosso ficou a poucos metros de um hotel nosso
+        // de nome casando (a ficha do restaurante da pousada, no mesmo
+        // ponto), quem fica é a ficha de hospedagem.
+        .filter(
+          (c, i) =>
+            c.lodging ||
+            c.source !== "axis" ||
+            !merged.some(
+              (o, j) =>
+                j !== i &&
+                o.lodging &&
+                o.source === "axis" &&
+                placesNameMatch(c.name, o.name) &&
+                haversineKm({ lat: c.lat, lon: c.lng }, { lat: o.lat, lon: o.lng }) * 1000 <= 30,
+            ),
+        )
+        .sort(
+          (a, b) => a.distanceM - b.distanceM || (a.source === b.source ? 0 : a.source === "axis" ? -1 : 1),
+        )
+        .slice(0, 10)
+        .map(({ placesId: _placesId, lodging: _lodging, ...p }) => p);
       return { places };
     },
   }),
