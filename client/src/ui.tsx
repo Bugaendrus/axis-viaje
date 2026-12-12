@@ -226,6 +226,17 @@ import maCarCachoeiraImg from "./assets/ma-car-cachoeira.jpg";
 import maCarEncantoAzulImg from "./assets/ma-car-encanto-azul.jpg";
 import maCarPocoAzulImg from "./assets/ma-car-poco-azul.jpg";
 import maCarRiachaoImg from "./assets/ma-car-riachao.jpg";
+import spSaoMaspImg from "./assets/sp-sao-masp.jpg";
+import spCjoVistaImg from "./assets/sp-cjo-vista.jpg";
+import spMveVilaImg from "./assets/sp-mve-vila.jpg";
+import spApaBasilicaImg from "./assets/sp-apa-basilica.jpg";
+import spApaBasilica2Img from "./assets/sp-apa-basilica2.jpg";
+import spSrqBrasitalImg from "./assets/sp-srq-brasital.jpg";
+import spSrqSitioImg from "./assets/sp-srq-sitio.jpg";
+import spCpsTaquaralImg from "./assets/sp-cps-taquaral.jpg";
+import spCpsCatedralImg from "./assets/sp-cps-catedral.jpg";
+import spRibTeatroImg from "./assets/sp-rib-teatro.jpg";
+import spRibCurupiraImg from "./assets/sp-rib-curupira.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -399,6 +410,17 @@ export const IMAGES: Record<string, string> = {
   "ma-car-encanto-azul.jpg": maCarEncantoAzulImg,
   "ma-car-poco-azul.jpg": maCarPocoAzulImg,
   "ma-car-riachao.jpg": maCarRiachaoImg,
+  "sp-sao-masp.jpg": spSaoMaspImg,
+  "sp-cjo-vista.jpg": spCjoVistaImg,
+  "sp-mve-vila.jpg": spMveVilaImg,
+  "sp-apa-basilica.jpg": spApaBasilicaImg,
+  "sp-apa-basilica2.jpg": spApaBasilica2Img,
+  "sp-srq-brasital.jpg": spSrqBrasitalImg,
+  "sp-srq-sitio.jpg": spSrqSitioImg,
+  "sp-cps-taquaral.jpg": spCpsTaquaralImg,
+  "sp-cps-catedral.jpg": spCpsCatedralImg,
+  "sp-rib-teatro.jpg": spRibTeatroImg,
+  "sp-rib-curupira.jpg": spRibCurupiraImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,
