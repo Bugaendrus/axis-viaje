@@ -50,6 +50,18 @@ export function App() {
   });
   const client: Client | null = session.data?.client ?? null;
 
+  // Persistent login: the stored session token is revalidated on every
+  // opening, so the client stays signed in across visits. If the server no
+  // longer accepts it (30 days without use, or revoked by the owner), drop
+  // it locally so the person lands cleanly on the login form instead of a
+  // half-signed-in state.
+  useEffect(() => {
+    if (token && session.data && !session.data.client) {
+      setClientToken(null);
+      setToken(null);
+    }
+  }, [token, session.data]);
+
   // Aggregate access counter for the owner's statistics: one count per app
   // opening (per browser session), timestamp only on the server.
   useEffect(() => {
@@ -124,10 +136,14 @@ export function App() {
         <div ref={accountRef} className="scroll-mt-4">
           <AccountSection
             client={client}
+            sessionExpiresAt={session.data?.sessionExpiresAt ?? null}
             catalog={catalog.data}
             onAuth={(t) => {
               setClientToken(t);
               setToken(t);
+            }}
+            onLogout={() => {
+              if (token) logout.mutate(token);
             }}
           />
         </div>
@@ -166,12 +182,16 @@ export function App() {
 
 function AccountSection({
   client,
+  sessionExpiresAt,
   catalog,
   onAuth,
+  onLogout,
 }: {
   client: Client | null;
+  sessionExpiresAt: string | null;
   catalog: Catalog | undefined;
   onAuth: (token: string) => void;
+  onLogout: () => void;
 }) {
   const motivations = catalog?.motivations ?? [];
   const [mode, setMode] = useState<"register" | "login">("register");
@@ -246,7 +266,12 @@ function AccountSection({
             <p className="text-[var(--dim)]">
               Cidade de origem padrão: {client.homeCity} · Motivação: {motivations.find((m) => m.id === client.motivation)?.label ?? client.motivation} · Perfil: {PROFILES.find((p) => p.id === client.profile)?.label ?? client.profile}
             </p>
-            <div className="pt-3">
+            <p className="text-[var(--dim)]">
+              Você está conectado neste aparelho: o login é persistente, dura 30 dias e se renova a cada uso
+              {sessionExpiresAt ? <> — validade atual até {new Date(sessionExpiresAt).toLocaleDateString("pt-BR")}</> : ""}.
+              Não é preciso digitar e-mail e senha a cada visita. Para encerrar a sessão neste aparelho, use o botão Sair.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-3">
               <GhostButton
                 onClick={() => {
                   setEditForm({
@@ -261,6 +286,7 @@ function AccountSection({
               >
                 Corrigir meus dados
               </GhostButton>
+              <GhostButton onClick={onLogout}>Sair</GhostButton>
             </div>
           </div>
         ) : (
@@ -394,6 +420,10 @@ function AccountSection({
           </div>
         </form>
       )}
+      <p className="mt-4 text-sm text-[var(--dim)]">
+        Depois de entrar, você continua conectado neste aparelho por até 30 dias, com renovação automática a cada uso — sem digitar e-mail e senha a cada visita.
+        A senha nunca fica guardada no aparelho: só um código de sessão protegido, que o servidor pode encerrar a qualquer momento. Para sair, use o botão “Sair” na sua conta.
+      </p>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
     </section>
   );
@@ -422,6 +452,8 @@ function destinationGroup(result: TripResult): string {
   const uf = result.name.match(/\(([A-Z]{2})\)\s*$/)?.[1];
   return uf ? (STATE_GROUP_LABELS[uf] ?? uf) : result.microLabel;
 }
+
+type CityTab = "geral" | "hospedagem" | "restaurantes" | "passeios" | "roteiro";
 
 interface GpsState {
   lat: number;
@@ -478,6 +510,10 @@ function SearchSection({
     focusPlace: { label: string; lat: number | null; lon: number | null; pedidoCode: string | null } | null;
   } | null>(null);
   const [ticketBand, setTicketBand] = useState(1);
+  // Página da cidade: clicar numa cidade abre a página dela (galeria +
+  // abas Hospedagem / Restaurantes / Passeios / Roteiro daquela cidade).
+  const [cityPage, setCityPage] = useState<{ destId: string; tab: CityTab } | null>(null);
+  const cityPageRef = useRef<HTMLDivElement>(null);
   // Clean first screen: only the main highlights; everything else waits
   // behind "Ver todas as opções", grouped by state (other states closed).
   const [showAllOptions, setShowAllOptions] = useState(false);
@@ -642,6 +678,7 @@ function SearchSection({
         res.results.find((r) => r.destId === res.bestId) ??
         res.results[0];
       setSelectedDest(focus?.destId ?? null);
+      setCityPage(null);
       // Every new search starts clean: highlights only, and in "Ver todas
       // as opções" the active tab is the searched/main state.
       setShowAllOptions(false);
@@ -713,14 +750,17 @@ function SearchSection({
     activeGroup && groupedResults.some(([label]) => label === activeGroup)
       ? activeGroup
       : (groupedResults[0]?.[0] ?? null);
-  const showHotelsFor = (destId: string) => {
+  const cityResult = cityPage ? (results?.find((r) => r.destId === cityPage.destId) ?? null) : null;
+  const openCity = (destId: string, tab: CityTab = "geral") => {
     setSelectedDest(destId);
     if (destId !== searchInfo?.focusDestId) setPinHotelId(null);
+    setCityPage({ destId, tab });
     window.setTimeout(
-      () => hotelsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      120,
+      () => cityPageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      80,
     );
   };
+  const showHotelsFor = (destId: string) => openCity(destId, "hospedagem");
   const renderDestinationRow = (r: TripResult) => (
     <DestinationRow
       key={r.destId}
@@ -728,11 +768,9 @@ function SearchSection({
       isBest={r.destId === bestId}
       isFocus={r.destId === searchInfo?.focusDestId}
       isSelected={r.destId === selectedDest}
-      onSelect={() => {
-        setSelectedDest(r.destId);
-        if (r.destId !== searchInfo?.focusDestId) setPinHotelId(null);
-      }}
+      onSelect={() => openCity(r.destId, "geral")}
       onShowHotels={() => showHotelsFor(r.destId)}
+      onOpenCity={() => openCity(r.destId, "geral")}
     />
   );
 
@@ -969,14 +1007,30 @@ function SearchSection({
       </form>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
 
-      {results && (
+      {results && cityPage && cityResult ? (
+        <div ref={cityPageRef} className="mt-8 scroll-mt-4">
+          <CityPage
+            result={cityResult}
+            isFocus={cityResult.destId === searchInfo?.focusDestId}
+            isBest={cityResult.destId === bestId}
+            token={token}
+            initialTab={cityPage.tab}
+            searchedProfile={searchedProfile}
+            searchedParams={searchedParams}
+            pinHotelId={cityResult.destId === searchInfo?.focusDestId ? pinHotelId : null}
+            onBack={() => setCityPage(null)}
+            onGoNow={onGoNow}
+          />
+        </div>
+      ) : null}
+      {results && !cityPage && (
         <div ref={resultsRef} className="mt-8 scroll-mt-4">
           {microNote && <p className="mb-4 rounded-[10px] border border-[var(--warn)] px-4 py-3 text-sm text-[var(--warn)]">{microNote}</p>}
           {searchInfo?.mode === "regiao" && (
             <div className="mb-4">
               <h3 className="font-display text-xl font-semibold">Destaques de {searchInfo.scopeLabel}</h3>
               <p className="mt-1 text-sm text-[var(--dim)]">
-                {scopeResults.length} {scopeResults.length === 1 ? "destino" : "destinos"} na base. Para não poluir a tela, mostramos primeiro o veredito do mais viável e os principais destaques — o restante fica em “Ver todas as opções”, em abas por estado. Toque no nome de um destino para ver as fotos dele, ou em “Ver hospedagens” para consultar as pousadas e hotéis dele.
+                {scopeResults.length} {scopeResults.length === 1 ? "destino" : "destinos"} na base. Para não poluir a tela, mostramos primeiro o veredito do mais viável e os principais destaques — o restante fica em “Ver todas as opções”, em abas por estado. Toque numa cidade para abrir a página dela, com as fotos do lugar e as abas de hospedagem, restaurantes e passeios daquela cidade.
               </p>
             </div>
           )}
@@ -1024,6 +1078,7 @@ function SearchSection({
           {verdict && (
             <VerdictCard
               result={verdict}
+              onOpenCity={() => openCity(verdict.destId, "geral")}
               chosen={searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"}
               chosenLabel={searchInfo?.mode === "hotel" ? searchInfo.focusLabel : null}
               kicker={
@@ -1130,7 +1185,7 @@ function SearchSection({
         </div>
       )}
 
-      {selectedDest && (
+      {selectedDest && !cityPage && (
         <div ref={hotelsRef} className="mt-10 scroll-mt-4">
           <SectionTitle
             sub={
@@ -1218,22 +1273,22 @@ function VerdictCard({
   kicker,
   chosen,
   chosenLabel,
+  onOpenCity,
 }: {
   result: TripResult;
   kicker: string;
   chosen?: boolean;
   chosenLabel?: string | null;
+  onOpenCity: () => void;
 }) {
   const img = result.img ? IMAGES[result.img] : undefined;
-  const [showPhotos, setShowPhotos] = useState(false);
   return (
     <article className="overflow-hidden rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)]">
       {img && (
         <button
           type="button"
-          onClick={() => setShowPhotos((v) => !v)}
-          aria-expanded={showPhotos}
-          aria-label={`Ver fotos de ${result.name} — cidade, praias e pontos turísticos`}
+          onClick={onOpenCity}
+          aria-label={`Abrir a página de ${result.name} — fotos da cidade, hospedagem, restaurantes e passeios`}
           className="block w-full"
         >
           <img src={img} alt={result.alt ?? ""} className="h-44 w-full object-cover sm:h-56" />
@@ -1245,8 +1300,8 @@ function VerdictCard({
           <h3 className="font-display text-3xl font-bold">
             <button
               type="button"
-              onClick={() => setShowPhotos((v) => !v)}
-              aria-expanded={showPhotos}
+              onClick={onOpenCity}
+              aria-label={`Abrir a página de ${result.name}`}
               className="text-left underline decoration-[var(--accent)] decoration-2 underline-offset-4"
             >
               {result.name}
@@ -1269,13 +1324,13 @@ function VerdictCard({
             {result.status === "APROVADO" ? (
               <p>
                 Seu destino é <strong>{chosenLabel ?? result.name}</strong> mesmo — aprovado para esta viagem.
-                Hospedagens, restaurantes, passeios e roteiro seguem logo abaixo.
+                Toque em “Abrir a página” para ver as fotos da cidade e as abas de hospedagem, restaurantes e passeios dela.
               </p>
             ) : (
               <p>
                 Seu destino é <strong>{chosenLabel ?? result.name}</strong> mesmo — aprovado com reservas. A
-                decisão é sua: não escondemos nem trocamos o seu destino, e hospedagens, restaurantes, passeios e
-                roteiro dele seguem normalmente logo abaixo. As reservas são estas:
+                decisão é sua: não escondemos nem trocamos o seu destino. Toque em “Abrir a página” para ver as
+                fotos da cidade e as abas de hospedagem, restaurantes e passeios dele. As reservas são estas:
               </p>
             )}
           </div>
@@ -1296,19 +1351,10 @@ function VerdictCard({
           </p>
         )}
         {result.snapUsed && result.snapNote && <p className="mt-2 text-sm text-[var(--dim)]">{result.snapNote}</p>}
-        <div className="mt-4">
-          <GhostButton onClick={() => setShowPhotos((v) => !v)} aria-expanded={showPhotos}>
-            {showPhotos ? `Fechar as fotos de ${result.name}` : `Ver fotos de ${result.name} — cidade, praias e pontos turísticos`}
-          </GhostButton>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
+          <GhostButton onClick={onOpenCity}>Ver fotos, hospedagem, restaurantes e passeios</GhostButton>
         </div>
-        {showPhotos &&
-          (result.media.length > 0 ? (
-            <MediaGallery media={result.media} title={result.name} />
-          ) : (
-            <p className="mt-3 text-sm text-[var(--dim)]">
-              Ainda não temos fotos verificadas de {result.name} na base — a equipe está coletando fotos reais da cidade, das praias e dos pontos turísticos, com fonte e crédito.
-            </p>
-          ))}
         <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />
       </div>
     </article>
@@ -1320,8 +1366,8 @@ function DestinationRow({
   isBest,
   isFocus,
   isSelected,
-  onSelect,
   onShowHotels,
+  onOpenCity,
 }: {
   result: TripResult;
   isBest: boolean;
@@ -1329,26 +1375,21 @@ function DestinationRow({
   isSelected: boolean;
   onSelect: () => void;
   onShowHotels: () => void;
+  onOpenCity: () => void;
 }) {
   const img = result.img ? IMAGES[result.img] : undefined;
-  const [showPhotos, setShowPhotos] = useState(false);
-  // The destination's name and photo are the door to its gallery: tapping
-  // either opens the verified real photos of the place (and selects the
-  // destination, so its lodging loads below). "Ver hospedagens" is the
-  // separate, explicit door to the houses.
-  const togglePhotos = () => {
-    onSelect();
-    setShowPhotos((v) => !v);
-  };
+  // Nome e foto são a porta da PÁGINA DA CIDADE: tocar abre a página dela,
+  // com a galeria de fotos reais e as abas Hospedagem / Restaurantes /
+  // Passeios daquela cidade. "Ver hospedagens" abre a mesma página já na
+  // aba Hospedagem.
   return (
     <div className={`rounded-[var(--radius)] border bg-[var(--surface)] p-3 ${isSelected ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
       <div className="flex w-full items-start gap-4">
         {img && (
           <button
             type="button"
-            onClick={togglePhotos}
-            aria-expanded={showPhotos}
-            aria-label={`Ver fotos de ${result.name} — cidade, praias e pontos turísticos`}
+            onClick={onOpenCity}
+            aria-label={`Abrir a página de ${result.name} — fotos da cidade, hospedagem, restaurantes e passeios`}
             className="shrink-0"
           >
             <img src={img} alt={result.alt ?? ""} className="h-16 w-20 rounded-[8px] object-cover" />
@@ -1357,9 +1398,8 @@ function DestinationRow({
         <div className="min-w-0 flex-1">
           <button
             type="button"
-            onClick={togglePhotos}
-            aria-expanded={showPhotos}
-            aria-label={`Ver fotos de ${result.name} — cidade, praias e pontos turísticos`}
+            onClick={onOpenCity}
+            aria-label={`Abrir a página de ${result.name}`}
             className="w-full text-left"
           >
             <span className="flex flex-wrap items-center gap-2">
@@ -1372,9 +1412,7 @@ function DestinationRow({
               {result.carImpossible ? " · sem estrada viável: foi de avião" : ""}
             </span>
             <span className="mt-0.5 block text-xs font-medium text-[var(--accent-2)]">
-              {result.media.length > 0
-                ? `Toque no nome ou na foto para ${showPhotos ? "fechar" : "ver"} as fotos de ${result.name}`
-                : "Toque no nome para ver os detalhes"}
+              Toque no nome ou na foto para abrir a página da cidade — fotos, hospedagem, restaurantes e passeios
             </span>
           </button>
         </div>
@@ -1385,25 +1423,233 @@ function DestinationRow({
         <span className="text-xs text-[var(--dim)]">Score AXIS (0 a 1)</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <GhostButton onClick={togglePhotos} aria-expanded={showPhotos}>
-          {showPhotos ? `Fechar as fotos de ${result.name}` : `Ver fotos de ${result.name}`}
-        </GhostButton>
+        <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
         <GhostButton onClick={onShowHotels}>Ver hospedagens de {result.name}</GhostButton>
       </div>
-      {showPhotos &&
-        (result.media.length > 0 ? (
-          <MediaGallery media={result.media} title={result.name} />
-        ) : (
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Página da cidade: o destino como página própria. Abre com a galeria de
+// fotos reais verificadas da localidade (cidade, pontos turísticos e
+// praias) e organiza tudo daquela cidade em abas — Hospedagem,
+// Restaurantes, Passeios e Roteiro. Dentro de cada aba, a lista é só
+// daquela cidade; tocar num estabelecimento abre o detalhe dele, com
+// informações completas e fotos (ou o aviso de coleta pendente).
+
+const CITY_TABS: { id: CityTab; label: string }[] = [
+  { id: "geral", label: "Visão geral e fotos" },
+  { id: "hospedagem", label: "Hospedagem" },
+  { id: "restaurantes", label: "Restaurantes" },
+  { id: "passeios", label: "Passeios" },
+  { id: "roteiro", label: "Roteiro" },
+];
+
+function CityPage({
+  result,
+  isFocus,
+  isBest,
+  token,
+  initialTab,
+  searchedProfile,
+  searchedParams,
+  pinHotelId,
+  onBack,
+  onGoNow,
+}: {
+  result: TripResult;
+  isFocus: boolean;
+  isBest: boolean;
+  token: string | null;
+  initialTab: CityTab;
+  searchedProfile: string;
+  searchedParams: { nights: number; motivation: string; teto: number };
+  pinHotelId: number | null;
+  onBack: () => void;
+  onGoNow: GoNow;
+}) {
+  const [tab, setTab] = useState<CityTab>(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [result.destId, initialTab]);
+  const [ticketBand, setTicketBand] = useState(1);
+  const hotels = useQuery({
+    queryKey: ["hotels", result.destId, searchedProfile, pinHotelId],
+    queryFn: () => api.listHotels({ destId: result.destId, profile: searchedProfile, pinHotelId }),
+  });
+  const hotelList = hotels.data?.hotels ?? [];
+  const img = result.img ? IMAGES[result.img] : undefined;
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <GhostButton onClick={onBack}>← Voltar aos resultados</GhostButton>
+        <span className="text-sm text-[var(--dim)]">Página da cidade</span>
+      </div>
+
+      <article className="overflow-hidden rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)]">
+        {img && <img src={img} alt={result.alt ?? ""} className="h-52 w-full object-cover sm:h-64" />}
+        <div className="p-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="font-display text-3xl font-bold">{result.name}</h2>
+              <p className="mt-1 text-sm text-[var(--dim)]">{result.microLabel}</p>
+            </div>
+            <div className="text-right">
+              <p className="font-display text-5xl font-extrabold text-[var(--accent-2)]">{result.iamx.toFixed(2)}</p>
+              <p className="text-xs text-[var(--dim)]">Score AXIS (0 a 1)</p>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <StatusPill status={result.status} chosen={isFocus} />
+            {isBest && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
+            <span className="text-sm text-[var(--dim)]">
+              Custo estimado {fmtBRL(result.custo)} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
+            </span>
+          </div>
           <p className="mt-3 text-sm text-[var(--dim)]">
-            Ainda não temos fotos verificadas de {result.name} na base — a equipe está coletando fotos reais da cidade, das praias e dos pontos turísticos, com fonte e crédito.
+            Esta é a página de {result.name}: fotos reais da cidade, das praias e dos pontos turísticos — e, nas abas abaixo, só o que é desta cidade: hospedagem, restaurantes e passeios, cada um com a sua Nota AXIS. Toque num estabelecimento para abrir o detalhe dele, com as informações completas e as fotos.
           </p>
-        ))}
-      {showPhotos && (
-        <div className="mt-3">
-          <GhostButton onClick={onShowHotels}>Ver hospedagens, passeios e restaurantes de {result.name}</GhostButton>
         </div>
+      </article>
+
+      <div role="tablist" aria-label={`Seções de ${result.name}`} className="mt-5 flex flex-wrap gap-2">
+        {CITY_TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-label={t.id === "geral" ? `Visão geral e fotos de ${result.name}` : `${t.label} em ${result.name}`}
+              onClick={() => setTab(t.id)}
+              className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "geral" && (
+        <section role="tabpanel" aria-label={`Fotos e visão geral de ${result.name}`} className="mt-5">
+          <SectionTitle sub={`Fotos reais verificadas de ${result.name} — cidade, pontos turísticos e praias, cada uma com crédito e fonte.`}>
+            Fotos de {result.name}
+          </SectionTitle>
+          {result.media.length > 0 ? (
+            <MediaGallery media={result.media} title={result.name} />
+          ) : (
+            <p className="rounded-[10px] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--dim)]">
+              Ainda não temos fotos verificadas de {result.name} na base — a equipe está coletando fotos reais da cidade, das praias e dos pontos turísticos, com fonte e crédito.
+            </p>
+          )}
+          <ul className="mt-5 space-y-2">
+            {result.reasons.map((r) => (
+              <li key={r.text} className="flex gap-2 text-sm">
+                <span aria-hidden="true" style={{ color: r.kind === "negativo" ? "var(--bad)" : r.kind === "positivo" ? "var(--ok)" : "var(--dim)" }}>
+                  {r.kind === "negativo" ? "▼" : r.kind === "positivo" ? "▲" : "•"}
+                </span>
+                <span>{r.text}</span>
+              </li>
+            ))}
+          </ul>
+          {result.flight && (
+            <p className="mt-3 text-sm text-[var(--dim)]">
+              Voo do snapshot: {result.flight.cia}, {fmtBRL(result.flight.preco)} ida e volta — ida {result.flight.idaTxt}; volta {result.flight.voltaTxt}.
+            </p>
+          )}
+          {result.snapUsed && result.snapNote && <p className="mt-2 text-sm text-[var(--dim)]">{result.snapNote}</p>}
+          <div className="mt-5 flex flex-wrap gap-2">
+            <GoldButton onClick={() => setTab("hospedagem")}>Ver hospedagem em {result.name}</GoldButton>
+            <GhostButton onClick={() => setTab("restaurantes")}>Ver restaurantes</GhostButton>
+            <GhostButton onClick={() => setTab("passeios")}>Ver passeios</GhostButton>
+          </div>
+          <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />
+        </section>
       )}
-      {showPhotos && <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />}
+
+      {tab === "hospedagem" && (
+        <section role="tabpanel" aria-label={`Hospedagem em ${result.name}`} className="mt-5">
+          <SectionTitle sub={`Estabelecimentos de ${result.name}, ranqueados pela Nota AXIS. Toque no nome de uma casa para abrir o detalhe dela: informações completas, fotos reais verificadas (ou o aviso de coleta pendente) e reserva direta com a casa, sem intermediário.`}>
+            Hospedagem em {result.name}
+          </SectionTitle>
+          {hotels.isPending && <p className="text-sm text-[var(--dim)]">Carregando as hospedagens de {result.name}…</p>}
+          {hotels.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar as hospedagens agora. Tente de novo.</p>}
+          {hotels.data && hotelList.length > 0 && (
+            <p className="mb-4 text-sm text-[var(--dim)]">
+              A base curada da Axis Viaje tem <strong className="text-[var(--text)]">{hotelList.length} {hotelList.length === 1 ? "opção" : "opções"}</strong> para {result.name}, ranqueadas pela Nota AXIS.
+            </p>
+          )}
+          <div className="space-y-4">
+            {hotelList.map((h) => (
+              <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
+            ))}
+          </div>
+          {hotels.data && hotelList.length === 0 && (
+            <p className="text-sm text-[var(--dim)]">Ainda não há hospedagens coletadas para este destino.</p>
+          )}
+          {hotels.data && (
+            <MoreOptionsRequest
+              key={result.destId}
+              destId={result.destId}
+              destName={result.name}
+              profile={searchedProfile}
+              token={token}
+            />
+          )}
+        </section>
+      )}
+
+      {tab === "restaurantes" && (
+        <section role="tabpanel" aria-label={`Restaurantes em ${result.name}`}>
+          <RestaurantsSection
+            key={`city-rest-${result.destId}`}
+            destId={result.destId}
+            destName={result.name}
+            ticketBand={ticketBand}
+            setTicketBand={setTicketBand}
+            token={token}
+            onGoNow={onGoNow}
+          />
+        </section>
+      )}
+
+      {tab === "passeios" && (
+        <section role="tabpanel" aria-label={`Passeios em ${result.name}`}>
+          <ToursSection
+            key={`city-tours-${result.destId}`}
+            destId={result.destId}
+            destName={result.name}
+            ticketBand={ticketBand}
+            token={token}
+            onGoNow={onGoNow}
+          />
+        </section>
+      )}
+
+      {tab === "roteiro" && (
+        <section role="tabpanel" aria-label={`Roteiro em ${result.name}`}>
+          <ItinerarySection
+            key={`city-itin-${result.destId}-${searchedParams.nights}-${searchedParams.motivation}`}
+            destId={result.destId}
+            destName={result.name}
+            nights={searchedParams.nights}
+            motivation={searchedParams.motivation}
+            profile={searchedProfile}
+            teto={searchedParams.teto}
+            hotels={hotelList}
+            pinnedHotelId={pinHotelId}
+            token={token}
+          />
+        </section>
+      )}
+
+      <p className="mt-6 text-xs text-[var(--dim)]">{SNAPSHOT_NOTE}</p>
+      <div className="mt-4">
+        <GhostButton onClick={onBack}>← Voltar aos resultados</GhostButton>
+      </div>
     </div>
   );
 }

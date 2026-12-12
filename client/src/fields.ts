@@ -24,6 +24,7 @@ export interface FieldsMap {
   loginClient: { email: FieldProps; password: FieldProps };
   getSession: { token: FieldProps };
   logoutClient: { token: FieldProps };
+  ownerRevokeClientSessions: { token: FieldProps; clientId: FieldProps };
   updateClientProfile: { token: FieldProps; name: FieldProps; whatsapp: FieldProps; homeCity: FieldProps; motivation: FieldProps; profile: FieldProps };
   searchTrip: { token: FieldProps; originId: FieldProps; originLabel: FieldProps; originLat: FieldProps; originLon: FieldProps; macro: FieldProps; microText: FieldProps; teto: FieldProps; diarias: FieldProps; motivation: FieldProps; profile: FieldProps; transport: FieldProps; evRange: FieldProps; evConsumption: FieldProps };
   searchHotels: { query: FieldProps };
@@ -768,6 +769,20 @@ export const FIELDS: FieldsMap = {
     "mediaText": {
       "name": "mediaText",
       "maxLength": 4000,
+      "required": true
+    }
+  },
+  "ownerRevokeClientSessions": {
+    "token": {
+      "name": "token",
+      "maxLength": 200,
+      "required": true
+    },
+    "clientId": {
+      "name": "clientId",
+      "type": "number",
+      "min": 1,
+      "step": 1,
       "required": true
     }
   },

@@ -166,6 +166,17 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
     onError: () => {},
     onSettled: invalidate,
   });
+  const [revokeConfirmId, setRevokeConfirmId] = useState<number | null>(null);
+  const [revokeMsg, setRevokeMsg] = useState<string | null>(null);
+  const revokeSessions = useMutation({
+    mutationFn: (clientId: number) => api.ownerRevokeClientSessions({ token, clientId }),
+    onSuccess: (res) => {
+      setRevokeMsg(res.ok ? `Sessões revogadas: ${res.revoked}. O cliente precisará entrar de novo com e-mail e senha em todos os aparelhos.` : res.error);
+      setRevokeConfirmId(null);
+    },
+    onError: () => setRevokeMsg("Não foi possível revogar as sessões agora."),
+    onSettled: invalidate,
+  });
   const saveKeys = useMutation({
     mutationFn: () => api.ownerSaveApiKeys({ token, ...keys }),
     onSuccess: (res) => {
@@ -367,18 +378,45 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
       {/* Clients */}
       <div>
         <h3 className="font-display mb-3 text-xl font-semibold">Cadastros de clientes</h3>
+        <p className="mb-3 text-sm text-[var(--dim)]">
+          Login persistente ativo: depois de entrar, o cliente continua conectado no aparelho por 30 dias, com renovação automática a cada uso — sem digitar e-mail e senha a cada visita.
+          O aparelho guarda só o código da sessão (nunca a senha), e a sessão pode ser encerrada pelo cliente no botão “Sair” ou revogada aqui, no servidor, para todos os aparelhos.
+          Abaixo, só o fato técnico de cada cliente (sessões ativas, último uso e validade) — os códigos de sessão nunca são exibidos.
+        </p>
+        {revokeMsg && <p role="status" className="mb-3 text-sm text-[var(--accent-2)]">{revokeMsg}</p>}
         {data.clients.length === 0 ? (
           <p className="text-sm text-[var(--dim)]">Nenhum cliente cadastrado ainda.</p>
         ) : (
           <ul className="space-y-2">
-            {data.clients.map((c) => (
-              <li key={c.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
-                <strong>{c.code} · {c.name}</strong>
-                <p className="text-[var(--dim)]">
-                  {c.email} · WhatsApp {c.whatsapp} · Origem padrão: {c.homeCity} · desde {fmtDateTime(c.createdAt)}
-                </p>
-              </li>
-            ))}
+            {data.clients.map((c) => {
+              const sess = data.clientSessions.find((s) => s.clientId === c.id);
+              return (
+                <li key={c.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+                  <strong>{c.code} · {c.name}</strong>
+                  <p className="text-[var(--dim)]">
+                    {c.email} · WhatsApp {c.whatsapp} · Origem padrão: {c.homeCity} · desde {fmtDateTime(c.createdAt)}
+                  </p>
+                  <p className="text-[var(--dim)]">
+                    {sess && sess.activeSessions > 0
+                      ? `Login persistente: ${sess.activeSessions} ${sess.activeSessions === 1 ? "sessão ativa" : "sessões ativas"}${sess.lastSeenAt ? ` · último uso ${fmtDateTime(sess.lastSeenAt)}` : ""}${sess.expiresAt ? ` · validade até ${fmtDateTime(sess.expiresAt)}` : ""}`
+                      : "Login persistente: nenhuma sessão ativa (o cliente precisará entrar com e-mail e senha na próxima visita)."}
+                  </p>
+                  {sess && sess.activeSessions > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {revokeConfirmId === c.id ? (
+                        <>
+                          <span>Revogar todas as sessões de {c.name.split(" ")[0]}? Ele sai de todos os aparelhos.</span>
+                          <GoldButton onClick={() => revokeSessions.mutate(c.id)} disabled={revokeSessions.isPending}>Confirmar revogação</GoldButton>
+                          <GhostButton onClick={() => setRevokeConfirmId(null)}>Cancelar</GhostButton>
+                        </>
+                      ) : (
+                        <GhostButton onClick={() => setRevokeConfirmId(c.id)}>Revogar sessões</GhostButton>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

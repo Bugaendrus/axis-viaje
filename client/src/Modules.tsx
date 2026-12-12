@@ -8,24 +8,24 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { FIELDS } from "./fields";
 import { api } from "./api";
 import {
-  Field,
-  GhostButton,
-  GoldButton,
-  MediaGallery,
-  NavButtons,
-  RideButtons,
-  isHereExpression,
-  SectionTitle,
-  TICKET_BANDS,
-  fmtBRL,
-  inputCls,
-  type Estab,
-  type GoNow,
-  type Hotel,
-  type NearbyEstab,
-  type Itinerary,
-  type ItineraryItem,
-  type Tour,
+Field,
+GhostButton,
+GoldButton,
+MediaGallery,
+NavButtons,
+RideButtons,
+isHereExpression,
+SectionTitle,
+TICKET_BANDS,
+fmtBRL,
+inputCls,
+type Estab,
+type GoNow,
+type Hotel,
+type NearbyEstab,
+type Itinerary,
+type ItineraryItem,
+type Tour,
 } from "./ui";
 
 
@@ -587,10 +587,15 @@ function addDays(iso: string, days: number): string {
 // ---------------------------------------------------------------------------
 // Restaurantes perto de você: radius search around where the person is
 // (GPS, "onde eu estou/minha localização", or a typed place), 5 km by
-// default, adjustable to 2/5/10 km. Nearest first, Nota AXIS on each card,
-// distance on each card, highlights first and the rest behind
-// "Ver todas as opções". Houses without a confirmed location never enter
-// with an invented distance — the section says how many are still out.
+// default, adjustable to 2/5/10 km. The radius is RIGID (owner correction,
+// 12/12/2026): only houses whose real distance is within the chosen radius
+// appear, each card with its real distance; houses beyond the radius are
+// NEVER rendered as options — when the result is empty or small, the
+// section says how far the closest house is (text only) and offers
+// "Ampliar para 5 km / 10 km" buttons that widen the search only when
+// tapped. Every house with confirmed coordinates participates; houses
+// without one never enter with an invented distance — the section says
+// how many are still out.
 
 export function NearbyRestaurantsSection({
   token,
@@ -659,10 +664,18 @@ export function NearbyRestaurantsSection({
   const list: NearbyEstab[] = data?.ok ? data.restaurants : [];
   const highlights = list.slice(0, 3);
   const rest = list.slice(3);
+  // Widening happens ONLY when the person taps: the next radii above the
+  // current one (2 → 5 → 10 km). Nothing outside the chosen radius is ever
+  // listed automatically.
+  const nextRadii = data?.ok ? [5, 10].filter((r) => r > data.radiusKm) : [];
+  const amplify = (r: number) => {
+    setRadiusKm(r);
+    runSearch(r);
+  };
 
   return (
     <section className="mb-12">
-      <SectionTitle sub="Está num lugar e quer comer perto? Procuramos os restaurantes da base ao redor de onde você está — 5 km por padrão, do mais perto para o mais longe, com a Nota AXIS para ajudar a escolher.">
+      <SectionTitle sub="Está num lugar e quer comer perto? Procuramos os restaurantes da base ao redor de onde você está — 5 km por padrão, do mais perto para o mais longe, com a Nota AXIS para ajudar a escolher. O raio que você escolhe é respeitado à risca: só entra casa que esteja de verdade dentro dele.">
         Restaurantes perto de você
       </SectionTitle>
       <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -743,40 +756,17 @@ export function NearbyRestaurantsSection({
           </h3>
           <p className="mb-4 mt-1 text-sm text-[var(--dim)]">
             {list.length === 0
-              ? "Nenhuma casa da base dentro deste raio."
-              : `${list.length} ${list.length === 1 ? "casa encontrada" : "casas encontradas"}, do mais perto para o mais longe — a Nota AXIS ajuda a escolher. Distância em linha reta; a rota com ruas está nos botões de cada card.`}
+              ? `Nenhuma casa da base dentro de ${data.radiusKm} km. O raio é respeitado à risca: nenhuma casa de fora dele entra nesta lista.`
+              : `${list.length} ${list.length === 1 ? "casa encontrada" : "casas encontradas"} — somente dentro de ${data.radiusKm} km, do mais perto para o mais longe, com a distância real em cada card. A Nota AXIS ajuda a escolher. Distância em linha reta; a rota com ruas está nos botões de cada card.`}
           </p>
-          {list.length === 0 && data.nearest.length > 0 && (
-            <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
-              <p className="text-sm">
-                A casa cadastrada mais próxima é <strong>{data.nearest[0]?.name}</strong>
-                {data.nearest[0] ? (
-                  <>
-                    , a {data.nearest[0].distanceKm.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km
-                    daqui ({data.nearest[0].destName}).
-                  </>
-                ) : (
-                  "."
-                )}
-              </p>
-              {data.radiusKm < 10 && (
-                <div className="mt-3">
-                  <GoldButton
-                    onClick={() => {
-                      setRadiusKm(10);
-                      runSearch(10);
-                    }}
-                  >
-                    Ampliar a procura para 10 km
-                  </GoldButton>
-                </div>
-              )}
-              <div className="mt-4 space-y-4">
-                {data.nearest.map((e) => (
-                  <RestaurantCard key={e.id} estab={e} token={token} destName={e.destName} onGoNow={onGoNow} alwaysNav />
-                ))}
-              </div>
-            </div>
+          {list.length === 0 && data.nearest.length > 0 && data.nearest[0] && (
+            <p className="mb-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
+              Fora deste raio, a casa cadastrada mais próxima é <strong>{data.nearest[0].name}</strong>, a{" "}
+              {data.nearest[0].distanceKm.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km daqui (
+              {data.nearest[0].destName}). Ela <strong>não</strong> entra na lista porque está fora dos{" "}
+              {data.radiusKm} km escolhidos — para vê-la entre as opções, amplie o raio abaixo ou abra a lista
+              completa na página do destino.
+            </p>
           )}
           <div className="space-y-4">
             {highlights.map((e) => (
@@ -803,6 +793,30 @@ export function NearbyRestaurantsSection({
                 </GhostButton>
               </div>
             </>
+          )}
+          {nextRadii.length > 0 && (
+            <div className="mt-5 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-sm">
+                {list.length === 0
+                  ? "Nada dentro deste raio. Quer procurar mais longe?"
+                  : "Quer mais opções? Amplie o raio de busca."}{" "}
+                A ampliação só acontece se você tocar — e a nova lista continua mostrando somente as casas
+                dentro do novo raio.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {nextRadii.map((r, i) =>
+                  i === 0 ? (
+                    <GoldButton key={r} onClick={() => amplify(r)}>
+                      Ampliar para {r} km
+                    </GoldButton>
+                  ) : (
+                    <GhostButton key={r} onClick={() => amplify(r)}>
+                      Ampliar para {r} km
+                    </GhostButton>
+                  ),
+                )}
+              </div>
+            </div>
           )}
           {data.semLocalizacao > 0 && (
             <p className="mt-4 text-xs text-[var(--dim)]">
