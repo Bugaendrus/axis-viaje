@@ -33,6 +33,7 @@ import { RNEXP_DEST_IDS, RNEXP_HOTELS, RNEXP_PENDENCIAS } from "./seed-rn-exp";
 import { RNREST_DEST_IDS, RNREST_ESTABS, RNREST_PENDENCIAS, RNREST_UPDATES } from "./seed-rn-rest";
 import { PR_PENDENCIAS } from "./seed-pr";
 import { SC_PENDENCIAS } from "./seed-sc";
+import { RS_PENDENCIAS } from "./seed-rs";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -518,9 +519,16 @@ function destFromRow(row: typeof schema.destinations.$inferSelect): DestData {
     desloc: row.desloc,
     nota: row.nota,
     fit: row.fitJson ? (JSON.parse(row.fitJson) as Record<string, number>) : {},
-    snap: row.snapJson
-      ? (JSON.parse(row.snapJson) as DestData["snap"])
-      : null,
+    snap: (() => {
+      // Defesa (correção 12/12/2026): snapJson legado pode conter uma string
+      // (cargas SC/RS gravaram texto no campo do snapshot de voo). Só vale
+      // como snap se for objeto; qualquer outro tipo é tratado como null.
+      if (!row.snapJson) return null;
+      const parsed: unknown = JSON.parse(row.snapJson);
+      return parsed !== null && typeof parsed === "object"
+        ? (parsed as DestData["snap"])
+        : null;
+    })(),
     snapFr: row.snapFr,
     snapHrec: row.snapHrec,
     snapNote: row.snapNote,
@@ -1896,6 +1904,7 @@ const MG_DEST_IDS = ["bhz", "oup", "mna", "dia", "inh", "tir", "sjd", "poc", "ar
 const ES_DEST_IDS = ["vix", "vve", "gpi", "anc", "sra", "dma", "ste", "vni", "itn", "cdb", "smt"] as const;
 const PR_DEST_IDS = ["ctb", "foz", "mel", "mrt", "ant", "gtb", "mat", "ppr", "ptg", "tib", "pru", "lon", "mga"] as const;
 const SC_DEST_IDS = ["fln", "bcb", "itj", "pnh", "ipb", "bom", "blu", "pom", "joi", "sfs", "uru", "sjo", "gar", "imb", "lag"] as const;
+const RS_DEST_IDS = ["poa", "gra", "can", "npt", "ben", "gba", "cbs", "tor", "pel", "sma", "smm", "sja"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -3292,6 +3301,113 @@ async function loadSantaCatarina(db: Db): Promise<{
   return { loaded: true, destinations: SC_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time load of the RIO GRANDE DO SUL catalog (12/12/2026) into an
+ * already-seeded database: 12 destinations — Porto Alegre, Gramado,
+ * Canela, Nova Petrópolis, Bento Gonçalves, Garibaldi, Cambará do Sul,
+ * Torres, Pelotas, Santa Maria, São Miguel das Missões and São José dos
+ * Ausentes — with 138 lodgings, 92 establishments and 79 tours, the
+ * third load of the South. The collection counted 139 lodgings and 93
+ * establishments: Castello Benvenutti appears in two collection bases
+ * (Bento + Garibaldi/Vale) and is loaded ONCE, in Bento; Valle Rústico's
+ * Garibaldi listing is a cross-reference to the Bento record — hence
+ * 138/92, documented in the fichas and in RS_PENDENCIAS. INSERT-ONLY
+ * (the Paraná/SC pattern): a destination row is created only when
+ * absent; hotels, establishments and tours are inserted only when no
+ * row with the same normalized name exists in that destination —
+ * nothing is deleted or overwritten, so owner-edited fichas survive.
+ * GRAMADO (gra) already exists in the base seed: on an already-seeded
+ * database its destination row is kept as-is and the 14 real Gramado
+ * lodgings are added by name (the base seed's old "gra" hotel rows were
+ * Porto Alegre hotels filed as the flight base — they are NOT removed
+ * by this insert-only load; Porto Alegre is created as its own
+ * destination, poa). Guarded by the "riograndedosul_v1" setting; on a
+ * fresh seed the catalog is already in the SEED (see seed.ts) and the
+ * marker stays unset, exactly like the PR/SC state loads.
+ */
+async function loadRioGrandeDoSul(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "riograndedosul_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of RS_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "riograndedosul_v1", new Date().toISOString());
+  return { loaded: true, destinations: RS_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -3722,6 +3838,7 @@ export const Actions = {
         await loadRestaurantesRN(db);
         await loadParana(db);
         await loadSantaCatarina(db);
+        await loadRioGrandeDoSul(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -4342,6 +4459,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadSantaCatarina(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadRioGrandeDoSulBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Rio Grande do Sul catalog of 12/12/2026 — the THIRD load of the South, completing the region: 12 destinations (Porto Alegre, Gramado, Canela, Nova Petrópolis, Bento Gonçalves, Garibaldi, Cambará do Sul, Torres, Pelotas, Santa Maria, São Miguel das Missões and São José dos Ausentes) with 138 lodgings, 92 establishments and 79 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_riograndedosul_{serra_gaucha,capital_litoral,interior_missoes}.md. The collection counted 139 lodgings and 93 establishments: Castello Benvenutti appears in two bases (Bento guide R$ 800 × R$ 630 inside it, plus the Garibaldi/Vale base at R$ 700) and is loaded ONCE, in Bento, with all three rates in the ficha; Valle Rústico's Garibaldi listing is only a cross-reference to the Bento record — hence 138/92 in the load. Gramado (gra) already existed in the base seed with Porto Alegre hotels filed as its flight base: the fresh seed replaces the destination in place (flight snap LATAM R$ 1,622 preserved, snapNote corrected) and carries the 14 real Gramado lodgings, while Porto Alegre becomes its own destination (poa, 14 hotels); on an already-seeded database this insert-only load does NOT remove the old misfiled rows under gra — flagged in RS_PENDENCIAS for manual cleanup if wanted. Fee facts respected: NO RS municipality charges a visitor fee in force — Gramado's Tourism Tax was REVOKED by Lei Municipal 4.522/2026 (sanctioned 19/01/2026) and is never charged; Cambará do Sul has no preservation fee; the Parque da Guarita (Torres) charge is per-vehicle PARKING (pedestrians/cyclists free, seasonal table in the ficha), not an entry fee. Divergences are recorded side by side in the fichas, never resolved by fiat: Maria Fumaça R$ 237 × R$ 260 × 'a partir de' R$ 280 (ficha carries no fixed price; Natal Sobre Trilhos R$ 393 on the four December Saturdays); Aparados da Serra entry ICMBio R$ 97 × Urbia R$ 107 × tourism portal R$ 112 (no fixed price in the fichas; Itaimbezinho closes Mondays, Fortaleza Tuesdays); Sítio São Miguel — Prefeitura R$ 10/R$ 5 × tourism portal reproduced Nov–Dec/2026 saying FREE by Iphan determination × guides R$ 14/R$ 7 — the ficha sells it NEITHER as paid nor as free and carries the open divergence; Museu da Baronesa (Pelotas) is CLOSED (management, Jul/2025; IPHAE 'em obras') and is out of every list — only the free public park around it is a tour. Lodgings without a published R$ rate enter 'sob consulta' and foreign-currency aggregator prices were NEVER converted (Pelotas' Curi/Jacques Georges/Manta, Santa Maria's Dom Rafael Express in euros, Itaimbé Palace, Morotin/Altadomo); Torres' 11 of 12 Booking ratings came WITHOUT review counts and are stored with aval null and the warning in fonteNota; external ratings always carry their review count when the source gives one. WhatsApp numbers are stored only where the source labels them as WhatsApp. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for Rio Grande do Sul — no destination media in this load, and no official priced menus (RS restaurants rarely publish prices). Guarded by the 'riograndedosul_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadRioGrandeDoSul(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -6486,6 +6633,7 @@ export const Actions = {
           ...RNREST_PENDENCIAS,
           ...PR_PENDENCIAS,
           ...SC_PENDENCIAS,
+          ...RS_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
@@ -7098,9 +7246,10 @@ export const Actions = {
             const patch: Partial<typeof schema.destinations.$inferInsert> = {};
             if (u.hotelNight !== null) patch.hotelDia = u.hotelNight;
             if (u.flightPrice !== null) {
-              const snap = row.snapJson
-                ? (JSON.parse(row.snapJson) as { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string })
-                : { preco: 0, cia: "", esc: 0, dur: 0, idaTxt: "", voltaTxt: "" };
+              const parsedSnap: unknown = row.snapJson ? JSON.parse(row.snapJson) : null;
+              const snap = (parsedSnap !== null && typeof parsedSnap === "object"
+                ? parsedSnap
+                : { preco: 0, cia: "", esc: 0, dur: 0, idaTxt: "", voltaTxt: "" }) as { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string };
               snap.preco = u.flightPrice;
               if (u.flightAirline) snap.cia = u.flightAirline;
               if (u.flightStops !== null) snap.esc = u.flightStops;
