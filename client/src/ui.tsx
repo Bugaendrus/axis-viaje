@@ -153,6 +153,27 @@ import baItcRaftingImg from "./assets/ba-itc-rafting.jpg";
 import baMruTaipuImg from "./assets/ba-mru-taipu.jpg";
 import baMruPontaMutaImg from "./assets/ba-mru-ponta-muta.jpg";
 import baMruBaiaImg from "./assets/ba-mru-baia.jpg";
+import ceForPonteInglesesImg from "./assets/ce-for-ponte-ingleses.jpg";
+import ceForPraiaFuturoImg from "./assets/ce-for-praia-futuro.jpg";
+import ceForBeiraMarImg from "./assets/ce-for-beira-mar.jpg";
+import ceForDragaoImg from "./assets/ce-for-dragao.jpg";
+import ceForCatedralImg from "./assets/ce-for-catedral.jpg";
+import ceForMercadoImg from "./assets/ce-for-mercado.jpg";
+import ceForTheatroImg from "./assets/ce-for-theatro.jpg";
+import ceAqzInsanoImg from "./assets/ce-aqz-insano.jpg";
+import ceAqzPortoDunasImg from "./assets/ce-aqz-porto-dunas.jpg";
+import ceJerDunaImg from "./assets/ce-jer-duna.jpg";
+import ceJerPedraFuradaImg from "./assets/ce-jer-pedra-furada.jpg";
+import ceJerLagoaParaisoImg from "./assets/ce-jer-lagoa-paraiso.jpg";
+import ceJerIgrejaImg from "./assets/ce-jer-igreja.jpg";
+import ceJerArvoreImg from "./assets/ce-jer-arvore.jpg";
+import ceCamBarreirasImg from "./assets/ce-cam-barreiras.jpg";
+import ceCamTatajubaImg from "./assets/ce-cam-tatajuba.jpg";
+import ceCamIlhaAmorImg from "./assets/ce-cam-ilha-amor.jpg";
+import ceCnqVilaImg from "./assets/ce-cnq-vila.jpg";
+import ceCnqFalesiasImg from "./assets/ce-cnq-falesias.jpg";
+import ceBebFontesImg from "./assets/ce-beb-fontes.jpg";
+import ceBebFalesiasImg from "./assets/ce-beb-falesias.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -253,6 +274,27 @@ export const IMAGES: Record<string, string> = {
   "ba-mru-taipu.jpg": baMruTaipuImg,
   "ba-mru-ponta-muta.jpg": baMruPontaMutaImg,
   "ba-mru-baia.jpg": baMruBaiaImg,
+  "ce-for-ponte-ingleses.jpg": ceForPonteInglesesImg,
+  "ce-for-praia-futuro.jpg": ceForPraiaFuturoImg,
+  "ce-for-beira-mar.jpg": ceForBeiraMarImg,
+  "ce-for-dragao.jpg": ceForDragaoImg,
+  "ce-for-catedral.jpg": ceForCatedralImg,
+  "ce-for-mercado.jpg": ceForMercadoImg,
+  "ce-for-theatro.jpg": ceForTheatroImg,
+  "ce-aqz-insano.jpg": ceAqzInsanoImg,
+  "ce-aqz-porto-dunas.jpg": ceAqzPortoDunasImg,
+  "ce-jer-duna.jpg": ceJerDunaImg,
+  "ce-jer-pedra-furada.jpg": ceJerPedraFuradaImg,
+  "ce-jer-lagoa-paraiso.jpg": ceJerLagoaParaisoImg,
+  "ce-jer-igreja.jpg": ceJerIgrejaImg,
+  "ce-jer-arvore.jpg": ceJerArvoreImg,
+  "ce-cam-barreiras.jpg": ceCamBarreirasImg,
+  "ce-cam-tatajuba.jpg": ceCamTatajubaImg,
+  "ce-cam-ilha-amor.jpg": ceCamIlhaAmorImg,
+  "ce-cnq-vila.jpg": ceCnqVilaImg,
+  "ce-cnq-falesias.jpg": ceCnqFalesiasImg,
+  "ce-beb-fontes.jpg": ceBebFontesImg,
+  "ce-beb-falesias.jpg": ceBebFalesiasImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,
