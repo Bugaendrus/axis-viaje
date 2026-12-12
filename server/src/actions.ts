@@ -2698,6 +2698,46 @@ async function loadMinasGerais(db: Db): Promise<{
   return { loaded: true, destinations: MG_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+interface PlacesPrediction {
+  text?: { text?: string };
+  structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
+}
+
+// Normalizes the secondary text of a Places prediction ("Rio de Janeiro, RJ,
+// Brasil") into the short detail the client renders after the label
+// ("Rio de Janeiro · RJ"): the country suffix is dropped and the remaining
+// comma-separated parts are joined with " · ". A neighborhood therefore shows
+// its city/UF, and an address keeps its summarized formatted form.
+function placesDetail(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p && p !== "Brasil" && p !== "Brazil");
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+// Maps one Places Autocomplete (New) place prediction to the {label, detail}
+// pair the client consumes. Returns null when there is no usable label.
+function placesSuggestion(
+  pred: PlacesPrediction | undefined,
+): { label: string; detail: string | null } | null {
+  if (!pred) return null;
+  const main = pred.structuredFormat?.mainText?.text?.trim();
+  const full = pred.text?.text?.trim();
+  const label = main || full || "";
+  if (!label) return null;
+  let detail = placesDetail(pred.structuredFormat?.secondaryText?.text);
+  if (!detail && full && main && full !== main) {
+    // No structured secondary text: derive the detail from the full
+    // description by dropping the leading label ("Copacabana, Rio de
+    // Janeiro, RJ, Brasil" -> "Rio de Janeiro · RJ").
+    const rest = full.startsWith(main) ? full.slice(main.length).replace(/^[,\s]+/, "") : full;
+    detail = placesDetail(rest);
+  }
+  return { label, detail };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -3838,7 +3878,7 @@ export const Actions = {
 
   suggestLocalities: defineAction({
     description:
-      "Autocomplete suggestions for the destination box while the client types. When the Google Places key is configured in the Owner Area it returns Places Autocomplete results for Brazilian localities; otherwise it returns an empty list and the page suggests from its embedded base of Brazilian cities. The typed locality is always accepted either way.",
+      "Autocomplete suggestions for the destination box while the client types. When the Google Places key is configured in the Owner Area it returns Places Autocomplete results for Brazil with no place-type restriction — localities, neighborhoods, airports, addresses and points of interest — with the detail carrying the city/UF (or a summarized address) when Google provides one; otherwise it returns an empty list and the page suggests from its embedded base of Brazilian cities. The typed text is always accepted either way.",
     request: z.object({ query: z.string().trim().min(2).max(80) }),
     response: z.object({
       source: z.enum(["google-places", "embutida"]),
@@ -3859,26 +3899,21 @@ export const Actions = {
             languageCode: "pt-BR",
             regionCode: "BR",
             includedRegionCodes: ["br"],
-            includedPrimaryTypes: ["locality", "administrative_area_level_2", "administrative_area_level_1"],
+            // Sem includedPrimaryTypes de propósito: com o filtro omitido a
+            // Places API retorna todos os tipos de lugar — localidades,
+            // bairros (sublocality/neighborhood), aeroportos, endereços e
+            // pontos de interesse. A restrição anterior (só locality e áreas
+            // administrativas) escondia bairros e aeroportos das sugestões.
           }),
           signal: AbortSignal.timeout(8000),
         });
         if (!res.ok) return { source: "embutida" as const, suggestions: [] };
         const data = (await res.json()) as {
-          suggestions?: {
-            placePrediction?: {
-              text?: { text?: string };
-              structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
-            };
-          }[];
+          suggestions?: { placePrediction?: PlacesPrediction }[];
         };
         const suggestions = (data.suggestions ?? [])
-          .map((sg) => {
-            const pred = sg.placePrediction;
-            const label = pred?.structuredFormat?.mainText?.text ?? pred?.text?.text ?? "";
-            return { label, detail: pred?.structuredFormat?.secondaryText?.text ?? null };
-          })
-          .filter((sg) => sg.label)
+          .map((sg) => placesSuggestion(sg.placePrediction))
+          .filter((sg): sg is { label: string; detail: string | null } => sg !== null)
           .slice(0, 8);
         return { source: "google-places" as const, suggestions };
       } catch {
