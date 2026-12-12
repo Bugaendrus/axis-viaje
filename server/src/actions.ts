@@ -31,6 +31,7 @@ import { MG_PENDENCIAS } from "./seed-mg";
 import { ES_PENDENCIAS } from "./seed-es";
 import { RNEXP_DEST_IDS, RNEXP_HOTELS, RNEXP_PENDENCIAS } from "./seed-rn-exp";
 import { RNREST_DEST_IDS, RNREST_ESTABS, RNREST_PENDENCIAS, RNREST_UPDATES } from "./seed-rn-rest";
+import { PR_PENDENCIAS } from "./seed-pr";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -1892,6 +1893,7 @@ const SP_DEST_IDS = ["sao", "san", "gua", "ilh", "uba", "seb", "pgr", "cjo", "mv
 const RJ_DEST_IDS = ["rio", "nit", "buz", "cfr", "arc", "saq", "rdo", "pet", "ter", "nfr", "par", "ang", "pen", "mau"] as const;
 const MG_DEST_IDS = ["bhz", "oup", "mna", "dia", "inh", "tir", "sjd", "poc", "arx", "slo", "cxb", "cap", "cip", "crc", "fur"] as const;
 const ES_DEST_IDS = ["vix", "vve", "gpi", "anc", "sra", "dma", "ste", "vni", "itn", "cdb", "smt"] as const;
+const PR_DEST_IDS = ["ctb", "foz", "mel", "mrt", "ant", "gtb", "mat", "ppr", "ptg", "tib", "pru", "lon", "mga"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -3093,6 +3095,103 @@ async function loadRestaurantesRN(db: Db): Promise<{
   return { loaded: true, destinations: RNREST_DEST_IDS.length, establishments, updates };
 }
 
+/**
+ * One-time load of the Paraná catalog (seed-pr.ts) into an
+ * already-seeded database: 13 destinations — Curitiba, Foz do Iguaçu,
+ * Ilha do Mel, Morretes, Antonina, Guaratuba, Matinhos/Caiobá, Pontal do
+ * Paraná, Ponta Grossa/Vila Velha, Tibagi, Prudentópolis, Londrina and
+ * Maringá — with 130 lodgings, 95 establishments and 83 tours, the
+ * first load of the South. INSERT-ONLY (the RN expansion pattern): a
+ * destination row is created only when absent; hotels, establishments
+ * and tours are inserted only when no row with the same normalized
+ * name exists in that destination — nothing is deleted or overwritten,
+ * so owner-edited fichas survive. Guarded by the "parana_v1" setting;
+ * on a fresh seed the catalog is already in the SEED (see seed.ts) and
+ * the marker stays unset, exactly like the MG/ES state loads.
+ */
+async function loadParana(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "parana_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of PR_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "parana_v1", new Date().toISOString());
+  return { loaded: true, destinations: PR_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -3521,6 +3620,7 @@ export const Actions = {
         await loadEspiritoSanto(db);
         await loadExpansaoRN(db);
         await loadRestaurantesRN(db);
+        await loadParana(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -4081,6 +4181,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadRestaurantesRN(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadParanaBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Paraná catalog of 12/12/2026 — the FIRST load of the South: 13 destinations (Curitiba, Foz do Iguaçu, Ilha do Mel, Morretes, Antonina, Guaratuba, Matinhos/Caiobá, Pontal do Paraná, Ponta Grossa/Vila Velha, Tibagi, Prudentópolis, Londrina and Maringá) with 130 lodgings, 95 establishments and 83 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_parana_{curitiba,litoral,foz,interior_norte}.md. 73 of the 130 lodgings enter 'sob consulta' (every ficha of Ilha do Mel and Matinhos/Caiobá; Pontal do Paraná's aggregator showed USD only — never converted — and its repeated aggregator ratings were not used as notes). Facts and fees respected: no municipal tourism tax is in force in any of the 13 destinations (Curitiba has only the never-sanctioned 2021 bill; Morretes' studied tax was never confirmed in an official 2026 source); the Ilha do Mel preservation fee (State Law 22.315/2025) is NOT charged in Dec/2026 — collection postponed, no date; Cataratas do Iguaçu (BR) R$ 121 Brasil/Mercosul since 19/12/2025, online only; the Guaratuba–Matinhos ferry is EXTINCT (Guaratuba Bridge opened 01/05/2026, NO toll); Itaipu Iluminada is paused since Aug/2026 and Itaipu prices are left 'sob consulta' because the official site contradicts itself; Vila Velha and Buraco do Padre prices are also 'sob consulta' because recent sources diverge — divergences are recorded in the fichas, never resolved by fiat. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for Paraná — no destination media in this load. Guarded by the 'parana_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadParana(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -6223,6 +6353,7 @@ export const Actions = {
           ...ES_PENDENCIAS,
           ...RNEXP_PENDENCIAS,
           ...RNREST_PENDENCIAS,
+          ...PR_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
