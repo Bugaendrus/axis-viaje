@@ -3,7 +3,7 @@
 // catalog (registered by the Axis Viaje team); prices/dishes are only what the
 // houses publish — where nothing was collected, the card says so and why.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FIELDS } from "./fields";
 import { api } from "./api";
@@ -596,6 +596,16 @@ function addDays(iso: string, days: number): string {
 // tapped. Every house with confirmed coordinates participates; houses
 // without one never enter with an invented distance — the section says
 // how many are still out.
+//
+// Location freshness (owner correction, 12/12/2026): a GPS fix is NEVER
+// reused silently — before, the first fix of the session was kept in state
+// and every later "perto de mim" search reused those coordinates without
+// showing anywhere which location was in use, so after moving to another
+// place the section kept answering for the old one. Now: opening the
+// section already tries a fresh read, every GPS search and the "Atualizar
+// minha localização" button force a NEW getCurrentPosition, and the
+// obtained place name (reverse geocode, same api as the search origin) is
+// shown in the section together with the time it was read.
 
 export function NearbyRestaurantsSection({
   token,
@@ -610,7 +620,10 @@ export function NearbyRestaurantsSection({
 }) {
   const [placeText, setPlaceText] = useState("");
   const [radiusKm, setRadiusKm] = useState(5);
-  const [gps, setGps] = useState<{ lat: number; lon: number } | null>(null);
+  // The GPS fix in use: coordinates + reverse-geocoded place name + when it
+  // was read. It is displayed in the section ("Sua localização atual: ...")
+  // so the person SEES which location the search is using.
+  const [gps, setGps] = useState<{ lat: number; lon: number; label: string | null; at: number } | null>(null);
   const [gpsMsg, setGpsMsg] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const locatingRef = useRef(false);
@@ -622,7 +635,19 @@ export function NearbyRestaurantsSection({
     onError: () => {},
   });
 
-  const locateAndSearch = (radius: number) => {
+  const reverse = useMutation({
+    mutationFn: (pos: { lat: number; lon: number }) => api.reverseGeocode(pos),
+    onError: () => {},
+  });
+
+  // Fresh GPS read — ALWAYS a new getCurrentPosition (maximumAge: 0), never
+  // a silent reuse of an earlier fix: the person may have moved since. On
+  // success the place name is reverse-geocoded and shown in the section,
+  // and with `thenSearch` the radius search is redone at once with the NEW
+  // coordinates. On denial/unavailability the section explains in plain
+  // language and points to the manual field — the section never gets stuck
+  // and never searches from a stale position pretending it is current.
+  const locate = (thenSearch: boolean, radius: number) => {
     if (locatingRef.current) return;
     if (!("geolocation" in navigator)) {
       setGpsMsg(
@@ -636,9 +661,17 @@ export function NearbyRestaurantsSection({
       (pos) => {
         locatingRef.current = false;
         const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        setGps(coords);
-        setGpsMsg(null);
-        search.mutate({ lat: coords.lat, lon: coords.lon, placeText: "", radiusKm: radius });
+        const finish = (label: string | null) => {
+          setGps({ ...coords, label, at: Date.now() });
+          setGpsMsg(null);
+          if (thenSearch) {
+            search.mutate({ lat: coords.lat, lon: coords.lon, placeText: "", radiusKm: radius });
+          }
+        };
+        reverse.mutate(coords, {
+          onSuccess: (res) => finish(res.label),
+          onError: () => finish(null),
+        });
       },
       () => {
         locatingRef.current = false;
@@ -646,15 +679,27 @@ export function NearbyRestaurantsSection({
           "Você não autorizou a localização, então não consigo saber onde você está. Para procurar perto de você, permita o acesso à localização quando o aparelho perguntar — ou digite o bairro, a cidade ou o endereço no campo acima.",
         );
       },
-      { enableHighAccuracy: true, timeout: 12000 },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
     );
   };
+
+  // Opening the section already tries to read the current position, so the
+  // person sees where they are before searching (refresh stays one tap
+  // away, in "Atualizar minha localização").
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    if (mountedRef.current) return;
+    mountedRef.current = true;
+    locate(false, 5);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const runSearch = (radius: number) => {
     const typed = placeText.trim();
     if (!typed || isHereExpression(typed)) {
-      if (gps) search.mutate({ lat: gps.lat, lon: gps.lon, placeText: "", radiusKm: radius });
-      else locateAndSearch(radius);
+      // "Perto de mim" always starts with a FRESH GPS read — an earlier fix
+      // is never reused silently as if it were the current location.
+      locate(true, radius);
       return;
     }
     search.mutate({ lat: null, lon: null, placeText: typed, radiusKm: radius });
@@ -681,7 +726,7 @@ export function NearbyRestaurantsSection({
       <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <Field
           label="Onde você está"
-          hint="Deixe vazio ou escreva “onde eu estou” / “minha localização” para usar o GPS — ou digite bairro, cidade ou endereço."
+          hint="Deixe vazio ou escreva “onde eu estou” / “minha localização” para usar o GPS — ou digite bairro, cidade ou endereço. O lugar em uso aparece logo abaixo, em “Sua localização atual”."
         >
           <input
             {...FIELDS.nearbyRestaurants.placeText}
@@ -732,12 +777,23 @@ export function NearbyRestaurantsSection({
           <GhostButton
             onClick={() => {
               setPlaceText("");
-              locateAndSearch(radiusKm);
+              locate(true, radiusKm);
             }}
           >
-            Usar minha localização (GPS)
+            Atualizar minha localização
           </GhostButton>
         </div>
+        {gps && (
+          <p className="mt-3 text-sm" role="status">
+            Sua localização atual:{" "}
+            <strong>{gps.label ?? "posição encontrada pelo GPS (sem o nome do lugar)"}</strong>
+            <span className="text-[var(--dim)]">
+              {" "}· atualizada às{" "}
+              {new Date(gps.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+              {" "}— mudou de lugar? Toque em “Atualizar minha localização”, que leio o GPS de novo e refaço a busca.
+            </span>
+          </p>
+        )}
         {gpsMsg && <p className="mt-3 text-sm text-[var(--dim)]">{gpsMsg}</p>}
         {search.isError && (
           <p role="alert" className="mt-3 text-sm text-[var(--bad)]">

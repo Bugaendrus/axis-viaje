@@ -2331,6 +2331,23 @@ function RouteSection({
     };
   })();
 
+  // "Dentro do aeroporto": when the origin or the destination is an airport
+  // (typed, or picked from a suggestion), offer the airport's indoor map —
+  // the street route ends at the terminal door; gates, VIP lounges and food
+  // courts live in Google Maps' indoor mapping of the airport.
+  const airportNames = [originText, destText]
+    .map((t) => t.trim())
+    .filter(
+      (t) =>
+        t.length >= 2 &&
+        t
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .includes("aeroporto"),
+    )
+    .filter((t, i, arr) => arr.indexOf(t) === i);
+
   return (
     <section className="mb-12">
       <SectionTitle sub="Navegação do dia a dia, com ou sem viagem: na origem, não precisa digitar o endereço onde você está — escreva “onde eu estou” ou “minha localização”, diga o destino e a rota aparece desenhada no mapa. Depois é só tocar em “Iniciar navegação” e acompanhar aqui dentro do app — ou navegar pelo Google Maps ou pelo Waze, nos botões ao lado da rota.">
@@ -2439,6 +2456,44 @@ function RouteSection({
             </p>
           </div>
         </form>
+
+        {airportNames.length > 0 && (
+          <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-4">
+            <h3 className="font-display text-lg font-semibold">Dentro do aeroporto</h3>
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              A rota do app leva até o aeroporto. Lá dentro, o caminho até o portão de embarque, a sala VIP e as
+              lojas está no mapa interno do terminal — toque para abrir:
+            </p>
+            <div className="mt-3 space-y-4">
+              {airportNames.map((name) => (
+                <div key={name}>
+                  <p className="text-sm font-medium">{name}</p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <a
+                      className="btn-like inline-flex items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--on-accent)]"
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}`}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      Mapa do aeroporto — portões e salas VIP
+                    </a>
+                    <a
+                      className="btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--accent-2)]"
+                      href={`https://www.google.com/search?q=${encodeURIComponent(`${name} site oficial`)}`}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      Site do aeroporto
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-[var(--dim)]">
+              O portão exato aparece no seu cartão de embarque e pode mudar; confira também os painéis do aeroporto.
+            </p>
+          </div>
+        )}
 
         {route.isPending && <p className="mt-3 text-sm text-[var(--dim)]">Buscando endereços e calculando a rota…</p>}
         {data && !data.ok && (
