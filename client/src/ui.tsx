@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { api, type ApiResponse } from "./api";
 
 import heroImg from "./assets/hero.jpg";
@@ -750,6 +750,147 @@ export function setOwnerToken(token: string | null) {
   } catch {
     /* armazenamento indisponível */
   }
+}
+
+// ---------------------------------------------------------------------------
+// Light identification at the contact moment (owner rule, 12/12/2026):
+// the search stays fully open and EVERY contact with an establishment is
+// registered on the server first — with or without an account. A logged-in
+// client is linked automatically by the server. A visitor is ASKED, once,
+// for just a name and a WhatsApp ("para a pousada identificar a sua
+// reserva") — no password, no account, no form. The answer (given or
+// declined) is remembered on this device so later contacts never ask
+// again; declining never blocks the contact, the referral is simply
+// registered as an unnamed visitor.
+
+export type GuestId = { name: string; whats: string };
+
+type GuestChoice = { kind: "given"; guest: GuestId } | { kind: "anon" } | { kind: "unknown" };
+
+function readGuestChoice(): GuestChoice {
+  try {
+    const name = localStorage.getItem("axis_guest_name");
+    const whats = localStorage.getItem("axis_guest_whats");
+    if (name && whats) return { kind: "given", guest: { name, whats } };
+    if (localStorage.getItem("axis_guest_anon")) return { kind: "anon" };
+  } catch {
+    /* armazenamento indisponível */
+  }
+  return { kind: "unknown" };
+}
+
+function writeGuestChoice(guest: GuestId | null) {
+  try {
+    if (guest) {
+      localStorage.setItem("axis_guest_name", guest.name);
+      localStorage.setItem("axis_guest_whats", guest.whats);
+      localStorage.removeItem("axis_guest_anon");
+    } else {
+      localStorage.setItem("axis_guest_anon", "1");
+    }
+  } catch {
+    /* armazenamento indisponível */
+  }
+}
+
+function GuestIdPrompt({
+  placeLabel,
+  onDone,
+  onCancel,
+}: {
+  placeLabel: string;
+  onDone: (guest: GuestId | null) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [whats, setWhats] = useState("");
+  const valid = name.trim().length >= 2 && whats.replace(/\D/g, "").length >= 10;
+  return (
+    <div className="mt-3 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] p-3">
+      <p className="text-sm">
+        Para {placeLabel} identificar a sua reserva, deixe o seu nome e o seu WhatsApp. É só isso — <strong>não é cadastro</strong>: sem
+        senha, sem e-mail, sem criar conta. Serve para a casa saber quem está falando quando a conversa começar.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Seu nome">
+          <input
+            className={inputCls}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            aria-label="Seu nome para a casa identificar a reserva"
+            placeholder="Como a casa te chama?"
+            autoComplete="name"
+          />
+        </Field>
+        <Field label="Seu WhatsApp">
+          <input
+            className={inputCls}
+            value={whats}
+            onChange={(e) => setWhats(e.target.value)}
+            aria-label="Seu WhatsApp para a casa identificar a reserva"
+            placeholder="(84) 99999-9999"
+            inputMode="tel"
+            autoComplete="tel"
+          />
+        </Field>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <GoldButton onClick={() => onDone({ name: name.trim(), whats: whats.trim() })} disabled={!valid}>
+          Continuar para o contato
+        </GoldButton>
+        <GhostButton onClick={() => onDone(null)}>Continuar sem informar</GhostButton>
+        <GhostButton onClick={onCancel}>Voltar</GhostButton>
+      </div>
+      <p className="mt-2 text-xs text-[var(--dim)]">
+        Se continuar sem informar, o contato abre do mesmo jeito — a procura fica registrada, só que sem o seu nome.
+      </p>
+    </div>
+  );
+}
+
+// Gate used by every public contact button (hotel, tour, restaurant,
+// itinerary). Logged-in clients never see it (cards call it only when
+// there is no client token). Usage:
+//   const guestGate = useGuestGate();
+//   guestGate.gate((guest) => fireContact(guest), "a pousada");
+//   ...and render {guestGate.prompt} inside the card.
+export function useGuestGate() {
+  const [choice, setChoice] = useState<GuestChoice>(() => readGuestChoice());
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [placeLabel, setPlaceLabel] = useState("a pousada");
+  const pendingRef = useRef<((guest: GuestId | null) => void) | null>(null);
+
+  const gate = (fn: (guest: GuestId | null) => void, label: string) => {
+    if (choice.kind === "given") {
+      fn(choice.guest);
+      return;
+    }
+    if (choice.kind === "anon") {
+      fn(null);
+      return;
+    }
+    pendingRef.current = fn;
+    setPlaceLabel(label);
+    setPromptOpen(true);
+  };
+
+  const finish = (guest: GuestId | null) => {
+    writeGuestChoice(guest);
+    setChoice(guest ? { kind: "given", guest } : { kind: "anon" });
+    setPromptOpen(false);
+    const fn = pendingRef.current;
+    pendingRef.current = null;
+    if (fn) fn(guest);
+  };
+
+  const cancel = () => {
+    setPromptOpen(false);
+    pendingRef.current = null;
+  };
+
+  const prompt = promptOpen ? <GuestIdPrompt placeLabel={placeLabel} onDone={finish} onCancel={cancel} /> : null;
+
+  return { gate, prompt };
 }
 
 export const inputCls =
