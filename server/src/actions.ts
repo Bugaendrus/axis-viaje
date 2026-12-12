@@ -34,6 +34,7 @@ import { RNREST_DEST_IDS, RNREST_ESTABS, RNREST_PENDENCIAS, RNREST_UPDATES } fro
 import { PR_PENDENCIAS } from "./seed-pr";
 import { SC_PENDENCIAS } from "./seed-sc";
 import { RS_PENDENCIAS } from "./seed-rs";
+import { GODF_PENDENCIAS } from "./seed-godf";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2004,6 +2005,7 @@ const ES_DEST_IDS = ["vix", "vve", "gpi", "anc", "sra", "dma", "ste", "vni", "it
 const PR_DEST_IDS = ["ctb", "foz", "mel", "mrt", "ant", "gtb", "mat", "ppr", "ptg", "tib", "pru", "lon", "mga"] as const;
 const SC_DEST_IDS = ["fln", "bcb", "itj", "pnh", "ipb", "bom", "blu", "pom", "joi", "sfs", "uru", "sjo", "gar", "imb", "lag"] as const;
 const RS_DEST_IDS = ["poa", "gra", "can", "npt", "ben", "gba", "cbs", "tor", "pel", "sma", "smm", "sja"] as const;
+const GODF_DEST_IDS = ["gyn", "anp", "pre", "cgo", "alp", "vsj", "cav", "cnv", "rqt", "bsb"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -3507,6 +3509,113 @@ async function loadRioGrandeDoSul(db: Db): Promise<{
   return { loaded: true, destinations: RS_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time load of the GOIÁS + DISTRITO FEDERAL catalog (12/12/2026)
+ * into an already-seeded database: 10 destinations — Goiânia, Anápolis,
+ * Pirenópolis, Cidade de Goiás, Alto Paraíso de Goiás, Vila de São
+ * Jorge, Cavalcante, Caldas Novas, Rio Quente and Brasília — with 133
+ * lodgings, 77 establishments and 66 tours, the first load of the
+ * Centro-Oeste (macroregion "centro-oeste"). INSERT-ONLY (the Paraná/
+ * SC/RS pattern): a destination row is created only when absent;
+ * hotels, establishments and tours are inserted only when no row with
+ * the same normalized name exists in that destination — nothing is
+ * deleted or overwritten, so owner-edited fichas survive. ALL 10
+ * destinations are NEW ids; the base seed's generic "Chapada dos
+ * Veadeiros" destination (cha) is NOT touched — Alto Paraíso, São
+ * Jorge and Cavalcante are their own destinations and the overlap is
+ * registered in GODF_PENDENCIAS for the owner's call. Fee facts
+ * respected: the only visitor fee in force is Alto Paraíso's TCA (LC
+ * 064/2024, R$ 20/person for up to 7 days, municipality-wide including
+ * São Jorge — taxaUnica on alp and vsj); Caldas Novas' TPA was revoked
+ * 01/01/2025 without ever being charged; Rio Quente's R$ 2.40
+ * environmental fee is inside the Hot Park ticket, not a destination
+ * tax. Guarded by the "goiasdf_v1" setting; on a fresh seed the
+ * catalog is already in the SEED (see seed.ts) and the marker stays
+ * unset, exactly like the PR/SC/RS state loads.
+ */
+async function loadGoiasDf(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "goiasdf_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of GODF_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "goiasdf_v1", new Date().toISOString());
+  return { loaded: true, destinations: GODF_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -4211,6 +4320,7 @@ export const Actions = {
         await loadParana(db);
         await loadSantaCatarina(db);
         await loadRioGrandeDoSul(db);
+        await loadGoiasDf(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -4861,6 +4971,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadRioGrandeDoSul(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadGoiasDfBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Goiás + Distrito Federal catalog of 12/12/2026 — the FIRST load of the Centro-Oeste (macroregion 'centro-oeste'): 10 NEW destinations (Goiânia, Anápolis, Pirenópolis, Cidade de Goiás, Alto Paraíso de Goiás, Vila de São Jorge, Cavalcante, Caldas Novas, Rio Quente and Brasília) with 133 lodgings, 77 establishments and 66 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_goias_{capital_serras,chapada_termas}.md and base_distritofederal.md. The base seed's generic 'Chapada dos Veadeiros' destination (cha) is NOT touched — Alto Paraíso, Vila de São Jorge and Cavalcante are their own destinations; the overlap is registered in GODF_PENDENCIAS for the owner's merge call. Collection dedupes applied: Caldas Novas' Riviera Park Hotel (WAM) and the 'Privé Riviera Park Hotel' listing are the SAME hotel and enter ONCE ('Riviera Park Hotel by WAM Experience', no R$ rate — KAYAK showed only US$, never converted); Hotel Turismo in Rio Quente is the Refúgio Grand Premium (name kept from the house's own booking engine) and enters once; 'Park Imperial Suites' is Radisson Blu Brasília's FORMER name and is excluded; Brasília's Hotel Nacional is CLOSED until the 2028 reopening and is out of every list. Fee facts respected: the ONLY visitor fee in force is Alto Paraíso's TCA (Lei Complementar 064/2024, R$ 20 per person for up to 7 days, municipality-wide including São Jorge — charged once as the destinations' taxaUnica on alp and vsj); Caldas Novas' TPA was REVOKED on 01/01/2025 without ever being charged; Rio Quente's R$ 2.40 environmental fee lives INSIDE the Hot Park ticket (Lei 46/2021) and is flagged there, with the mandatory × optional divergence recorded; the DF has NO general district tourism tax — only per-hotel charges found (Like Ü R$ 3.00 + 5% ISS) stay inside the hotel fichas. Divergences are recorded side by side in the fichas, never resolved by fiat: the Kalunga Santa Bárbara ticket R$ 55 (in-person, Dec/2026) × ~R$ 65 online/~R$ 75 on site PERSISTS after revalidation (the community's Ecobooking platform did not answer — fichas carry NO fixed price; guide ~R$ 200/group corroborated; Capivara R$ 43 corroborated; the combo R$ 88 corroborated); Parque Nacional da Chapada dos Veadeiros is Parquetur/ICMBio R$ 49/24.50/5 with date-only tickets, while private Chapada attractions charge their own entry (Vale da Lua R$ 50, Fazenda São Bento R$ 80) and Catarata dos Couros is free-entry BUT requires a paid local conductor with NO published standalone rate (never budgeted as free); Hot Park is DYNAMIC (R$ 188.10 advance × R$ 269 same-day at the collection) and closes on Thursdays; diRoma Acqua Park is R$ 140 at the official store with the half-price divergence R$ 70 × R$ 65 open. DATED FACTUAL ALERTS, not normal sellable tours: Parque Nacional de Brasília's Areal and Pedreira pools are INTERDICTED since 24/02/2026 (temporary ticket R$ 20/R$ 10 until reopening; the regular R$ 40/R$ 20 table returns with it) and the Torre de TV mirante is CLOSED for elevator modernization with no reopening date — both fichas say so plainly. Lodgings without a published R$ rate enter 'sob consulta' and foreign-currency prices were NEVER converted; external ratings always carry their review count when the source gives one, and 0–5 ratings without a count are stored as no rating at all; WhatsApp numbers are stored only where the source labels them as WhatsApp (Quinta Santa Bárbara, Cavaleiro dos Pireneus, Manacá, and the Bonsucesso and Rosário tour fichas as cited by the guides). Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for GO+DF — no destination media in this load, and no official priced menus. Guarded by the 'goiasdf_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadGoiasDf(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -7263,6 +7403,7 @@ export const Actions = {
           ...PR_PENDENCIAS,
           ...SC_PENDENCIAS,
           ...RS_PENDENCIAS,
+          ...GODF_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
