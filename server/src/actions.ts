@@ -5264,9 +5264,9 @@ export const Actions = {
       "Owner-only: stores API keys (Mapbox, Google Places, Duffel) in the server settings so actions can use them; the keys are never returned to any client. The response carries only which keys are now configured (presence), so the Owner Area can show the updated status immediately.",
     request: z.object({
       token: z.string().max(200),
-      mapbox: z.string().max(400),
-      googlePlaces: z.string().max(400),
-      duffel: z.string().max(400),
+      mapbox: z.string().max(400).optional().default(""),
+      googlePlaces: z.string().max(400).optional().default(""),
+      duffel: z.string().max(400).optional().default(""),
     }),
     response: z.object({
       ok: z.boolean(),
