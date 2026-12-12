@@ -19,8 +19,10 @@ SectionTitle,
 TICKET_BANDS,
 fmtBRL,
 inputCls,
+useGuestGate,
 type Estab,
 type GoNow,
+type GuestId,
 type Hotel,
 type NearbyEstab,
 type Itinerary,
@@ -90,20 +92,34 @@ function TourCard({ tour, token, destName, onGoNow }: { tour: Tour; token: strin
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const guestGate = useGuestGate();
+
   const contact = useMutation({
-    mutationFn: (channel: "whatsapp" | "site" | "telefone" | "email") =>
+    mutationFn: (vars: { channel: "whatsapp" | "site" | "telefone" | "email"; guest: GuestId | null }) =>
       api.registerTourContact({
         token,
         tourId: tour.id,
-        channel,
+        channel: vars.channel,
         date: date || null,
         people: Math.max(1, Number(people) || 1),
+        guestName: vars.guest?.name ?? null,
+        guestWhats: vars.guest?.whats ?? null,
       }),
     onError: () => setError("Não consegui registrar o contato agora. Ele continua disponível — tente de novo em instantes."),
   });
 
   const openContact = (channel: "whatsapp" | "site" | "telefone" | "email") => {
-    contact.mutate(channel, {
+    // Logged in: linked by the server. Visitor: one light identification
+    // ask before the first contact — never a gate (owner rule, 12/12/2026).
+    if (token) {
+      fireContact(channel, null);
+      return;
+    }
+    guestGate.gate((guest) => fireContact(channel, guest), "a operadora");
+  };
+
+  const fireContact = (channel: "whatsapp" | "site" | "telefone" | "email", guest: GuestId | null) => {
+    contact.mutate({ channel, guest }, {
       onSuccess: (res) => {
         if (!res.ok) {
           setError(res.error ?? "Não consegui registrar o contato.");
@@ -259,6 +275,7 @@ function TourCard({ tour, token, destName, onGoNow }: { tour: Tour; token: strin
           </GhostButton>
         )}
       </div>
+      {guestGate.prompt}
       <p className="mt-2 text-xs text-[var(--dim)]">
         Reserva direta com a operadora, sem intermediário.
       </p>
@@ -347,15 +364,19 @@ function RestaurantCard({
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const guestGate = useGuestGate();
+
   const reserve = useMutation({
-    mutationFn: (channel: "whatsapp" | "site" | "telefone" | "email") =>
+    mutationFn: (vars: { channel: "whatsapp" | "site" | "telefone" | "email"; guest: GuestId | null }) =>
       api.registerTableReservation({
         token,
         establishmentId: estab.id,
-        channel,
+        channel: vars.channel,
         date,
         time,
         people: Math.max(1, Number(people) || 1),
+        guestName: vars.guest?.name ?? null,
+        guestWhats: vars.guest?.whats ?? null,
       }),
     onError: () => setError("Não consegui registrar a reserva agora. O contato continua disponível — tente de novo em instantes."),
   });
@@ -365,7 +386,17 @@ function RestaurantCard({
       setError("Escolha a data da reserva para a casa receber o pedido completo (data, horário e pessoas).");
       return;
     }
-    reserve.mutate(channel, {
+    // Logged in: linked by the server. Visitor: one light identification
+    // ask before the first contact — never a gate (owner rule, 12/12/2026).
+    if (token) {
+      fireContact(channel, null);
+      return;
+    }
+    guestGate.gate((guest) => fireContact(channel, guest), "o restaurante");
+  };
+
+  const fireContact = (channel: "whatsapp" | "site" | "telefone" | "email", guest: GuestId | null) => {
+    reserve.mutate({ channel, guest }, {
       onSuccess: (res) => {
         if (!res.ok) {
           setError(res.error ?? "Não consegui registrar a reserva.");
@@ -570,6 +601,7 @@ function RestaurantCard({
           </GhostButton>
         )}
       </div>
+      {guestGate.prompt}
       <p className="mt-2 text-xs text-[var(--dim)]">
         Reserva antecipada direto com a casa: a mensagem já vai com restaurante, data, horário e número de pessoas.
       </p>
@@ -930,6 +962,7 @@ export function ItinerarySection({
   const [error, setError] = useState<string | null>(null);
   const [savedCode, setSavedCode] = useState<string | null>(null);
   const [recordMsg, setRecordMsg] = useState<Record<string, string>>({});
+  const guestGate = useGuestGate();
 
   const peopleNum = Math.max(1, Number(people) || 1);
 
@@ -1043,12 +1076,36 @@ export function ItinerarySection({
     }
   };
 
-  const reserveItem = async (item: ItineraryItem, channel: "whatsapp" | "site" | "telefone") => {
+  const reserveItem = (item: ItineraryItem, channel: "whatsapp" | "site" | "telefone") => {
+    if (item.refId === null) return;
+    // Logged in: linked by the server. Visitor: one light identification
+    // ask before the first contact — never a gate (owner rule, 12/12/2026).
+    if (token) {
+      void doReserveItem(item, channel, null);
+      return;
+    }
+    guestGate.gate(
+      (guest) => {
+        void doReserveItem(item, channel, guest);
+      },
+      item.kind === "passeio" ? "a operadora" : "o restaurante",
+    );
+  };
+
+  const doReserveItem = async (item: ItineraryItem, channel: "whatsapp" | "site" | "telefone", guest: GuestId | null) => {
     if (item.refId === null) return;
     const date = startDate ? addDays(startDate, item.day - 1) : null;
     try {
       if (item.kind === "passeio") {
-        const res = await api.registerTourContact({ token, tourId: item.refId, channel, date, people: peopleNum });
+        const res = await api.registerTourContact({
+          token,
+          tourId: item.refId,
+          channel,
+          date,
+          people: peopleNum,
+          guestName: guest?.name ?? null,
+          guestWhats: guest?.whats ?? null,
+        });
         if (!res.ok) throw new Error(res.error ?? "falha");
         setRecordMsg({ ...recordMsg, [item.id]: `Contato registrado: ${res.code} · código ${res.voucherCode}` });
         const url =
@@ -1072,6 +1129,8 @@ export function ItinerarySection({
           date,
           time: SLOT_TIME[item.slot] ?? "20:00",
           people: peopleNum,
+          guestName: guest?.name ?? null,
+          guestWhats: guest?.whats ?? null,
         });
         if (!res.ok) throw new Error(res.error ?? "falha");
         setRecordMsg({ ...recordMsg, [item.id]: `Reserva registrada: ${res.code} · código ${res.voucherCode}` });
@@ -1090,7 +1149,20 @@ export function ItinerarySection({
     }
   };
 
-  const reserveHotel = async (channel: "whatsapp" | "reserva" | "site" | "telefone") => {
+  const reserveHotel = (channel: "whatsapp" | "reserva" | "site" | "telefone") => {
+    if (!data?.hotel) return;
+    // Logged in: linked by the server. Visitor: one light identification
+    // ask before the first contact — never a gate (owner rule, 12/12/2026).
+    if (token) {
+      void doReserveHotel(channel, null);
+      return;
+    }
+    guestGate.gate((guest) => {
+      void doReserveHotel(channel, guest);
+    }, "a pousada");
+  };
+
+  const doReserveHotel = async (channel: "whatsapp" | "reserva" | "site" | "telefone", guest: GuestId | null) => {
     if (!data?.hotel) return;
     try {
       const res = await api.registerContact({
@@ -1099,6 +1171,8 @@ export function ItinerarySection({
         channel,
         checkin: startDate || null,
         checkout: startDate ? addDays(startDate, data.nights) : null,
+        guestName: guest?.name ?? null,
+        guestWhats: guest?.whats ?? null,
       });
       if (!res.ok) throw new Error(res.error ?? "falha");
       setRecordMsg({ ...recordMsg, hotel: `Contato registrado: ${res.code} · código ${res.voucherCode}` });
@@ -1164,6 +1238,7 @@ export function ItinerarySection({
         </div>
       </form>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
+      {guestGate.prompt}
 
       {data && (
         <div className="mt-6">
