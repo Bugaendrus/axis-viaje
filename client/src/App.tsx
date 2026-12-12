@@ -1100,6 +1100,9 @@ function SearchSection({
       {results && !cityPage && (
         <div ref={resultsRef} className="mt-8 scroll-mt-4">
           {microNote && <p className="mb-4 rounded-[10px] border border-[var(--warn)] px-4 py-3 text-sm text-[var(--warn)]">{microNote}</p>}
+          <p className="mb-4 text-sm text-[var(--dim)]">
+            Cada destino tem <strong className="text-[var(--text)]">duas notas</strong>, de 0 a 10: a <strong className="text-[var(--text)]">nota do destino</strong> e a <strong className="text-[var(--text)]">nota da sua viagem</strong>. {DUAL_NOTE_EXPLAINER}
+          </p>
           {searchInfo?.mode === "regiao" && (
             <div className="mb-4">
               <h3 className="font-display text-xl font-semibold">Destaques de {searchInfo.scopeLabel}</h3>
@@ -1342,6 +1345,34 @@ function SearchSection({
   );
 }
 
+// ---------------------------------------------------------------------------
+// Apresentação em duas notas (decisão do proprietário, 12/12/2026): todo
+// destino tem a Nota do Destino — a nota do lugar, que não muda com a
+// origem — e a Nota da Viagem — a desta pesquisa, com o caminho incluído.
+// As duas na escala de 0 a 10, uma casa decimal, em formato pt-BR ("8,4").
+// A Nota da Viagem continua sendo o iamx da pesquisa (0 a 1), aqui só
+// reescalonada para a mesma régua da Nota do Destino.
+
+function fmtNota10(v: number): string {
+  return v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+const DUAL_NOTE_EXPLAINER =
+  "A nota do destino diz o quanto o lugar é bom. A nota da sua viagem diz o quanto você chega descansado saindo da sua cidade — a diferença entre as duas é o cansaço do caminho. Você escolhe pelo que pesa mais para você.";
+
+function DualNoteLine({ result, className }: { result: TripResult; className?: string }) {
+  return (
+    <p className={className ?? "text-sm"}>
+      <span className="text-[var(--dim)]">Destino </span>
+      <strong className="text-[var(--accent-2)]">
+        {result.notaDestino !== null ? fmtNota10(result.notaDestino) : "em coleta"}
+      </strong>
+      <span className="text-[var(--dim)]"> · Sua viagem </span>
+      <strong className="text-[var(--accent-2)]">{fmtNota10(result.iamx * 10)}</strong>
+    </p>
+  );
+}
+
 function VerdictCard({
   result,
   kicker,
@@ -1393,6 +1424,7 @@ function VerdictCard({
             Custo estimado {fmtBRL(result.custo)} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
           </span>
         </div>
+        <DualNoteLine result={result} className="mt-3 text-sm" />
         {chosen && (
           <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3 text-sm">
             {result.status === "APROVADO" ? (
@@ -1495,6 +1527,7 @@ function DestinationRow({
         <StatusPill status={result.status} chosen={isFocus} />
         <span className="text-xs text-[var(--dim)]">Score AXIS (0 a 1)</span>
       </div>
+      <DualNoteLine result={result} className="mt-1.5 text-xs" />
       <div className="mt-2 flex flex-wrap gap-2">
         <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
         <GhostButton onClick={onShowHotels}>Ver hospedagens de {result.name}</GhostButton>
@@ -1612,6 +1645,20 @@ function CityPage({
             <span className="text-sm text-[var(--dim)]">
               Custo estimado {fmtBRL(result.custo)} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
             </span>
+          </div>
+          <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+            <p className="text-sm">
+              Nota do destino:{" "}
+              {result.notaDestino !== null ? (
+                <strong className="font-display text-xl font-bold text-[var(--accent-2)]">{fmtNota10(result.notaDestino)}</strong>
+              ) : (
+                <strong className="text-[var(--accent-2)]">em coleta</strong>
+              )}
+            </p>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">É a nota do lugar — não muda com a sua origem.</p>
+            <p className="mt-2 text-sm text-[var(--dim)]">
+              Nota da sua viagem nesta pesquisa: <strong className="text-[var(--text)]">{fmtNota10(result.iamx * 10)}</strong> (de 0 a 10). {DUAL_NOTE_EXPLAINER}
+            </p>
           </div>
           <p className="mt-3 text-sm text-[var(--dim)]">
             Esta é a página de {result.name}: fotos reais da cidade, das praias e dos pontos turísticos — e, nas abas abaixo, só o que é desta cidade: hospedagem, restaurantes e passeios, cada um com a sua Nota AXIS. Toque num estabelecimento para abrir o detalhe dele, com as informações completas e as fotos.
