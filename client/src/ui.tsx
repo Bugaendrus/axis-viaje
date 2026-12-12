@@ -897,11 +897,13 @@ export function useGuestGate() {
 // "Você está em: <estabelecimento>" — identification of the establishment
 // at the person's GPS position (owner request, 12/12/2026). When the app
 // resolves the GPS, the placeHere server action looks for commerce around
-// the point (~120 m); when the nearest establishment is within ~60 m, the
-// origin label names IT ("Você está em: Pousada Bugaendrus Paradise —
-// Touros/RN") instead of the street address. In a residence — no commerce
-// glued to the coordinates — the label stays the reverse-geocoded place
-// name, exactly as before.
+// the point (~150 m) in two sources — our own catalog (verified
+// coordinates) and Google Places — and when the nearest qualifying
+// establishment is close enough (per source, see PLACE_HERE_MAX_M), the
+// origin label names IT ("Você está em: Pousada Bugaendrus — Touros/RN")
+// instead of the street address. In a residence — no commerce glued to
+// the coordinates — the label stays the reverse-geocoded place name,
+// exactly as before.
 //
 // GOLDEN RULE: the identification changes ONLY the displayed label. The
 // coordinates used by every calculation (distances, routes, radius) are
@@ -924,10 +926,21 @@ export function placeHereLabel(place: PlaceHerePlace): string {
   return place.cityUf ? `${place.name} — ${place.cityUf}` : place.name;
 }
 
-// The nearest candidate names where the person is only when it is really
-// glued to the point: up to ~60 m. Beyond that (or with no candidate) the
-// surface keeps the reverse-geocoded place name.
-const PLACE_HERE_MAX_M = 60;
+// The auto-naming threshold depends on the candidate's source. A Google
+// pin can sit far inside a large property (the owner's real test at the
+// Bugaendrus Paradise, 12/12/2026: the app stayed silent), so a Google
+// candidate only names the place when really glued to the point (~60 m).
+// Our own catalog coordinates are team-verified and may sit anywhere
+// inside the property, so an internal candidate names it within ~120 m.
+// Beyond the source threshold (or with no candidate) the surface keeps
+// the reverse-geocoded place name.
+const PLACE_HERE_MAX_M: Record<PlaceHerePlace["source"], number> = { google: 60, axis: 120 };
+
+/** The establishment that names the position: the nearest candidate that
+ * is within ITS source threshold, or null when none qualifies. */
+function autoPlaceHere(candidates: PlaceHerePlace[]): PlaceHerePlace | null {
+  return candidates.find((c) => c.distanceM <= PLACE_HERE_MAX_M[c.source]) ?? null;
+}
 
 export function usePlaceHere() {
   const [candidates, setCandidates] = useState<PlaceHerePlace[]>([]);
@@ -941,10 +954,10 @@ export function usePlaceHere() {
   };
 
   // Asks the server who is around this point. Resolves with the
-  // establishment that names the position (nearest within ~60 m) or null
-  // when there is none — the caller then falls back to the reverse label.
-  // Any failure also resolves null: identifying the place is a courtesy,
-  // never an error on screen.
+  // establishment that names the position (the nearest candidate within
+  // its source threshold) or null when there is none — the caller then
+  // falls back to the reverse label. Any failure also resolves null:
+  // identifying the place is a courtesy, never an error on screen.
   const identify = async (coords: { lat: number; lon: number }): Promise<PlaceHerePlace | null> => {
     const seq = ++seqRef.current;
     setPicked(null);
@@ -952,15 +965,14 @@ export function usePlaceHere() {
       const res = await api.placeHere(coords);
       if (seq !== seqRef.current) return null;
       setCandidates(res.places);
-      const nearest = res.places[0] ?? null;
-      return nearest && nearest.distanceM <= PLACE_HERE_MAX_M ? nearest : null;
+      return autoPlaceHere(res.places);
     } catch {
       if (seq === seqRef.current) setCandidates([]);
       return null;
     }
   };
 
-  const auto = candidates[0] && candidates[0].distanceM <= PLACE_HERE_MAX_M ? candidates[0] : null;
+  const auto = autoPlaceHere(candidates);
   const place = picked ?? auto;
 
   // Manual switch ("Está em outro lugar?"): changes only the label — the
