@@ -120,7 +120,7 @@ export const PI_DESTINATIONS: SeedDest[] = [
     vooBase: 420,
     vooKm: 0.5,
     road: { for: { km: 460, h: 6.5 }, nat: { km: 810, h: 12 }, rec: { km: 1110, h: 15.5 } },
-    pop: 0.05,
+    pop: 0.03,
     desloc: 2,
     nota: 8.4,
     fit: { descanso: 0.85, praia: 0.95, gastronomia: 0.5, cultura: 0.3, aventura: 0.6, hotel: 0.6, regiao: 0.8 },
