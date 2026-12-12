@@ -183,6 +183,72 @@ const DEST_ALIASES: Record<string, string[]> = {
   man: ["manaus", "amazonia"],
 };
 
+export interface DestTextMatch {
+  destId: string;
+  aliasTokens: string[];
+  specificity: number;
+  exact: boolean;
+  tier: number;
+}
+
+/**
+ * Resolves the destination box text to at most one catalog destination.
+ * Candidates are ranked by match tier first and only then by specificity
+ * (alias length), so an exact name can never be stolen by a longer name
+ * that merely resembles it:
+ *  tier 3 — explicit pick: the client clicked a suggestion whose label is
+ *    exactly this destination's name/search term (and the box still shows
+ *    that label). Resolved by identity, never by the fuzzy matcher.
+ *  tier 2 — the box is exactly the alias (every typed token is an alias
+ *    token, all verbatim): "aracaju" names Aracaju.
+ *  tier 1 — the alias appears verbatim inside a longer box ("pipa rn").
+ *  tier 0 — typo-tolerant only: some alias token matched via edit
+ *    distance/prefix. "aracaju" is ALSO a tier-0 near-miss of "maracajau"
+ *    (edit distance 2) — the tier gap is what keeps it from winning.
+ * Within a tier the most specific (longest) alias wins, as before
+ * ("praia da pipa" beats "pipa"; "sao miguel dos milagres" resolves to
+ * Milagres, never to a partial "sao miguel" reading of Gostoso).
+ */
+export function matchDestination(
+  text: string,
+  dests: { id: string; nome: string }[],
+  pickedText?: string | null,
+): DestTextMatch | null {
+  const typed = queryTokens(text);
+  if (typed.length === 0) return null;
+  // A pick is only authoritative while the box still shows the picked label.
+  const pickedNorm = pickedText && norm(pickedText) === norm(text) ? norm(pickedText) : null;
+  let best: DestTextMatch | null = null;
+  for (const d of dests) {
+    const seedDest = SEED.destinations.find((s) => s.id === d.id);
+    const aliases = [
+      ...(DEST_ALIASES[d.id] ?? []),
+      ...(seedDest?.busca ? [seedDest.busca] : []),
+      d.nome.replace(/\s*\([^)]*\)\s*/g, " "),
+    ];
+    for (const alias of aliases) {
+      const aliasTokens = queryTokens(alias);
+      if (aliasTokens.length === 0) continue;
+      let tier: number;
+      let exact: boolean;
+      if (pickedNorm !== null && norm(alias) === pickedNorm) {
+        tier = 3;
+        exact = true;
+      } else {
+        if (!aliasPresent(alias, typed)) continue;
+        exact = aliasTokens.every((at) => typed.includes(at));
+        const covers = exact && typed.every((t) => aliasTokens.includes(t));
+        tier = covers ? 2 : exact ? 1 : 0;
+      }
+      const specificity = aliasTokens.join(" ").length;
+      if (!best || tier > best.tier || (tier === best.tier && specificity > best.specificity)) {
+        best = { destId: d.id, aliasTokens, specificity, exact, tier };
+      }
+    }
+  }
+  return best;
+}
+
 /** State/region label that contains a microregion (for "other options" scope). */
 function regionLabelForMicro(micro: string): string {
   const scope = REGION_SCOPES.find((r) => r.micros.includes(micro) && r.micros.length > 1);
@@ -2734,6 +2800,10 @@ export const Actions = {
       originLon: z.number().min(-180).max(180).nullable(),
       macro: z.string().min(1).max(30),
       microText: z.string().trim().max(120),
+      // Label of the suggestion the client clicked in the destination box,
+      // sent only while the box still shows exactly that label: an explicit
+      // pick, resolved by exact destination name — never by fuzzy matching.
+      pickedText: z.string().trim().max(120).nullable().optional(),
       teto: z.number().min(300).max(200000),
       diarias: z.number().int().min(1).max(30),
       motivation: z.string().min(1).max(40),
@@ -2818,26 +2888,21 @@ export const Actions = {
       // Typed tokens, stopwords removed ("quero ir para Pipa" -> ["pipa"]).
       const typed = queryTokens(args.microText);
 
-      // Destination candidate: the most specific alias fully present in the
-      // box ("praia da pipa" beats "pipa"; "pipa rn" still resolves to Pipa).
+      // Destination candidate: tiered matching (see matchDestination) — an
+      // explicit pick or an exact name always beats a longer fuzzy alias
+      // ("aracaju" is Aracaju, never Maracajaú); within a tier the most
+      // specific alias wins ("praia da pipa" beats "pipa").
       let destMatch: { dest: DestData; aliasTokens: string[]; specificity: number; exact: boolean } | null = null;
-      if (typed.length > 0) {
-        for (const d of dests) {
-          const seedDest = SEED.destinations.find((s) => s.id === d.id);
-          const aliases = [
-            ...(DEST_ALIASES[d.id] ?? []),
-            ...(seedDest?.busca ? [seedDest.busca] : []),
-            d.nome.replace(/\s*\([^)]*\)\s*/g, " "),
-          ];
-          for (const alias of aliases) {
-            if (!aliasPresent(alias, typed)) continue;
-            const aliasTokens = queryTokens(alias);
-            const specificity = aliasTokens.join(" ").length;
-            const exact = aliasTokens.every((at) => typed.includes(at));
-            if (!destMatch || specificity > destMatch.specificity) {
-              destMatch = { dest: d, aliasTokens, specificity, exact };
-            }
-          }
+      const textMatch = matchDestination(args.microText, dests, args.pickedText);
+      if (textMatch) {
+        const dest = dests.find((d) => d.id === textMatch.destId);
+        if (dest) {
+          destMatch = {
+            dest,
+            aliasTokens: textMatch.aliasTokens,
+            specificity: textMatch.specificity,
+            exact: textMatch.exact,
+          };
         }
       }
 
