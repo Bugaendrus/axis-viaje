@@ -495,7 +495,7 @@ function ToursManager({ token, data }: { token: string; data: OwnerData }) {
             <li key={t.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong>{t.name}</strong>
-                <span className="text-[var(--dim)]">Nota AXIS {t.notaAxis.toFixed(1)}{t.ativo ? "" : " · inativo"}{t.parceiro ? " · parceiro" : ""}{t.media.length > 0 ? " · com foto" : " · sem foto (pendência)"}</span>
+                <span className="text-[var(--dim)]">Nota AXIS {t.notaAxis !== null ? t.notaAxis.toFixed(1) : "em coleta"}{t.ativo ? "" : " · inativo"}{t.parceiro ? " · parceiro" : ""}{t.media.length > 0 ? " · com foto" : " · sem foto (pendência)"}</span>
               </div>
               <p className="mt-1 text-[var(--dim)]">
                 {destName(t.destId)} · {t.operadora ?? "sem operadora"} ·{" "}
@@ -767,7 +767,7 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong>{e.name}</strong>
                 <span className="text-[var(--dim)]">
-                  Nota AXIS {e.notaAxis.toFixed(1)} · cardápio: {e.menu.length} {e.menu.length === 1 ? "prato" : "pratos"}
+                  Nota AXIS {e.notaAxis !== null ? e.notaAxis.toFixed(1) : "em coleta"} · cardápio: {e.menu.length} {e.menu.length === 1 ? "prato" : "pratos"}
                   {e.parceiro ? " · parceiro" : ""}{e.media.length > 0 ? " · com foto" : " · sem foto (pendência)"}
                 </span>
               </div>
@@ -775,6 +775,7 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
                 {destName(e.destId)} · {e.tipo ?? ""}
                 {e.ticket !== null ? ` · ticket ${fmtBRL(e.ticket)}` : " · ticket a confirmar"}
                 {e.whats ? " · WhatsApp cadastrado" : e.tel ? ` · tel. ${e.tel}` : " · sem contato direto"}
+                {" · "}ficha de contato: {e.completudeContato}/10 (interno)
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <GhostButton onClick={() => edit(e)}>Editar casa</GhostButton>
