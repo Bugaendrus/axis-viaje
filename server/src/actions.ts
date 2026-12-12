@@ -1108,6 +1108,22 @@ function tourVoucher(t: { name: string; voucher: string | null }): string {
   );
 }
 
+// The house's own stored WhatsApp text (whatsMsg) is kept as written, but the
+// voucher code must travel INSIDE the prefilled message (owner rule,
+// 12/12/2026): the guest will not retype a code that only appears on the card
+// strip. If the text already carries the code, it is left untouched; if it
+// mentions the brand, the code goes right after the mention; otherwise the
+// reference is appended at the end. No code, no injection — never invented.
+function withVoucherRef(text: string, voucherCode: string): string {
+  if (!voucherCode || text.includes(voucherCode)) return text;
+  const mention = text.match(/axis\s+(?:viaje|travel)/i);
+  if (mention && mention.index !== undefined) {
+    const at = mention.index + mention[0].length;
+    return `${text.slice(0, at)} (código ${voucherCode})${text.slice(at)}`;
+  }
+  return `${text.trimEnd()} Vim pela Axis Viaje (código ${voucherCode}).`;
+}
+
 // ---------------------------------------------------------------------------
 // Geocoding / routing through Nominatim + OSRM (no key required; the server
 // calls them so the page never depends on the client's connection to them).
@@ -3533,6 +3549,8 @@ interface PlacesPlace {
   priceLevel?: string;
   location?: { latitude?: number; longitude?: number };
   currentOpeningHours?: { openNow?: boolean };
+  types?: string[];
+  primaryType?: string;
 }
 
 const PLACES_FIELD_MASK = "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel";
@@ -3604,6 +3622,106 @@ async function placesTextSearchAround(
   } catch {
     return null;
   }
+}
+
+const PLACES_NEARBY_FIELD_MASK =
+  "places.id,places.displayName,places.formattedAddress,places.location,places.types,places.primaryType";
+
+// Tipos de comércio/estabelecimento aceitos como filtro no Nearby Search
+// (New) — só tipos válidos da tabela de tipos da API: "establishment",
+// "point_of_interest" e "food" NÃO são filtros aceitos (voltam como tipos
+// nas respostas, mas filtrar por eles derruba a chamada), por isso a lista
+// usa os tipos concretos de comércio, hospedagem, alimentação e serviços.
+const PLACES_NEARBY_TYPES = [
+  "lodging",
+  "restaurant",
+  "cafe",
+  "bar",
+  "bakery",
+  "meal_takeaway",
+  "meal_delivery",
+  "store",
+  "shopping_mall",
+  "supermarket",
+  "convenience_store",
+  "department_store",
+  "pharmacy",
+  "drugstore",
+  "gas_station",
+  "parking",
+  "tourist_attraction",
+  "museum",
+  "park",
+  "bank",
+  "atm",
+  "car_rental",
+  "travel_agency",
+  "beauty_salon",
+  "hair_care",
+  "spa",
+  "gym",
+  "liquor_store",
+  "clothing_store",
+  "book_store",
+  "electronics_store",
+  "jewelry_store",
+  "pet_store",
+  "florist",
+  "night_club",
+  "casino",
+  "amusement_park",
+];
+
+/** Nearby Search (New) num círculo curto ao redor do ponto, ordenado por
+ * distância (rankPreference DISTANCE). Usada pela ação placeHere para
+ * nomear o estabelecimento onde a pessoa está. Retorna null quando a API
+ * recusa a chamada — diferente de "sem resultados". */
+async function placesSearchNearby(
+  key: string,
+  center: { lat: number; lon: number },
+  radiusM: number,
+): Promise<PlacesPlace[] | null> {
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": PLACES_NEARBY_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        includedTypes: PLACES_NEARBY_TYPES,
+        maxResultCount: 10,
+        rankPreference: "DISTANCE",
+        languageCode: "pt-BR",
+        regionCode: "BR",
+        locationRestriction: {
+          circle: {
+            center: { latitude: center.lat, longitude: center.lon },
+            radius: radiusM,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { places?: PlacesPlace[] };
+    return data.places ?? [];
+  } catch {
+    return null;
+  }
+}
+
+/** "Cidade/UF" a partir do endereço formatado brasileiro do Google
+ * ("..., Touros - RN, 59123-000, Brasil" → "Touros/RN"). Sem o padrão no
+ * endereço, devolve null — o cliente mostra só o nome do estabelecimento. */
+function cityUfFromAddress(formattedAddress: string | undefined): string | null {
+  if (!formattedAddress) return null;
+  const m = formattedAddress.match(/,\s*([^,]+?)\s*-\s*([A-Z]{2})(?:,|\s*$)/);
+  if (!m) return null;
+  const city = (m[1] ?? "").trim();
+  const uf = (m[2] ?? "").trim();
+  return city && uf ? `${city}/${uf}` : null;
 }
 
 /** Place Details (New) para fichas que já têm o place id gravado. Retorna
@@ -5371,6 +5489,62 @@ export const Actions = {
     },
   }),
 
+  placeHere: defineAction({
+    description:
+      "Names the establishment the person is physically in, from their GPS position: a Google Places Nearby Search (owner's server-side key) in a short ~120 m circle around the point, restricted to commerce/establishment types, returning the candidates ordered by real distance — name, place types, address, 'Cidade/UF' parsed from the address, coordinates and distance in meters. The client shows 'Você está em: <establishment> — <city/UF>' when the nearest candidate is within ~60 m and offers the neighbors for a one-tap label switch; the identification changes ONLY the displayed origin label — every calculation keeps using the raw GPS coordinates. Without a configured key, when the API refuses the call, or when no establishment is around (a residence, open street), it returns an honest empty list and the client keeps the reverse-geocoded place name, with no error shown.",
+    request: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }),
+    response: z.object({
+      places: z.array(
+        z.object({
+          name: z.string(),
+          primaryType: z.string().nullable(),
+          types: z.array(z.string()),
+          endereco: z.string().nullable(),
+          cityUf: z.string().nullable(),
+          lat: z.number(),
+          lng: z.number(),
+          distanceM: z.number(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await getSetting(db, "apikey_google_places");
+      if (!key) return { places: [] };
+      const center = { lat: args.lat, lon: args.lon };
+      const found = await placesSearchNearby(key, center, 120);
+      if (found === null) return { places: [] };
+      const seen = new Set<string>();
+      const places = found
+        .filter((p) => {
+          const id = p.id ?? p.displayName?.text ?? "";
+          if (!id || seen.has(id)) return false;
+          seen.add(id);
+          return p.location?.latitude != null && p.location?.longitude != null && !!p.displayName?.text?.trim();
+        })
+        .map((p) => {
+          const lat = p.location?.latitude as number;
+          const lng = p.location?.longitude as number;
+          return {
+            name: p.displayName?.text?.trim() as string,
+            primaryType: p.primaryType ?? null,
+            types: p.types ?? [],
+            endereco: p.formattedAddress?.trim() || null,
+            cityUf: cityUfFromAddress(p.formattedAddress),
+            lat,
+            lng,
+            distanceM: Math.round(haversineKm(center, { lat, lon: lng }) * 1000),
+          };
+        })
+        // Só o que está de verdade colado ao ponto: o círculo de 120 m é
+        // o pedido, e a distância real calculada confirma cada candidato.
+        .filter((p) => p.distanceM <= 120)
+        .sort((a, b) => a.distanceM - b.distanceM)
+        .slice(0, 10);
+      return { places };
+    },
+  }),
+
   listHotels: defineAction({
     description:
       "Lists the lodging options of one destination ranked by the Nota AXIS for the client's chosen profile; a pinned hotel (the one the client searched for) comes first.",
@@ -5676,9 +5850,9 @@ export const Actions = {
         status: "indicado",
       });
       ctx.invalidateQueries();
-      const message =
-        hotel.whatsMsg ??
-        `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar na ${hotel.name}. Pode me passar a disponibilidade?`;
+      const message = hotel.whatsMsg
+        ? withVoucherRef(hotel.whatsMsg, voucherCode)
+        : `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar na ${hotel.name}. Pode me passar a disponibilidade?`;
       return { ok: true, error: null, code, voucherCode, message, nights, total };
     },
   }),
