@@ -819,43 +819,125 @@ function notaHotel(
   return { notaAxis: Math.round(notaAxis * 100) / 100, band, ressalvas };
 }
 
-// Nota AXIS de restaurantes e passeios — recalibração de 11/12/2026.
-// Para passeio (e restaurante) não conta distância nem cansaço: conta o
-// DESEJO e a AVALIAÇÃO DAS PESSOAS. Equação (visível só ao proprietário):
-//   Nota = (55·Reputação + 20·Desejo + 15·Custo-benefício
-//           + 10·Confiabilidade) / 100
-// - Reputação: nota externa (0–5) encolhida para 3,5 conforme o volume
-//   (confiança total a partir de 100 avaliações) e esticada para 0–10
-//   (2,5→0, 5,0→10), para bem avaliado vender alto e mal avaliado ficar
-//   baixo com motivo. Sem nota coletada: neutro 7, nunca zero.
-// - Desejo: popularidade pelo volume de avaliações (escala log, teto em
-//   3.000) ponderada pela nota — muita procura com nota ruim não infla.
-//   Sem nota coletada: neutro 6.
-// - Custo-benefício: faixa do preço publicado contra a faixa escolhida
-//   (10/6/3); sem preço publicado, 5.
-// - Confiabilidade: contato direto confirmado (WhatsApp 10; site+telefone
-//   9; site ou telefone 8; só e-mail 5; nada coletado 3).
-// Fase 1, sem parceiros: o peso da parceria é redistribuído nestes
-// componentes — ausência de parceria nunca baixa a nota. Quando houver
-// parceiros negociados, a parceria entra como componente e os pesos são
-// revistos pelo proprietário. Antes, parceria zerada (15) + fluxo/distância
-// (20) + reputação comprimida davam teto ~7,9 e típico ~5,5: nota que não
-// vende passeio bem avaliado.
-function reputacaoDesejo(
-  rExt: number | null,
-  nAval: number | null,
-): { reputacao: number; desejo: number } {
-  if (rExt === null) return { reputacao: 7, desejo: 6 };
-  const n = nAval ?? 0;
-  const c = Math.min(1, n / 100);
-  const rAdj = 3.5 * (1 - c) + rExt * c;
-  const reputacao = Math.max(0, Math.min(1, (rAdj - 2.5) / 2.5)) * 10;
-  const popularidade = Math.min(1, Math.log10(1 + n) / Math.log10(1 + 3000)) * 10;
-  const desejo = popularidade * (rExt / 5);
-  return { reputacao, desejo };
+// ---------------------------------------------------------------------------
+// Nota AXIS de estabelecimentos e passeios — fórmula do documento do
+// proprietário (score_hoteis_restaurantes.md, 10/12/2026), RESTAURADA em
+// 12/12/2026 após a auditoria das notas de restaurantes. A "recalibração de
+// 11/12/2026" (55·Reputação + 20·Desejo + 15·Custo-benefício +
+// 10·Confiabilidade, com conversão esticada e volume cobrado duas vezes) foi
+// REMOVIDA do cálculo público: ela não era o modelo do proprietário e
+// derrubava casas de reputação alta (D.O.M. com 3,25) abaixo de casas sem
+// nenhum dado coletado (6,10 "neutro").
+//
+//   S_ext,10 = (N_ajustada / 5) · 10
+//   N_ajustada = 3,5 · (1 − C) + R_ext · C,   C = min(1, N_aval / 150)
+//   Nota = (45·S_ext + 15·parceria + 20·O_perfil + 20·R_fluxo) / 100
+//
+// Conversão LINEAR da nota 0–5 (×2 depois do ajuste) — sem a "esticada"
+// (x−2,5)/2,5, que comprimia o topo da escala (4,6 virava 8,4 em vez de 9,2).
+//
+// Regras de aplicação (correção aprovada pelo proprietário em 12/12/2026):
+// R1 — fonte única da reputação: Google Places (nota + volume + priceLevel),
+//      recolhidos pela ação ownerRefreshPlacesRatings.
+// R2 — componente sem dado SAI da conta e os pesos presentes RENORMALIZAM
+//      (divide-se pela soma dos pesos presentes). Nada de zero, piso ou
+//      neutro silencioso. Sem S_ext — nota externa OU volume não coletados —
+//      a casa NÃO tem Nota AXIS pública: notaAxis = null, o cliente vê "em
+//      coleta" e ela vai para o fim das listas ordenadas por nota.
+// R3 — fase 1, sem programa de parceiros: a parceria fica FORA da conta (o
+//      peso de 15 renormaliza junto). Quando o programa existir, entra aqui
+//      como componente: parceiro = 10, não-parceiro = 5 — bônus, nunca
+//      punição (decisão do proprietário).
+// R4 — O_perfil: faixa do ticket médio publicado; sem ticket, a faixa do
+//      priceLevel do Google Places (mapeamento em priceLevelBand); sem
+//      nenhum dos dois, o componente sai da conta.
+// R5 — R_fluxo: só existe na consulta por raio, calculado da distância real
+//      (rFluxo10). Na lista da cidade e no roteiro, sai da conta. O campo
+//      estático `fluxo` gravado em fichas antigas NÃO é lido (sem critério
+//      definido pelo proprietário, ele não entra na nota).
+// R6 — a antiga "Confiabilidade" (completude do contato que NÓS coletamos)
+//      NÃO compõe a nota pública: virou indicador interno da Área do
+//      Proprietário (fichaContato, exibido só no ownerData).
+// R7 — ressalvas honestas: nunca afirmar "0 avaliações" quando o volume só
+//      não foi coletado; distinguir "avaliações ainda não coletadas".
+
+/** S_ext,10 do documento: reputação externa (0–5) ajustada pelo volume.
+ * Exige nota E volume coletados — sem um dos dois não há S_ext (R2). */
+function sExt10(rExt: number | null, nAval: number | null): number | null {
+  if (rExt === null || nAval === null) return null;
+  const c = Math.min(1, nAval / 150);
+  const nAjustada = 3.5 * (1 - c) + rExt * c;
+  return (nAjustada / 5) * 10;
 }
 
-function confiabilidade(c: {
+/** Faixa de gasto (0 econômica · 1 intermediária · 2 premium) do ticket. */
+function ticketBandOf(ticket: number | null): number | null {
+  if (ticket === null) return null;
+  return ticket <= 60 ? 0 : ticket <= 120 ? 1 : 2;
+}
+
+/** Faixa de gasto a partir do priceLevel do Google Places (R4).
+ * Mapeamento: PRICE_LEVEL_FREE (0) e INEXPENSIVE (1) → faixa 0 (econômica);
+ * MODERATE (2) → faixa 1 (intermediária); EXPENSIVE (3) e VERY_EXPENSIVE
+ * (4) → faixa 2 (premium). */
+function priceLevelBand(priceLevel: number | null): number | null {
+  if (priceLevel === null) return null;
+  if (priceLevel <= 1) return 0;
+  if (priceLevel === 2) return 1;
+  return 2;
+}
+
+/** O_perfil,10: compatibilidade da faixa da casa com a faixa escolhida pelo
+ * cliente — faixa igual 10, diferença de uma faixa 6, de duas faixas 3 (a
+ * operacionalização que o app já usava para custo-benefício). Sem faixa
+ * conhecida da casa, o componente fica fora da conta (R2). */
+function oPerfil10(band: number | null, wantedBand: number): number | null {
+  if (band === null) return null;
+  return band === wantedBand ? 10 : Math.abs(band - wantedBand) === 1 ? 6 : 3;
+}
+
+/** R_fluxo,10 na consulta por raio (R5): proximidade imediata a partir da
+ * distância real em linha reta — 10 na porta, −1 por km, 0 a partir de
+ * 10 km. Fora da consulta por raio a chamada passa null e o componente
+ * fica fora da conta. */
+function rFluxo10(distanceKm: number | null): number | null {
+  if (distanceKm === null) return null;
+  return Math.max(0, 10 - distanceKm);
+}
+
+/** Nota AXIS (0–10) pela fórmula do documento, com renormalização dos
+ * pesos dos componentes presentes (R2). Retorna null quando não há S_ext:
+ * a casa fica "em coleta" e não exibe nota pública. */
+function notaAxisScore(args: {
+  rExt: number | null;
+  nAval: number | null;
+  band: number | null;
+  wantedBand: number;
+  distanceKm?: number | null;
+}): number | null {
+  const sExt = sExt10(args.rExt, args.nAval);
+  if (sExt === null) return null;
+  let soma = 45 * sExt;
+  let pesos = 45;
+  const perfil = oPerfil10(args.band, args.wantedBand);
+  if (perfil !== null) {
+    soma += 20 * perfil;
+    pesos += 20;
+  }
+  const fluxo = rFluxo10(args.distanceKm ?? null);
+  if (fluxo !== null) {
+    soma += 20 * fluxo;
+    pesos += 20;
+  }
+  // R3: parceria fora da conta na fase 1 — o peso de 15 renormaliza.
+  return Math.round((soma / pesos) * 100) / 100;
+}
+
+/** Indicador INTERNO de completude da ficha (R6): quanto do contato direto
+ * a equipe já coletou (WhatsApp 10; site+telefone 9; site ou telefone 8;
+ * só e-mail 5; nada coletado 3). Mede a NOSSA coleta, não a casa — por isso
+ * saiu da nota pública e só aparece na Área do Proprietário. */
+function fichaContato(c: {
   site: string | null;
   whats: string | null;
   tel: string | null;
@@ -868,39 +950,23 @@ function confiabilidade(c: {
   return 3;
 }
 
-function notaDesejo(args: {
-  rExt: number | null;
-  nAval: number | null;
-  band: number | null;
-  wantedBand: number;
-  contato: { site: string | null; whats: string | null; tel: string | null; email?: string | null };
-}): number {
-  const { reputacao, desejo } = reputacaoDesejo(args.rExt, args.nAval);
-  const custoBeneficio =
-    args.band === null ? 5 : args.band === args.wantedBand ? 10 : Math.abs(args.band - args.wantedBand) === 1 ? 6 : 3;
-  const nota =
-    (55 * reputacao + 20 * desejo + 15 * custoBeneficio + 10 * confiabilidade(args.contato)) / 100;
-  return Math.round(nota * 100) / 100;
-}
-
 function notaEstab(
   e: {
     rExt: number | null;
     nAval: number | null;
     ticket: number | null;
-    site: string | null;
-    whats: string | null;
-    tel: string | null;
-    email: string | null;
+    priceLevel?: number | null;
   },
   ticketBand: number,
-): number {
-  const band = e.ticket === null ? null : e.ticket <= 60 ? 0 : e.ticket <= 120 ? 1 : 2;
-  return notaDesejo({ rExt: e.rExt, nAval: e.nAval, band, wantedBand: ticketBand, contato: e });
+  distanceKm: number | null = null,
+): number | null {
+  const band = ticketBandOf(e.ticket) ?? priceLevelBand(e.priceLevel ?? null);
+  return notaAxisScore({ rExt: e.rExt, nAval: e.nAval, band, wantedBand: ticketBand, distanceKm });
 }
 
-// Tours use the same desire equation; only the price bands change, because a
-// published price can be per person, per vehicle or an entrance.
+// Tours use the same document formula as establishments; only the price
+// bands change, because a published price can be per person, per vehicle or
+// an entrance.
 function tourPriceBand(preco: number | null, precoTipo: string): number | null {
   if (preco === null) return null;
   if (precoTipo === "veiculo") return preco <= 400 ? 0 : preco <= 800 ? 1 : 2;
@@ -910,22 +976,28 @@ function tourPriceBand(preco: number | null, precoTipo: string): number | null {
 
 type TourRow = typeof schema.tours.$inferSelect;
 
-function notaTour(t: TourRow, ticketBand: number): { notaAxis: number; ressalvas: string[] } {
-  const nAval = t.nAval ?? 0;
-  const notaAxis = notaDesejo({
+function notaTour(t: TourRow, ticketBand: number): { notaAxis: number | null; ressalvas: string[] } {
+  const notaAxis = notaAxisScore({
     rExt: t.rExt,
     nAval: t.nAval,
     band: tourPriceBand(t.preco, t.precoTipo),
     wantedBand: ticketBand,
-    contato: t,
   });
   const ressalvas: string[] = [];
-  if (t.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
-  else if (t.rExt < 4 && nAval >= 50)
+  // R7: never print "(0 avaliações)" when the volume was simply not
+  // collected — the two absences (rating, volume) are told apart.
+  if (t.rExt === null)
+    ressalvas.push("Nota e avaliações ainda não coletadas — a Nota AXIS deste passeio aparece como 'em coleta' até a reputação ser levantada.");
+  else if (t.nAval === null)
+    ressalvas.push("Avaliações externas ainda não coletadas — a Nota AXIS deste passeio aparece quando o volume de avaliações for levantado.");
+  else if (t.rExt < 4 && t.nAval >= 50)
     ressalvas.push(
-      `Quem já foi avaliou com ${t.rExt.toLocaleString("pt-BR")}/5 em ${nAval.toLocaleString("pt-BR")} avaliações — é isso que segura a nota.`,
+      `Quem já foi avaliou com ${t.rExt.toLocaleString("pt-BR")}/5 em ${t.nAval.toLocaleString("pt-BR")} avaliações — é isso que segura a nota.`,
     );
-  else if (nAval < 50) ressalvas.push(`Poucas avaliações externas (${nAval}) — reputação tratada com cautela.`);
+  else if (t.nAval < 150)
+    ressalvas.push(
+      `Nota baseada em ${t.nAval.toLocaleString("pt-BR")} avaliações — reputação tratada com cautela (a confiança cheia vem a partir de 150 avaliações).`,
+    );
   if (t.preco === null) ressalvas.push("Preço não publicado pela operadora — cotação no contato direto.");
   if (t.precoTipo === "veiculo") ressalvas.push("Preço publicado por veículo, não por pessoa.");
   if (!t.site && !t.whats && !t.tel) ressalvas.push("Contato direto ainda não coletado para esta operadora.");
@@ -1117,7 +1189,9 @@ const tourSchema = z.object({
   fonte: z.string().nullable(),
   fonteUrl: z.string().nullable(),
   media: mediaSchema,
-  notaAxis: z.number(),
+  // Null while the house is "em coleta": no public Nota AXIS until the
+  // external rating AND its volume are collected (correction R2, 12/12/2026).
+  notaAxis: z.number().nullable(),
   ressalvas: z.array(z.string()),
 });
 
@@ -1147,7 +1221,9 @@ const establishmentSchema = z.object({
   lon: z.number().nullable(),
   cardapioFonte: z.string().nullable(),
   cardapioUrl: z.string().nullable(),
-  notaAxis: z.number(),
+  // Null while the house is "em coleta": no public Nota AXIS until the
+  // external rating AND its volume are collected (correction R2, 12/12/2026).
+  notaAxis: z.number().nullable(),
   pq: z.string().nullable(),
   ressalvas: z.array(z.string()),
   media: mediaSchema,
@@ -1371,7 +1447,9 @@ type MenuRow = typeof schema.menuItems.$inferSelect;
 // Public restaurant payload, shared by the destination list and the
 // "perto de você" radius search. Ressalvas are client-facing reasons only —
 // partnership/commission never appear here (owner rule, 11/12/2026).
-function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
+// distanceKm is only known in the radius search, where it feeds R_fluxo
+// (R5); in the destination list it stays null and the component is out.
+function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[], distanceKm: number | null = null) {
   const menu = menuRows.map((m) => ({
     id: m.id,
     nome: m.nome,
@@ -1380,12 +1458,20 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
     categoria: m.categoria,
   }));
   const ressalvas: string[] = [];
-  if (e.rExt === null) ressalvas.push("Nota externa ainda não coletada — a reputação entra neutra no cálculo.");
-  else if (e.rExt < 4 && (e.nAval ?? 0) >= 50)
+  // R7: never print "(0 avaliações)" when the volume was simply not
+  // collected — the two absences (rating, volume) are told apart.
+  if (e.rExt === null)
+    ressalvas.push("Nota e avaliações ainda não coletadas — a Nota AXIS desta casa aparece como 'em coleta' até a reputação ser levantada.");
+  else if (e.nAval === null)
+    ressalvas.push("Avaliações externas ainda não coletadas — a Nota AXIS desta casa aparece quando o volume de avaliações for levantado.");
+  else if (e.rExt < 4 && e.nAval >= 50)
     ressalvas.push(
-      `Quem já foi avaliou com ${e.rExt.toLocaleString("pt-BR")}/5 em ${(e.nAval ?? 0).toLocaleString("pt-BR")} avaliações — é isso que segura a nota.`,
+      `Quem já foi avaliou com ${e.rExt.toLocaleString("pt-BR")}/5 em ${e.nAval.toLocaleString("pt-BR")} avaliações — é isso que segura a nota.`,
     );
-  else if ((e.nAval ?? 0) < 50) ressalvas.push(`Poucas avaliações externas (${e.nAval ?? 0}) — reputação tratada com cautela.`);
+  else if (e.nAval < 150)
+    ressalvas.push(
+      `Nota baseada em ${e.nAval.toLocaleString("pt-BR")} avaliações — reputação tratada com cautela (a confiança cheia vem a partir de 150 avaliações).`,
+    );
   if (menu.length === 0) ressalvas.push("Cardápio a confirmar com a casa — nenhum prato/preço publicado foi coletado para esta casa.");
   else if (menu.every((m) => m.preco === null)) ressalvas.push("Pratos publicados sem preços — valores sob consulta com a casa.");
   if (!e.site && !e.whats && !e.tel) ressalvas.push("Contato direto ainda não coletado para esta casa.");
@@ -1407,7 +1493,7 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
     lon: e.lon,
     cardapioFonte: e.cardapioFonte,
     cardapioUrl: e.cardapioUrl,
-    notaAxis: notaEstab(e, ticketBand),
+    notaAxis: notaEstab(e, ticketBand, distanceKm),
     pq: cleanPublicText(e.pq),
     ressalvas,
     media: parseMedia(e.mediaJson),
@@ -2895,6 +2981,134 @@ function placesSuggestion(
   return { label, detail };
 }
 
+// ---------------------------------------------------------------------------
+// Recoleta de reputação via Google Places (R1 da correção das notas,
+// 12/12/2026): a fonte única de nota + volume + priceLevel dos
+// estabelecimentos. A ação ownerRefreshPlacesRatings percorre as fichas em
+// lotes usando a MESMA chave salva que o suggestLocalities lê
+// (settings "apikey_google_places") — a chave nunca sai do servidor e nunca
+// é retornada a ninguém. Casamento por nome + cidade do destino: só grava
+// com exatamente UM resultado compatível; zero resultados ou mais de um
+// viram pendência na Área do Proprietário, sem chutar. Rodar de novo é
+// seguro (idempotente): no modo normal, fichas já recolhidas (fonteNota
+// começando com "Google Places") são puladas; no modo force, um cursor em
+// settings pagina por todas as fichas.
+//
+// LIMITAÇÃO CONHECIDA: a chave só existe no banco de produção — este código
+// não pôde ser testado contra a API real no ambiente de desenvolvimento.
+// Os formatos de requisição/resposta seguem o padrão já usado pelo
+// suggestLocalities (Places API New) e a documentação pública da API.
+
+const PLACES_PRICE_LEVEL: Record<string, number> = {
+  PRICE_LEVEL_FREE: 0,
+  PRICE_LEVEL_INEXPENSIVE: 1,
+  PRICE_LEVEL_MODERATE: 2,
+  PRICE_LEVEL_EXPENSIVE: 3,
+  PRICE_LEVEL_VERY_EXPENSIVE: 4,
+};
+
+interface PlacesPlace {
+  id?: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  rating?: number;
+  userRatingCount?: number;
+  priceLevel?: string;
+}
+
+const PLACES_FIELD_MASK = "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel";
+
+/** Text Search (New). Retorna null quando a API recusa a chamada (chave
+ * inválida/sem cota/API não habilitada) — diferente de "sem resultados". */
+async function placesTextSearch(key: string, query: string): Promise<PlacesPlace[] | null> {
+  const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": PLACES_FIELD_MASK,
+    },
+    body: JSON.stringify({
+      textQuery: query,
+      languageCode: "pt-BR",
+      regionCode: "BR",
+      maxResultCount: 5,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { places?: PlacesPlace[] };
+  return data.places ?? [];
+}
+
+/** Place Details (New) para fichas que já têm o place id gravado. Retorna
+ * null em qualquer falha — a chamada então cai para a busca por texto. */
+async function placesDetails(key: string, placeId: string): Promise<PlacesPlace | null> {
+  try {
+    const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+      headers: {
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "id,displayName,formattedAddress,rating,userRatingCount,priceLevel",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as PlacesPlace;
+  } catch {
+    return null;
+  }
+}
+
+function normPlaceName(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Casamento conservador de nomes: iguais após normalizar, ou um contém o
+ * outro quando o mais curto tem ao menos 5 caracteres (evita que "Bar"
+ * case com qualquer coisa). */
+function placesNameMatch(house: string, candidate: string): boolean {
+  const a = normPlaceName(house);
+  const b = normPlaceName(candidate);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  return shorter.length >= 5 && longer.includes(shorter);
+}
+
+const PLACES_PENDENCY_KEY = "places_recollect_pendencias";
+
+async function recordPlacesPendency(db: Db, text: string): Promise<void> {
+  const raw = await getSetting(db, PLACES_PENDENCY_KEY);
+  let list: string[] = [];
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) list = parsed.filter((x): x is string => typeof x === "string");
+    } catch {
+      list = [];
+    }
+  }
+  if (!list.includes(text)) list.push(text);
+  await setSetting(db, PLACES_PENDENCY_KEY, JSON.stringify(list.slice(-300)));
+}
+
+async function placesPendencies(db: Db): Promise<string[]> {
+  const raw = await getSetting(db, PLACES_PENDENCY_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -4244,7 +4458,8 @@ export const Actions = {
       }
       const list = rows
         .map((e) => publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? []))
-        .sort((a, b) => b.notaAxis - a.notaAxis);
+        // Houses "em coleta" (notaAxis null) go last (R2).
+        .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       return { establishments: list };
     },
   }),
@@ -4322,7 +4537,8 @@ export const Actions = {
         .map((e) => {
           const rawKm = haversineKm(center, e);
           return {
-            ...publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? []),
+            // The real distance feeds R_fluxo in this context (R5).
+            ...publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? [], rawKm),
             // Display value (1 decimal). The radius filter below uses the
             // raw distance, never this rounded one — a house at 2,04 km
             // does NOT pass a 2 km radius just because it displays "2,0".
@@ -4331,8 +4547,9 @@ export const Actions = {
             destName: destName.get(e.destId) ?? e.destId,
           };
         })
-        // Nearest first; the Nota AXIS breaks ties and helps choose.
-        .sort((a, b) => a.rawKm - b.rawKm || b.notaAxis - a.notaAxis);
+        // Nearest first; the Nota AXIS breaks ties and helps choose
+        // ("em coleta" houses lose the tie-break, never the distance order).
+        .sort((a, b) => a.rawKm - b.rawKm || (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       // RIGID radius (owner correction, 12/12/2026): results are ONLY the
       // houses whose real distance is within the chosen radius. Houses
       // beyond it go solely to `nearest`, an information-only field the
@@ -4368,7 +4585,8 @@ export const Actions = {
       const tours = rows
         .filter((t) => t.ativo === 1)
         .map((t) => publicTour(t, args.ticketBand))
-        .sort((a, b) => b.notaAxis - a.notaAxis);
+        // Tours "em coleta" (notaAxis null) go last (R2).
+        .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       return { tours };
     },
   }),
@@ -4637,7 +4855,7 @@ export const Actions = {
       const tourPool = tourRows
         .filter((t) => t.ativo === 1)
         .map((t) => publicTour(t, band))
-        .sort((a, b) => b.notaAxis - a.notaAxis);
+        .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       const estabRows = await db
         .select()
         .from(schema.establishments)
@@ -4680,7 +4898,7 @@ export const Actions = {
             categoria: m.categoria,
           })),
         }))
-        .sort((a, b) => b.notaAxis - a.notaAxis);
+        .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
 
       const notes: string[] = [
         "Roteiro é uma sugestão editável, não uma promessa: troque ou remova itens, e confirme preço e disponibilidade no contato direto de cada casa.",
@@ -4700,7 +4918,7 @@ export const Actions = {
         ? [...tourPool].sort((a, b) => {
             const score = (t: (typeof tourPool)[number]) =>
               /visita|city|hist/i.test(`${t.tipo ?? ""} ${t.name}`) ? 0 : 1;
-            return score(a) - score(b) || b.notaAxis - a.notaAxis;
+            return score(a) - score(b) || (b.notaAxis ?? -1) - (a.notaAxis ?? -1);
           })
         : tourPool;
 
@@ -4791,8 +5009,8 @@ export const Actions = {
           title: `${label} — ${r.name}`,
           subtitle:
             r.menu.length > 0
-              ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis.toFixed(1)}`
-              : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis.toFixed(1)}`,
+              ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`
+              : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
           cost: r.ticket === null ? null : Math.round(r.ticket * args.people * 100) / 100,
           site: r.site,
           whats: r.whats,
@@ -5253,6 +5471,9 @@ export const Actions = {
           rExt: z.number().nullable(),
           nAval: z.number().nullable(),
           fluxo: z.number().nullable(),
+          // Internal-only completeness of the contact WE collected (R6):
+          // never part of the public Nota AXIS.
+          completudeContato: z.number(),
           mediaText: z.string(),
         }),
       ),
@@ -5528,6 +5749,7 @@ export const Actions = {
           cardapioFonte: e.cardapioFonte,
           cardapioUrl: e.cardapioUrl,
           notaAxis: notaEstab(e, 1),
+          completudeContato: fichaContato(e),
           pq: e.pq,
           ressalvas: [] as string[],
           menu: (menuByEstab.get(e.id) ?? []).map((m) => ({
@@ -5580,6 +5802,7 @@ export const Actions = {
           ...MG_PENDENCIAS,
           ...ES_PENDENCIAS,
           ...RNEXP_PENDENCIAS,
+          ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),
@@ -5947,6 +6170,147 @@ export const Actions = {
           `Não invente preços: se não encontrar um valor confiável para um destino, envie null nos campos dele. Destinos:\n${list}`,
       });
       return { status };
+    },
+  }),
+
+  ownerRefreshPlacesRatings: defineAction({
+    description:
+      "Owner-only: recollects establishment reputations from Google Places (single source of rating + review count + price level, R1 of the 12/12/2026 score correction) in batches, using the Places key already saved in the owner settings. Matches by house name + destination name; unmatched or ambiguous houses are recorded as owner pendencies instead of being guessed. Idempotent: without force it only processes houses whose rating source is not Google Places yet; with force it re-reads every house, paginated by a stored cursor.",
+    request: z.object({
+      token: z.string().min(1).max(200),
+      limit: z.number().int().min(1).max(50).optional().default(25),
+      force: z.boolean().optional().default(false),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      keyConfigured: z.boolean(),
+      processed: z.number(),
+      updated: z.number(),
+      notFound: z.number(),
+      ambiguous: z.number(),
+      noRating: z.number(),
+      remaining: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const zero = { processed: 0, updated: 0, notFound: 0, ambiguous: 0, noRating: 0, remaining: 0 };
+      if (!(await isOwner(ctx, args.token)))
+        return { ok: false, error: "Acesso restrito ao proprietário.", keyConfigured: false, ...zero };
+      const key = (await getSetting(db, "apikey_google_places")) ?? "";
+      if (!key) {
+        const total = await db.select({ id: schema.establishments.id }).from(schema.establishments);
+        return {
+          ok: false,
+          error: "A chave do Google Places ainda não está salva nas configurações do proprietário.",
+          keyConfigured: false,
+          ...zero,
+          remaining: total.length,
+        };
+      }
+      const dests = await db.select().from(schema.destinations);
+      const destName = new Map(dests.map((d) => [d.id, d.name]));
+      const all = (await db.select().from(schema.establishments)).sort((a, b) => a.id - b.id);
+      const isCollected = (e: (typeof all)[number]) => (e.fonteNota ?? "").startsWith("Google Places");
+      let candidates: typeof all;
+      if (args.force) {
+        const cursor = Number((await getSetting(db, "places_ratings_cursor")) ?? "0") || 0;
+        const start = all.findIndex((e) => e.id > cursor);
+        candidates = start === -1 ? [] : all.slice(start, start + args.limit);
+        if (candidates.length === 0 && all.length > 0) {
+          // End of the table reached: wrap around to the beginning.
+          candidates = all.slice(0, args.limit);
+          await setSetting(db, "places_ratings_cursor", "0");
+        } else if (candidates.length > 0) {
+          await setSetting(db, "places_ratings_cursor", String(candidates[candidates.length - 1]!.id));
+        }
+      } else {
+        candidates = all.filter((e) => !isCollected(e)).slice(0, args.limit);
+      }
+      const fonte = `Google Places (consulta em ${new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })})`;
+      let processed = 0;
+      let updated = 0;
+      let notFound = 0;
+      let ambiguous = 0;
+      let noRating = 0;
+      for (const e of candidates) {
+        processed += 1;
+        let place: PlacesPlace | null = null;
+        if (e.placesId) place = await placesDetails(key, e.placesId);
+        if (!place) {
+          const city = destName.get(e.destId) ?? "";
+          const results = await placesTextSearch(key, `${e.name} ${city}`.trim());
+          if (results === null) {
+            return {
+              ok: false,
+              error:
+                "O Google Places recusou as chamadas (chave inválida, API não habilitada ou cota esgotada). Confira a chave salva e tente de novo.",
+              keyConfigured: true,
+              processed,
+              updated,
+              notFound,
+              ambiguous,
+              noRating,
+              remaining: all.filter((x) => !isCollected(x)).length,
+            };
+          }
+          const matches = results.filter((p) => placesNameMatch(e.name, p.displayName?.text ?? ""));
+          if (matches.length === 0) {
+            notFound += 1;
+            await recordPlacesPendency(
+              db,
+              `Recoleta Google Places: "${e.name}" (${destName.get(e.destId) ?? e.destId}) não foi encontrado no Places — conferir nome/endereço da ficha ou cadastrar manualmente.`,
+            );
+            continue;
+          }
+          if (matches.length > 1) {
+            ambiguous += 1;
+            await recordPlacesPendency(
+              db,
+              `Recoleta Google Places: "${e.name}" (${destName.get(e.destId) ?? e.destId}) retornou ${matches.length} resultados compatíveis — casamento ambíguo, nada foi gravado; conferir manualmente.`,
+            );
+            continue;
+          }
+          place = matches[0]!;
+        }
+        const priceLevel =
+          place.priceLevel && PLACES_PRICE_LEVEL[place.priceLevel] !== undefined
+            ? PLACES_PRICE_LEVEL[place.priceLevel]!
+            : null;
+        if (typeof place.rating !== "number" || typeof place.userRatingCount !== "number") {
+          // Found, but Places publishes no rating for it: keep the place id
+          // and the price level, and say so in the pendencies — "no rating
+          // published" is different from "not collected" (R7).
+          noRating += 1;
+          await db
+            .update(schema.establishments)
+            .set({ placesId: place.id ?? e.placesId, priceLevel: priceLevel ?? e.priceLevel })
+            .where(eq(schema.establishments.id, e.id));
+          await recordPlacesPendency(
+            db,
+            `Recoleta Google Places: "${e.name}" (${destName.get(e.destId) ?? e.destId}) foi localizado, mas o Places não publica nota/avaliações para ele — a casa segue "em coleta".`,
+          );
+          continue;
+        }
+        await db
+          .update(schema.establishments)
+          .set({
+            rExt: place.rating,
+            nAval: place.userRatingCount,
+            fonteNota: fonte,
+            placesId: place.id ?? e.placesId,
+            priceLevel: priceLevel ?? e.priceLevel,
+          })
+          .where(eq(schema.establishments.id, e.id));
+        updated += 1;
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      const after = await db
+        .select({ fonteNota: schema.establishments.fonteNota })
+        .from(schema.establishments);
+      const remaining = after.filter((x) => !(x.fonteNota ?? "").startsWith("Google Places")).length;
+      ctx.invalidateQueries();
+      return { ok: true, error: null, keyConfigured: true, processed, updated, notFound, ambiguous, noRating, remaining };
     },
   }),
 
