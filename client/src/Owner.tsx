@@ -171,6 +171,19 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
     onError: () => {},
     onSettled: invalidate,
   });
+  const [placesMsg, setPlacesMsg] = useState<string | null>(null);
+  const recollectPlaces = useMutation({
+    mutationFn: () => api.ownerRefreshPlacesRatings({ token, limit: 25, force: false }),
+    onSuccess: (res) => {
+      setPlacesMsg(
+        res.ok
+          ? `Recoleta: ${res.updated} casa(s) atualizada(s) com nota e avaliações do Google Places (${res.processed} processada(s) neste lote; ${res.notFound} não encontrada(s), ${res.ambiguous} ambígua(s) e ${res.noRating} sem nota publicada viraram pendência). Restam ${res.remaining} casa(s) sem a fonte do Places — toque de novo para o próximo lote.`
+          : (res.error ?? "A recoleta não rodou. Confira a chave do Google Places salva abaixo."),
+      );
+    },
+    onError: () => setPlacesMsg("A recoleta não rodou agora. Confira a conexão e tente de novo."),
+    onSettled: invalidate,
+  });
   const setStatus = useMutation({
     mutationFn: (vars: { recordId: number; status: "indicado" | "confirmado" | "cancelado" }) =>
       api.ownerSetRecordStatus({ token, recordId: vars.recordId, status: vars.status }),
@@ -305,6 +318,15 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
         </div>
         <p className="mt-2 text-xs text-[var(--dim)]">
           A atualização semanal roda sozinha às segundas-feiras; este botão dispara a mesma pesquisa de preços de voos e diárias. Se uma fonte falhar, o valor guardado é mantido.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <GoldButton onClick={() => recollectPlaces.mutate()} disabled={recollectPlaces.isPending}>
+            Recoletar notas do Google Places
+          </GoldButton>
+          {placesMsg ? <p className="text-sm text-[var(--dim)]">{placesMsg}</p> : null}
+        </div>
+        <p className="mt-2 text-xs text-[var(--dim)]">
+          A Nota AXIS dos estabelecimentos usa só o Google Places como fonte de reputação (nota, nº de avaliações e faixa de preço). Este botão recolhe 25 casas por vez, na ordem do cadastro; casas não encontradas ou ambíguas entram nas pendências, sem chute. Casas sem a fonte do Places ficam "em coleta" para o cliente até serem recolhidas.
         </p>
       </div>
 
