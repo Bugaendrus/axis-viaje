@@ -845,6 +845,17 @@ interface HotelScore {
 // R7 — ressalvas honestas: nunca "(0 avaliações)" quando o volume só não
 //      foi coletado; distinguir "avaliações ainda não coletadas" de
 //      volume real baixo (confiança cheia a partir de 200).
+//
+// DECISÃO DO PROPRIETÁRIO (12/12/2026, após o exercício com os números
+// reais): a Nota AXIS pública de hospedagem passa a ser SÓ a reputação
+// (S_ext). F_tarifa e L_acesso SAEM do número: a faixa da diária vira
+// RESSALVA visível quando difere do perfil do cliente ("a nota é só a
+// reputação da casa e não muda por isso") — a diferença de faixa é
+// circunstância de quem procura, não defeito da casa — e o L_acesso era
+// uma constante 8 sem dado por casa (constante não é avaliação). Medido
+// antes da decisão: hotel premium de reputação 9,2 exibia 8,0 para o
+// perfil intermediário. A fórmula ponderada acima fica registrada como
+// o desenho original do documento; no ar, nota = S_ext.
 function notaHotel(
   h: { nota: number | null; aval: number | null; diaria: number | null; voucher: string | null; site: string | null; whats: string | null; tel: string | null },
   profile: string,
@@ -864,18 +875,18 @@ function notaHotel(
     if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para esta hospedagem.");
     return { notaAxis: null, band, ressalvas };
   }
-  let soma = 50 * sExt;
-  let pesos = 50;
+  // Decisão do proprietário (12/12/2026): a nota pública é SÓ a
+  // reputação (S_ext). A faixa da diária NÃO entra no número — quando
+  // difere do perfil do cliente, vira a ressalva abaixo, para a pessoa
+  // saber que a diferença é circunstância dela, não defeito da casa.
+  const notaAxis = Math.round(sExt * 100) / 100;
   if (band !== null) {
     const wanted = profileIndex(profile);
-    const fTarifa = band === wanted ? 10 : Math.abs(band - wanted) === 1 ? 5 : 2;
-    soma += 20 * fTarifa;
-    pesos += 20;
+    if (band > wanted)
+      ressalvas.push("Diária em faixa acima do seu perfil de hospedagem — a nota é só a reputação da casa e não muda por isso.");
+    else if (band < wanted)
+      ressalvas.push("Diária em faixa abaixo do seu perfil de hospedagem — a nota é só a reputação da casa e não muda por isso.");
   }
-  // R3: parceria fora da conta na fase 1 — o peso de 15 renormaliza.
-  soma += 15 * 8; // L_acesso (operacionalização atual: 8 fixo)
-  pesos += 15;
-  const notaAxis = Math.round((soma / pesos) * 100) / 100;
   if (h.aval !== null && h.aval < 200)
     ressalvas.push(
       `Nota baseada em ${h.aval.toLocaleString("pt-BR")} ${h.aval === 1 ? "avaliação" : "avaliações"} — reputação tratada com cautela (a confiança cheia vem a partir de 200 avaliações).`,
@@ -926,6 +937,20 @@ function notaHotel(
 //      Proprietário (fichaContato, exibido só no ownerData).
 // R7 — ressalvas honestas: nunca afirmar "0 avaliações" quando o volume só
 //      não foi coletado; distinguir "avaliações ainda não coletadas".
+//
+// DECISÃO DO PROPRIETÁRIO (12/12/2026, após o exercício com os números
+// reais): a Nota AXIS pública de estabelecimentos e passeios passa a ser
+// SÓ a reputação (S_ext). O_perfil e R_fluxo SAEM do número: o perfil de
+// gasto vira o aviso visível `avisoPerfil` no card (faixa acima/abaixo da
+// selecionada — "a nota é só a reputação da casa e não muda por isso") e,
+// na busca por raio, a distância aparece ao lado da nota com a linha fixa
+// da seção ("o deslocamento é por sua conta e não diminui a nota").
+// Medido antes da decisão: D.O.M. com reputação 9,0 exibia 8,1; uma casa
+// de reputação 9,0 a 5 km no raio exibia 7,35 — a nota punia a casa por
+// circunstância de quem procura. As funções oPerfil10/rFluxo10 foram
+// removidas junto; a fórmula ponderada acima fica registrada como o
+// desenho original do documento, e as regras R4/R5 passam a descrever
+// apenas de onde sai o SINAL (faixa da casa e distância), não mais a nota.
 
 /** S_ext,10 do documento: reputação externa (0–5) ajustada pelo volume.
  * Exige nota E volume coletados — sem um dos dois não há S_ext (R2).
@@ -955,50 +980,33 @@ function priceLevelBand(priceLevel: number | null): number | null {
   return 2;
 }
 
-/** O_perfil,10: compatibilidade da faixa da casa com a faixa escolhida pelo
- * cliente — faixa igual 10, diferença de uma faixa 6, de duas faixas 3 (a
- * operacionalização que o app já usava para custo-benefício). Sem faixa
- * conhecida da casa, o componente fica fora da conta (R2). */
-function oPerfil10(band: number | null, wantedBand: number): number | null {
-  if (band === null) return null;
-  return band === wantedBand ? 10 : Math.abs(band - wantedBand) === 1 ? 6 : 3;
+/** Aviso de perfil (decisão do proprietário, 12/12/2026): quando a faixa
+ * de gasto da casa (ticket publicado; sem ticket, o priceLevel do Google
+ * Places) difere da faixa escolhida por quem procura, o card ganha este
+ * aviso curto — a diferença de faixa é circunstância de quem procura,
+ * não defeito da casa, e NUNCA entra na Nota AXIS. Faixa igual ou
+ * desconhecida → nenhum aviso. */
+function avisoPerfilEstab(
+  e: { ticket: number | null; priceLevel?: number | null },
+  wantedBand: number,
+): string | null {
+  const band = ticketBandOf(e.ticket) ?? priceLevelBand(e.priceLevel ?? null);
+  if (band === null || band === wantedBand) return null;
+  return band > wantedBand
+    ? "Faixa de gasto acima da que você selecionou — a nota é só a reputação da casa e não muda por isso."
+    : "Faixa de gasto abaixo da que você selecionou — a nota é só a reputação da casa e não muda por isso.";
 }
 
-/** R_fluxo,10 na consulta por raio (R5): proximidade imediata a partir da
- * distância real em linha reta — 10 na porta, −1 por km, 0 a partir de
- * 10 km. Fora da consulta por raio a chamada passa null e o componente
- * fica fora da conta. */
-function rFluxo10(distanceKm: number | null): number | null {
-  if (distanceKm === null) return null;
-  return Math.max(0, 10 - distanceKm);
-}
-
-/** Nota AXIS (0–10) pela fórmula do documento, com renormalização dos
- * pesos dos componentes presentes (R2). Retorna null quando não há S_ext:
- * a casa fica "em coleta" e não exibe nota pública. */
-function notaAxisScore(args: {
-  rExt: number | null;
-  nAval: number | null;
-  band: number | null;
-  wantedBand: number;
-  distanceKm?: number | null;
-}): number | null {
+/** Nota AXIS (0–10) de estabelecimentos e passeios: desde a decisão do
+ * proprietário de 12/12/2026 é SÓ a reputação externa ajustada pelo
+ * volume (S_ext) — perfil de gasto e distância viraram ressalva/sinal
+ * visível (avisoPerfilEstab no card e a linha fixa da busca por raio),
+ * nunca punição no número. Retorna null quando não há S_ext: a casa
+ * fica "em coleta" e não exibe nota pública. */
+function notaAxisScore(args: { rExt: number | null; nAval: number | null }): number | null {
   const sExt = sExt10(args.rExt, args.nAval);
   if (sExt === null) return null;
-  let soma = 45 * sExt;
-  let pesos = 45;
-  const perfil = oPerfil10(args.band, args.wantedBand);
-  if (perfil !== null) {
-    soma += 20 * perfil;
-    pesos += 20;
-  }
-  const fluxo = rFluxo10(args.distanceKm ?? null);
-  if (fluxo !== null) {
-    soma += 20 * fluxo;
-    pesos += 20;
-  }
-  // R3: parceria fora da conta na fase 1 — o peso de 15 renormaliza.
-  return Math.round((soma / pesos) * 100) / 100;
+  return Math.round(sExt * 100) / 100;
 }
 
 /** Indicador INTERNO de completude da ficha (R6): quanto do contato direto
@@ -1018,39 +1026,17 @@ function fichaContato(c: {
   return 3;
 }
 
-function notaEstab(
-  e: {
-    rExt: number | null;
-    nAval: number | null;
-    ticket: number | null;
-    priceLevel?: number | null;
-  },
-  ticketBand: number,
-  distanceKm: number | null = null,
-): number | null {
-  const band = ticketBandOf(e.ticket) ?? priceLevelBand(e.priceLevel ?? null);
-  return notaAxisScore({ rExt: e.rExt, nAval: e.nAval, band, wantedBand: ticketBand, distanceKm });
+function notaEstab(e: { rExt: number | null; nAval: number | null }): number | null {
+  return notaAxisScore({ rExt: e.rExt, nAval: e.nAval });
 }
 
-// Tours use the same document formula as establishments; only the price
-// bands change, because a published price can be per person, per vehicle or
-// an entrance.
-function tourPriceBand(preco: number | null, precoTipo: string): number | null {
-  if (preco === null) return null;
-  if (precoTipo === "veiculo") return preco <= 400 ? 0 : preco <= 800 ? 1 : 2;
-  if (precoTipo === "entrada") return preco <= 30 ? 0 : preco <= 60 ? 1 : 2;
-  return preco <= 60 ? 0 : preco <= 120 ? 1 : 2;
-}
-
+// Tours use the same rule as establishments: since the owner decision of
+// 12/12/2026 the public note is reputation only (the old tourPriceBand
+// fed the retired O_perfil component and was removed with it).
 type TourRow = typeof schema.tours.$inferSelect;
 
-function notaTour(t: TourRow, ticketBand: number): { notaAxis: number | null; ressalvas: string[] } {
-  const notaAxis = notaAxisScore({
-    rExt: t.rExt,
-    nAval: t.nAval,
-    band: tourPriceBand(t.preco, t.precoTipo),
-    wantedBand: ticketBand,
-  });
+function notaTour(t: TourRow): { notaAxis: number | null; ressalvas: string[] } {
+  const notaAxis = notaAxisScore({ rExt: t.rExt, nAval: t.nAval });
   const ressalvas: string[] = [];
   // R7: never print "(0 avaliações)" when the volume was simply not
   // collected — the two absences (rating, volume) are told apart.
@@ -1295,6 +1281,11 @@ const establishmentSchema = z.object({
   // Null while the house is "em coleta": no public Nota AXIS until the
   // external rating AND its volume are collected (correction R2, 12/12/2026).
   notaAxis: z.number().nullable(),
+  // Visible profile-fit signal (owner decision, 12/12/2026): a short text
+  // when the house's spending band differs from the one the client
+  // picked — information only, never part of the note. Null when the
+  // band matches or is unknown.
+  avisoPerfil: z.string().nullable(),
   pq: z.string().nullable(),
   ressalvas: z.array(z.string()),
   media: mediaSchema,
@@ -1482,8 +1473,8 @@ async function fixDestinationCovers(db: Db): Promise<void> {
   }
 }
 
-function publicTour(t: TourRow, ticketBand: number) {
-  const s = notaTour(t, ticketBand);
+function publicTour(t: TourRow) {
+  const s = notaTour(t);
   return {
     id: t.id,
     destId: t.destId,
@@ -1518,9 +1509,10 @@ type MenuRow = typeof schema.menuItems.$inferSelect;
 // Public restaurant payload, shared by the destination list and the
 // "perto de você" radius search. Ressalvas are client-facing reasons only —
 // partnership/commission never appear here (owner rule, 11/12/2026).
-// distanceKm is only known in the radius search, where it feeds R_fluxo
-// (R5); in the destination list it stays null and the component is out.
-function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[], distanceKm: number | null = null) {
+// The note is reputation only (owner decision, 12/12/2026); the spending
+// band reaches the client as the avisoPerfil signal, and the radius
+// distance is attached by the radius caller itself, next to the note.
+function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
   const menu = menuRows.map((m) => ({
     id: m.id,
     nome: m.nome,
@@ -1564,7 +1556,8 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[], dista
     lon: e.lon,
     cardapioFonte: e.cardapioFonte,
     cardapioUrl: e.cardapioUrl,
-    notaAxis: notaEstab(e, ticketBand, distanceKm),
+    notaAxis: notaEstab(e),
+    avisoPerfil: avisoPerfilEstab(e, ticketBand),
     pq: cleanPublicText(e.pq),
     ressalvas,
     media: parseMedia(e.mediaJson),
@@ -4960,8 +4953,9 @@ export const Actions = {
         .map((e) => {
           const rawKm = haversineKm(center, e);
           return {
-            // The real distance feeds R_fluxo in this context (R5).
-            ...publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? [], rawKm),
+            // The real distance is display-only since the owner decision
+            // of 12/12/2026: it never enters the note (reputation only).
+            ...publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? []),
             // Display value (1 decimal). The radius filter below uses the
             // raw distance, never this rounded one — a house at 2,04 km
             // does NOT pass a 2 km radius just because it displays "2,0".
@@ -5007,7 +5001,7 @@ export const Actions = {
       const rows = await db.select().from(schema.tours).where(eq(schema.tours.destId, args.destId));
       const tours = rows
         .filter((t) => t.ativo === 1)
-        .map((t) => publicTour(t, args.ticketBand))
+        .map((t) => publicTour(t))
         // Tours "em coleta" (notaAxis null) go last (R2).
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       return { tours };
@@ -5278,7 +5272,7 @@ export const Actions = {
       const tourRows = await db.select().from(schema.tours).where(eq(schema.tours.destId, args.destId));
       const tourPool = tourRows
         .filter((t) => t.ativo === 1)
-        .map((t) => publicTour(t, band))
+        .map((t) => publicTour(t))
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       const estabRows = await db
         .select()
@@ -5310,7 +5304,8 @@ export const Actions = {
           lon: e.lon,
           cardapioFonte: e.cardapioFonte,
           cardapioUrl: e.cardapioUrl,
-          notaAxis: notaEstab(e, band),
+          notaAxis: notaEstab(e),
+          avisoPerfil: avisoPerfilEstab(e, band),
           pq: cleanPublicText(e.pq),
           ressalvas: [] as string[],
           media: parseMedia(e.mediaJson),
@@ -6147,7 +6142,7 @@ export const Actions = {
           hasFoto: hasFoto(d.mediaJson),
         })),
         tours: tourRows.map((t) => ({
-          ...publicTour(t, 1),
+          ...publicTour(t),
           voucher: t.voucher,
           parceiro: t.parceiro === 1,
           fluxo: t.fluxo,
@@ -6172,7 +6167,8 @@ export const Actions = {
           lon: e.lon,
           cardapioFonte: e.cardapioFonte,
           cardapioUrl: e.cardapioUrl,
-          notaAxis: notaEstab(e, 1),
+          notaAxis: notaEstab(e),
+          avisoPerfil: avisoPerfilEstab(e, 1),
           completudeContato: fichaContato(e),
           pq: e.pq,
           ressalvas: [] as string[],
