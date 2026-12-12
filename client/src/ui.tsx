@@ -237,6 +237,11 @@ import spCpsTaquaralImg from "./assets/sp-cps-taquaral.jpg";
 import spCpsCatedralImg from "./assets/sp-cps-catedral.jpg";
 import spRibTeatroImg from "./assets/sp-rib-teatro.jpg";
 import spRibCurupiraImg from "./assets/sp-rib-curupira.jpg";
+import rjRioCristoImg from "./assets/rj-rio-cristo.jpg";
+import rjArcGrutaAzulImg from "./assets/rj-arc-gruta-azul.jpg";
+import rjSaqNazarethImg from "./assets/rj-saq-nazareth.jpg";
+import rjAngLopesMendesImg from "./assets/rj-ang-lopes-mendes.jpg";
+import rjAngLopesMendes2Img from "./assets/rj-ang-lopes-mendes2.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -421,6 +426,11 @@ export const IMAGES: Record<string, string> = {
   "sp-cps-catedral.jpg": spCpsCatedralImg,
   "sp-rib-teatro.jpg": spRibTeatroImg,
   "sp-rib-curupira.jpg": spRibCurupiraImg,
+  "rj-rio-cristo.jpg": rjRioCristoImg,
+  "rj-arc-gruta-azul.jpg": rjArcGrutaAzulImg,
+  "rj-saq-nazareth.jpg": rjSaqNazarethImg,
+  "rj-ang-lopes-mendes.jpg": rjAngLopesMendesImg,
+  "rj-ang-lopes-mendes2.jpg": rjAngLopesMendes2Img,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,
