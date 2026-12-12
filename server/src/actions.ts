@@ -25,6 +25,7 @@ import { CE_PENDENCIAS } from "./seed-ce";
 import { SE_PENDENCIAS } from "./seed-se";
 import { PI_PENDENCIAS } from "./seed-pi";
 import { MA_PENDENCIAS } from "./seed-ma";
+import { SP_PENDENCIAS } from "./seed-sp";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -1733,6 +1734,7 @@ const CE_DEST_IDS = ["for", "aqz", "jer", "cam", "cnq", "beb", "cum", "fle"] as 
 const SE_DEST_IDS = ["aju", "bar", "sac", "scr", "can"] as const;
 const PI_DEST_IDS = ["phb", "bgr", "lco", "the"] as const;
 const MA_DEST_IDS = ["slz", "alc", "brr", "sam", "ati", "crl"] as const;
+const SP_DEST_IDS = ["sao", "san", "gua", "ilh", "uba", "seb", "pgr", "cjo", "mve", "sap", "hol", "lin", "bro", "olp", "apa", "srq", "rib", "cps"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -2420,6 +2422,91 @@ async function loadMaranhao(db: Db): Promise<{
   return { loaded: true, destinations: MA_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// loadSaoPaulo: upserts each destination and swaps its catalog rows for
+// the collected base, guarded by the "saopaulo_v1" settings marker so
+// owner edits made after the load are never overwritten. Ilhabela's TPA
+// (R$ 48/car per entry, in force since 31/03/2026) is the destination's
+// taxaUnica and Ubatuba's TPA (R$ 13.86/day per car, in force since
+// 08/02/2023) its taxaDia; Guarujá's TPA (created, not in force) and
+// Campos do Jordão's TPAM (sanctioned, collection unconfirmed) are never
+// costs. Ids avoid collisions: "seb" (São Sebastião/Maresias — "mar" is
+// Maracajaú/RN), "olp" (Olímpia — "oli" is Olinda/PE), "cps" (Campinas
+// — "cam" is Camocim/CE). Monte Verde is in Camanducaia-MG and says so.
+async function loadSaoPaulo(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "saopaulo_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of SP_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (!seedDest) continue;
+    const row = seedDestRow(seedDest);
+    const existingDest = await db
+      .select()
+      .from(schema.destinations)
+      .where(eq(schema.destinations.id, destId));
+    if (existingDest.length > 0) {
+      await db.update(schema.destinations).set(row).where(eq(schema.destinations.id, destId));
+    } else {
+      await db.insert(schema.destinations).values(row);
+    }
+    const oldEstabs = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    for (const e of oldEstabs) {
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, e.id));
+    }
+    await db.delete(schema.establishments).where(eq(schema.establishments.destId, destId));
+    await db.delete(schema.hotels).where(eq(schema.hotels.destId, destId));
+    await db.delete(schema.tours).where(eq(schema.tours.destId, destId));
+
+    const hotelRows = (SEED.hotels[destId] ?? []).map((h) => seedHotelRow(destId, h));
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const estabRows = (SEED.establishments[destId] ?? []).map((e) => seedEstabRow(destId, e));
+    const insertedEstabs =
+      estabRows.length > 0 ? await db.insert(schema.establishments).values(estabRows).returning() : [];
+    establishments += insertedEstabs.length;
+    const estabByName = new Map(insertedEstabs.map((e) => [e.name, e]));
+    for (const [key, items] of Object.entries(SEED.menus)) {
+      const [menuDest, estabName] = key.split("|");
+      if (menuDest !== destId || !estabName) continue;
+      const estab = estabByName.get(estabName);
+      if (!estab || items.length === 0) continue;
+      await db.insert(schema.menuItems).values(
+        items.map((m, i) => ({
+          establishmentId: estab.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += items.length;
+    }
+
+    const tourRows = (SEED.tours[destId] ?? []).map((t) => seedTourRow(destId, t));
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "saopaulo_v1", new Date().toISOString());
+  return { loaded: true, destinations: SP_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -2445,6 +2532,7 @@ export const Actions = {
         await loadSergipe(db);
         await loadPiaui(db);
         await loadMaranhao(db);
+        await loadSaoPaulo(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -2549,6 +2637,7 @@ export const Actions = {
       await setSetting(db, "sergipe_v1", new Date().toISOString());
       await setSetting(db, "piaui_v1", new Date().toISOString());
       await setSetting(db, "maranhao_v1", new Date().toISOString());
+      await setSetting(db, "saopaulo_v1", new Date().toISOString());
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
@@ -2825,6 +2914,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadMaranhao(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadSaoPauloBase: defineAction({
+    description:
+      "One-time load of the São Paulo base collected on 12/12/2026 (the first Southeast load: São Paulo capital, Santos, Guarujá, Ilhabela, Ubatuba, São Sebastião/Maresias, Praia Grande/Itanhaém, Campos do Jordão, Monte Verde — a district of Camanducaia-MG, registered honestly as such — Santo Antônio do Pinhal/São Bento do Sapucaí, Holambra, Águas de Lindóia/Serra Negra, Brotas, Olímpia, Aparecida, São Roque, Campinas and Ribeirão Preto: destinations, lodging, restaurants and tours, prices only where published with source and date; Ilhabela TPA R$ 48/car per entry and Ubatuba TPA R$ 13.86/day per car are in force and registered as destination fees, while the Guarujá TPA — created but not in force — and the Campos do Jordão TPAM — sanctioned but with unconfirmed collection — are pendencies only, never costs; Thermas dos Laranjais R$ 189 online / R$ 199 box office and Hot Beach from R$ 180 are in the Olímpia tour texts, and Hot Beach resort rates already include park entry; the closed-since-2016 Museu do Café and Museu Histórico of Ribeirão Preto are not loaded; EUR/USD-only rates were never converted). Guarded by a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadSaoPaulo(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -4953,6 +5072,7 @@ export const Actions = {
           ...SE_PENDENCIAS,
           ...PI_PENDENCIAS,
           ...MA_PENDENCIAS,
+          ...SP_PENDENCIAS,
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),

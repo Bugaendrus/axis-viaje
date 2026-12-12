@@ -15,6 +15,7 @@ import { CE_DEST_MEDIA, CE_DESTINATIONS, CE_ESTABLISHMENTS, CE_HOTELS, CE_HOTELS
 import { SE_DEST_MEDIA, SE_DESTINATIONS, SE_ESTABLISHMENTS, SE_HOTELS, SE_HOTELS_2, SE_HOTELS_3, SE_MENUS, SE_TOURS } from "./seed-se";
 import { PI_DEST_MEDIA, PI_DESTINATIONS, PI_ESTABLISHMENTS, PI_HOTELS, PI_HOTELS_2, PI_HOTELS_3, PI_MENUS, PI_TOURS } from "./seed-pi";
 import { MA_DEST_MEDIA, MA_DESTINATIONS, MA_ESTABLISHMENTS, MA_HOTELS, MA_HOTELS_2, MA_HOTELS_3, MA_MENUS, MA_TOURS } from "./seed-ma";
+import { SP_DEST_MEDIA, SP_DESTINATIONS, SP_ESTABLISHMENTS, SP_ESTABLISHMENTS_2, SP_HOTELS, SP_HOTELS_2, SP_HOTELS_3, SP_MENUS, SP_TOURS, SP_TOURS_2 } from "./seed-sp";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3795,6 +3796,65 @@ SEED.microMacro["ma-barreirinhas"] = "nordeste";
 SEED.microMacro["ma-santo-amaro"] = "nordeste";
 SEED.microMacro["ma-atins"] = "nordeste";
 SEED.microMacro["ma-carolina"] = "nordeste";
+
+// São Paulo base (12/12/2026, see seed-sp.ts): the first Southeast load —
+// capital, Baixada Santista, Litoral Norte e Sul, Mantiqueira, Circuito das
+// Águas, Brotas, Olímpia, Vale do Paraíba, São Roque, Campinas and Ribeirão
+// Preto extend the catalog on a fresh seed. On an already-seeded database
+// the loadSaoPauloBase action applies the same load. All sp-* micros map
+// to the "sudeste" macro (same treatment as "rj-rio"). NOTE: the ids are
+// "seb" for São Sebastião/Maresias ("mar" is Maracajaú/RN), "olp" for
+// Olímpia ("oli" is Olinda/PE) and "cps" for Campinas ("cam" is
+// Camocim/CE). Monte Verde is a district of Camanducaia-MG and its texts
+// say so openly.
+for (const dest of SP_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, SP_HOTELS, SP_HOTELS_2, SP_HOTELS_3);
+Object.assign(SEED.establishments, SP_ESTABLISHMENTS, SP_ESTABLISHMENTS_2);
+Object.assign(SEED.tours, SP_TOURS, SP_TOURS_2);
+for (const [destId, groups] of Object.entries(SP_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, SP_DEST_MEDIA);
+SEED.microLabels["sp-sao-paulo"] = "São Paulo — Capital";
+SEED.microLabels["sp-santos"] = "São Paulo — Santos";
+SEED.microLabels["sp-guaruja"] = "São Paulo — Guarujá";
+SEED.microLabels["sp-ilhabela"] = "São Paulo — Ilhabela";
+SEED.microLabels["sp-ubatuba"] = "São Paulo — Ubatuba";
+SEED.microLabels["sp-sao-sebastiao"] = "São Paulo — São Sebastião e Maresias";
+SEED.microLabels["sp-praia-grande-itanhaem"] = "São Paulo — Praia Grande e Itanhaém";
+SEED.microLabels["sp-campos-do-jordao"] = "São Paulo — Campos do Jordão";
+SEED.microLabels["sp-monte-verde"] = "São Paulo — Monte Verde (Camanducaia-MG)";
+SEED.microLabels["sp-pinhal-sao-bento"] = "São Paulo — Sto. Antônio do Pinhal e S. Bento do Sapucaí";
+SEED.microLabels["sp-holambra"] = "São Paulo — Holambra";
+SEED.microLabels["sp-aguas-serra-negra"] = "São Paulo — Águas de Lindóia e Serra Negra";
+SEED.microLabels["sp-brotas"] = "São Paulo — Brotas";
+SEED.microLabels["sp-olimpia"] = "São Paulo — Olímpia";
+SEED.microLabels["sp-aparecida"] = "São Paulo — Aparecida";
+SEED.microLabels["sp-sao-roque"] = "São Paulo — São Roque";
+SEED.microLabels["sp-ribeirao-preto"] = "São Paulo — Ribeirão Preto";
+SEED.microLabels["sp-campinas"] = "São Paulo — Campinas";
+SEED.microMacro["sp-sao-paulo"] = "sudeste";
+SEED.microMacro["sp-santos"] = "sudeste";
+SEED.microMacro["sp-guaruja"] = "sudeste";
+SEED.microMacro["sp-ilhabela"] = "sudeste";
+SEED.microMacro["sp-ubatuba"] = "sudeste";
+SEED.microMacro["sp-sao-sebastiao"] = "sudeste";
+SEED.microMacro["sp-praia-grande-itanhaem"] = "sudeste";
+SEED.microMacro["sp-campos-do-jordao"] = "sudeste";
+SEED.microMacro["sp-monte-verde"] = "sudeste";
+SEED.microMacro["sp-pinhal-sao-bento"] = "sudeste";
+SEED.microMacro["sp-holambra"] = "sudeste";
+SEED.microMacro["sp-aguas-serra-negra"] = "sudeste";
+SEED.microMacro["sp-brotas"] = "sudeste";
+SEED.microMacro["sp-olimpia"] = "sudeste";
+SEED.microMacro["sp-aparecida"] = "sudeste";
+SEED.microMacro["sp-sao-roque"] = "sudeste";
+SEED.microMacro["sp-ribeirao-preto"] = "sudeste";
+SEED.microMacro["sp-campinas"] = "sudeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
