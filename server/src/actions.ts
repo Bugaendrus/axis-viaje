@@ -29,6 +29,7 @@ import { SP_PENDENCIAS } from "./seed-sp";
 import { RJ_PENDENCIAS } from "./seed-rj";
 import { MG_PENDENCIAS } from "./seed-mg";
 import { ES_PENDENCIAS } from "./seed-es";
+import { RNEXP_DEST_IDS, RNEXP_HOTELS, RNEXP_PENDENCIAS } from "./seed-rn-exp";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2799,6 +2800,61 @@ async function loadEspiritoSanto(db: Db): Promise<{
   return { loaded: true, destinations: ES_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// loadExpansaoRN: PROGRAMA +50 expansion of the five EXISTING Rio
+// Grande do Norte destinations (Natal "nat", Praia da Pipa/Tibau do
+// Sul "pip", São Miguel do Gostoso "gos", Touros "tou", Maracajaú
+// "mar"): 215 new lodgings collected on 12/12/2026 with Google Places
+// as the discovery base. Diária only where published in R$ — 65
+// houses enter "sob consulta"; divergences are recorded side by side
+// on each ficha, never averaged; WhatsApp only where the source
+// explicitly labels it (5 houses). Unlike the state loads this one is
+// INSERT-ONLY: the destinations already exist with curated rows, so
+// nothing is deleted or overwritten (owner edits are preserved) — a
+// house is inserted only when its normalized name (lowercase, no
+// diacritics, non-alphanumerics collapsed) is not already present in
+// that destination; the dedupe also applies within the incoming list.
+// Guarded by the "expansao_rn_v1" settings marker. Touros closed at
+// 22/50 and Maracajaú at 43/50: the municipalities' real commercial
+// supply was exhausted in the sources — never padded. The permanently
+// closed Pousada Barulho do Mar (Maracajaú) is NOT loaded. No hotel
+// photos in this round (rule of the round).
+async function loadExpansaoRN(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+}> {
+  const marker = await getSetting(db, "expansao_rn_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  for (const destId of RNEXP_DEST_IDS) {
+    const existing = await db
+      .select()
+      .from(schema.hotels)
+      .where(eq(schema.hotels.destId, destId));
+    const seen = new Set(existing.map((h) => normalizeName(h.name)));
+    const rows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of RNEXP_HOTELS[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push(seedHotelRow(destId, h));
+    }
+    if (rows.length > 0) await db.insert(schema.hotels).values(rows);
+    hotels += rows.length;
+  }
+  await setSetting(db, "expansao_rn_v1", new Date().toISOString());
+  return { loaded: true, destinations: RNEXP_DEST_IDS.length, hotels };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -2868,6 +2924,7 @@ export const Actions = {
         await loadRioDeJaneiro(db);
         await loadMinasGerais(db);
         await loadEspiritoSanto(db);
+        await loadExpansaoRN(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -2974,6 +3031,7 @@ export const Actions = {
       await setSetting(db, "maranhao_v1", new Date().toISOString());
       await setSetting(db, "saopaulo_v1", new Date().toISOString());
       await setSetting(db, "riodejaneiro_v1", new Date().toISOString());
+      await setSetting(db, "expansao_rn_v1", new Date().toISOString());
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
@@ -3370,6 +3428,30 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadEspiritoSanto(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadExpansaoRNBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Rio Grande do Norte +50 expansion collected on 12/12/2026 (215 new lodgings for the five EXISTING destinations Natal, Praia da Pipa/Tibau do Sul, São Miguel do Gostoso, Touros and Maracajaú, discovered via Google Places; diária only where published in R$ — 65 houses enter 'sob consulta'; divergences recorded side by side on each ficha, never averaged; WhatsApp only where the source explicitly labels it — 5 houses; Touros closed at 22/50 and Maracajaú at 43/50 because the municipalities' real commercial supply was exhausted in the sources, never padded; the permanently closed Pousada Barulho do Mar is NOT loaded; no hotel photos in this round). Nothing is deleted or overwritten: a house is inserted only when its normalized name is not already present in the destination, so owner edits and the curated base rows are preserved. Guarded by a settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadExpansaoRN(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -5497,6 +5579,7 @@ export const Actions = {
           ...RJ_PENDENCIAS,
           ...MG_PENDENCIAS,
           ...ES_PENDENCIAS,
+          ...RNEXP_PENDENCIAS,
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),

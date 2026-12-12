@@ -19,6 +19,7 @@ import { SP_DEST_MEDIA, SP_DESTINATIONS, SP_ESTABLISHMENTS, SP_ESTABLISHMENTS_2,
 import { RJ_DEST_MEDIA, RJ_DESTINATIONS, RJ_ESTABLISHMENTS, RJ_ESTABLISHMENTS_2, RJ_HOTELS, RJ_HOTELS_2, RJ_HOTELS_3, RJ_HOTELS_4, RJ_HOTELS_5, RJ_MENUS, RJ_TOURS, RJ_TOURS_2 } from "./seed-rj";
 import { MG_DEST_MEDIA, MG_DESTINATIONS, MG_ESTABLISHMENTS, MG_ESTABLISHMENTS_2, MG_ESTABLISHMENTS_3, MG_HOTELS, MG_HOTELS_2, MG_HOTELS_3, MG_HOTELS_4, MG_HOTELS_5, MG_HOTELS_6, MG_MENUS, MG_TOURS, MG_TOURS_2, MG_TOURS_3 } from "./seed-mg";
 import { ES_DEST_MEDIA, ES_DESTINATIONS, ES_ESTABLISHMENTS, ES_ESTABLISHMENTS_2, ES_ESTABLISHMENTS_3, ES_HOTELS, ES_HOTELS_2, ES_HOTELS_3, ES_HOTELS_4, ES_HOTELS_5, ES_MENUS, ES_TOURS, ES_TOURS_2, ES_TOURS_3 } from "./seed-es";
+import { RNEXP_HOTELS } from "./seed-rn-exp";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4010,6 +4011,24 @@ SEED.microMacro["es-venda-nova-do-imigrante"] = "sudeste";
 SEED.microMacro["es-itaunas"] = "sudeste";
 SEED.microMacro["es-conceicao-da-barra"] = "sudeste";
 SEED.microMacro["es-sao-mateus"] = "sudeste";
+
+// Expansão RN +50 (12/12/2026) — 215 NEW lodgings for the five EXISTING
+// Rio Grande do Norte destinations (nat, pip, gos, tou, mar), collected
+// with Google Places as the discovery base. The arrays are APPENDED to
+// the destinations' hotel lists, never assigned: the base rows stay
+// untouched. On an already-seeded database the insert-only
+// loadExpansaoRN action applies the same houses with normalized-name
+// dedupe (marker "expansao_rn_v1"). Touros closed at 22/50 and
+// Maracajaú at 43/50 — the municipalities' real commercial supply was
+// exhausted in the sources, never padded with junk, other towns'
+// houses or duplicates. Diária only where published in R$: 65 houses
+// enter "sob consulta" (diaria null). WhatsApp only where the source
+// explicitly labels it (5 houses). The permanently closed Pousada
+// Barulho do Mar (Maracajaú) is NOT loaded. NO hotel photos in this
+// round (rule of the round).
+for (const [destId, hotels] of Object.entries(RNEXP_HOTELS)) {
+  SEED.hotels[destId] = [...(SEED.hotels[destId] ?? []), ...hotels];
+}
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
