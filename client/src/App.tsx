@@ -1887,7 +1887,11 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
           {hotel.endereco && <p className="text-sm text-[var(--dim)]">{hotel.endereco}</p>}
         </div>
         <div className="shrink-0 text-right">
-          <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{hotel.notaAxis.toFixed(1)}</p>
+          {hotel.notaAxis !== null ? (
+            <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{hotel.notaAxis.toFixed(1)}</p>
+          ) : (
+            <p className="font-display text-xl font-bold text-[var(--accent-2)]">Em coleta</p>
+          )}
           <p className="text-xs text-[var(--dim)]">Nota AXIS</p>
         </div>
       </div>

@@ -56,7 +56,7 @@ export interface FieldsMap {
   ownerSetRecordStatus: { token: FieldProps; recordId: FieldProps; status: FieldProps };
   ownerSaveApiKeys: { token: FieldProps; mapbox: FieldProps; googlePlaces: FieldProps; duffel: FieldProps };
   refreshPrices: Record<string, never>;
-  ownerRefreshPlacesRatings: { token: FieldProps; limit: FieldProps; force: FieldProps };
+  ownerRefreshPlacesRatings: { token: FieldProps; limit: FieldProps; force: FieldProps; target: FieldProps };
   savePriceRefresh: { updates: Record<string, FieldProps> };
   ownerExportRailway: { token: FieldProps };
 }
@@ -1055,6 +1055,10 @@ export const FIELDS: FieldsMap = {
     "force": {
       "name": "force",
       "type": "boolean"
+    },
+    "target": {
+      "name": "target",
+      "maxLength": 20
     }
   },
   "savePriceRefresh": {

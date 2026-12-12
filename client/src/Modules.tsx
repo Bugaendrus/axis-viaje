@@ -1167,7 +1167,7 @@ export function ItinerarySection({
               <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
                 <h3 className="font-display text-xl font-semibold">{data.hotel.name}</h3>
                 <p className="text-sm text-[var(--dim)]">
-                  Nota AXIS {data.hotel.notaAxis.toFixed(1)} ·{" "}
+                  Nota AXIS {data.hotel.notaAxis !== null ? data.hotel.notaAxis.toFixed(1) : "em coleta"} ·{" "}
                   {diaria !== null ? `${fmtBRL(diaria)} × ${data.nights} diárias = ${fmtBRL(hotelTotal)}` : "diária a confirmar com a casa"}
                 </p>
               </div>
