@@ -242,6 +242,18 @@ import rjArcGrutaAzulImg from "./assets/rj-arc-gruta-azul.jpg";
 import rjSaqNazarethImg from "./assets/rj-saq-nazareth.jpg";
 import rjAngLopesMendesImg from "./assets/rj-ang-lopes-mendes.jpg";
 import rjAngLopesMendes2Img from "./assets/rj-ang-lopes-mendes2.jpg";
+import mgOupInconfidenciaImg from "./assets/mg-oup-inconfidencia.jpg";
+import mgOupTiradentesImg from "./assets/mg-oup-tiradentes.jpg";
+import mgOupTiradentesMturImg from "./assets/mg-oup-tiradentes-mtur.jpg";
+import mgMnaPracaMinasImg from "./assets/mg-mna-praca-minas.jpg";
+import mgTirMatrizImg from "./assets/mg-tir-matriz.jpg";
+import mgTirMatriz2Img from "./assets/mg-tir-matriz2.jpg";
+import mgSjdMariaFumacaImg from "./assets/mg-sjd-maria-fumaca.jpg";
+import mgSjdSaoFranciscoImg from "./assets/mg-sjd-sao-francisco.jpg";
+import mgPocThermasImg from "./assets/mg-poc-thermas.jpg";
+import mgArxGrandeHotelImg from "./assets/mg-arx-grande-hotel.jpg";
+import mgSloParqueImg from "./assets/mg-slo-parque.jpg";
+import mgCxbParqueImg from "./assets/mg-cxb-parque.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -431,6 +443,18 @@ export const IMAGES: Record<string, string> = {
   "rj-saq-nazareth.jpg": rjSaqNazarethImg,
   "rj-ang-lopes-mendes.jpg": rjAngLopesMendesImg,
   "rj-ang-lopes-mendes2.jpg": rjAngLopesMendes2Img,
+  "mg-oup-inconfidencia.jpg": mgOupInconfidenciaImg,
+  "mg-oup-tiradentes.jpg": mgOupTiradentesImg,
+  "mg-oup-tiradentes-mtur.jpg": mgOupTiradentesMturImg,
+  "mg-mna-praca-minas.jpg": mgMnaPracaMinasImg,
+  "mg-tir-matriz.jpg": mgTirMatrizImg,
+  "mg-tir-matriz2.jpg": mgTirMatriz2Img,
+  "mg-sjd-maria-fumaca.jpg": mgSjdMariaFumacaImg,
+  "mg-sjd-sao-francisco.jpg": mgSjdSaoFranciscoImg,
+  "mg-poc-thermas.jpg": mgPocThermasImg,
+  "mg-arx-grande-hotel.jpg": mgArxGrandeHotelImg,
+  "mg-slo-parque.jpg": mgSloParqueImg,
+  "mg-cxb-parque.jpg": mgCxbParqueImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,
