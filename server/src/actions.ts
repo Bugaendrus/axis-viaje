@@ -19,6 +19,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { ESTAB_COORDS, SEED, type SeedDest, type SeedEstab, type SeedHotel, type SeedTour } from "./seed";
 import { PE_PENDENCIAS } from "./seed-pe";
+import { AL_PENDENCIAS } from "./seed-al";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -259,6 +260,11 @@ function newToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+// Owner-login brute-force guard: after this many wrong passwords in a row,
+// ownerLogin refuses every new attempt for the block window.
+const OWNER_LOGIN_MAX_FAILS = 5;
+const OWNER_LOGIN_BLOCK_MS = 15 * 60 * 1000;
 
 type Db = ReturnType<Ctx["db"]>;
 
@@ -1650,6 +1656,7 @@ async function applyBrandRename(db: Db): Promise<number> {
 // keep their name snapshots, so swapping catalog rows loses no tracking.
 
 const PE_DEST_IDS = ["rec", "oli", "pga", "tam", "nor"] as const;
+const AL_DEST_IDS = ["mco", "mrg", "jap", "mil", "bsm", "pir"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -1846,6 +1853,87 @@ async function loadPernambuco(db: Db): Promise<{
   return { loaded: true, destinations: PE_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// One-time load of the Alagoas base collected on 12/12/2026 (see seed-al.ts):
+// Maceió, Maragogi, Japaratinga, São Miguel dos Milagres, Barra de São
+// Miguel (com Praia do Francês) and Piranhas. Same shape as loadPernambuco:
+// upserts each destination and swaps its catalog rows for the collected
+// base, guarded by the "alagoas_v1" settings marker so owner edits made
+// after the load are never overwritten.
+async function loadAlagoas(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "alagoas_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of AL_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (!seedDest) continue;
+    const row = seedDestRow(seedDest);
+    const existingDest = await db
+      .select()
+      .from(schema.destinations)
+      .where(eq(schema.destinations.id, destId));
+    if (existingDest.length > 0) {
+      await db.update(schema.destinations).set(row).where(eq(schema.destinations.id, destId));
+    } else {
+      await db.insert(schema.destinations).values(row);
+    }
+    const oldEstabs = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    for (const e of oldEstabs) {
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, e.id));
+    }
+    await db.delete(schema.establishments).where(eq(schema.establishments.destId, destId));
+    await db.delete(schema.hotels).where(eq(schema.hotels.destId, destId));
+    await db.delete(schema.tours).where(eq(schema.tours.destId, destId));
+
+    const hotelRows = (SEED.hotels[destId] ?? []).map((h) => seedHotelRow(destId, h));
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const estabRows = (SEED.establishments[destId] ?? []).map((e) => seedEstabRow(destId, e));
+    const insertedEstabs =
+      estabRows.length > 0 ? await db.insert(schema.establishments).values(estabRows).returning() : [];
+    establishments += insertedEstabs.length;
+    const estabByName = new Map(insertedEstabs.map((e) => [e.name, e]));
+    for (const [key, items] of Object.entries(SEED.menus)) {
+      const [menuDest, estabName] = key.split("|");
+      if (menuDest !== destId || !estabName) continue;
+      const estab = estabByName.get(estabName);
+      if (!estab || items.length === 0) continue;
+      await db.insert(schema.menuItems).values(
+        items.map((m, i) => ({
+          establishmentId: estab.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += items.length;
+    }
+
+    const tourRows = (SEED.tours[destId] ?? []).map((t) => seedTourRow(destId, t));
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "alagoas_v1", new Date().toISOString());
+  return { loaded: true, destinations: AL_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -1865,6 +1953,7 @@ export const Actions = {
       if (existing.length > 0) {
         await applyBrandRename(db);
         await loadPernambuco(db);
+        await loadAlagoas(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -1963,6 +2052,7 @@ export const Actions = {
         })),
       );
       await setSetting(db, "pernambuco_v1", new Date().toISOString());
+      await setSetting(db, "alagoas_v1", new Date().toISOString());
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
@@ -2059,6 +2149,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadPernambuco(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadAlagoasBase: defineAction({
+    description:
+      "One-time load of the Alagoas base collected on 12/12/2026 (Maceió, Maragogi, Japaratinga, São Miguel dos Milagres, Barra de São Miguel with Praia do Francês, and Piranhas: destinations, lodging, restaurants and tours, prices only where published with source and date). Guarded by a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadAlagoas(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -3687,14 +3807,21 @@ export const Actions = {
   }),
 
   ownerSetup: defineAction({
-    description: "Creates the owner password the first time (only works while no owner password exists).",
+    description:
+      "Creates the owner password the first time. Permanently blocked once an owner password exists: nobody can redefine the owner from outside.",
     request: z.object({ password: z.string().min(8).max(72) }),
     response: authResponse,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const existing = await getSetting(db, "owner_hash");
       if (existing) {
-        return { ok: false, error: "A senha do proprietário já foi criada. Entre com ela.", token: null, client: null };
+        return {
+          ok: false,
+          error:
+            "Configuração inicial bloqueada: a senha do proprietário já existe. Entre com a senha atual — ela não pode ser redefinida por aqui.",
+          token: null,
+          client: null,
+        };
       }
       await setSetting(db, "owner_hash", await hashPassword(args.password));
       const token = newToken();
@@ -3704,7 +3831,8 @@ export const Actions = {
   }),
 
   ownerLogin: defineAction({
-    description: "Signs the owner in with the owner password and returns an owner session token.",
+    description:
+      "Signs the owner in with the owner password and returns an owner session token. After 5 wrong passwords, new attempts are blocked for 15 minutes.",
     request: z.object({ password: z.string().min(1).max(72) }),
     response: authResponse,
     async handler(ctx, args) {
@@ -3713,9 +3841,47 @@ export const Actions = {
       if (!hash) {
         return { ok: false, error: "A senha do proprietário ainda não foi criada.", token: null, client: null };
       }
-      if (!(await verifyPassword(args.password, hash))) {
-        return { ok: false, error: "Senha do proprietário não confere.", token: null, client: null };
+      // Brute-force guard (settings: owner_login_fails / owner_login_blocked_until).
+      // While blocked, EVERY attempt is refused — even with the right password —
+      // and the block is never extended by new attempts.
+      const now = Date.now();
+      const blockedUntil = Number((await getSetting(db, "owner_login_blocked_until")) ?? "0") || 0;
+      if (blockedUntil > now) {
+        const minutes = Math.max(1, Math.ceil((blockedUntil - now) / 60000));
+        return {
+          ok: false,
+          error: `Muitas tentativas com senha errada. O acesso do proprietário está bloqueado por mais ${minutes} ${minutes === 1 ? "minuto" : "minutos"}. Tente de novo depois.`,
+          token: null,
+          client: null,
+        };
       }
+      if (blockedUntil > 0) {
+        // Block expired: start counting from zero again.
+        await setSetting(db, "owner_login_blocked_until", "0");
+        await setSetting(db, "owner_login_fails", "0");
+      }
+      if (!(await verifyPassword(args.password, hash))) {
+        const fails = (Number((await getSetting(db, "owner_login_fails")) ?? "0") || 0) + 1;
+        if (fails >= OWNER_LOGIN_MAX_FAILS) {
+          await setSetting(db, "owner_login_blocked_until", String(now + OWNER_LOGIN_BLOCK_MS));
+          await setSetting(db, "owner_login_fails", "0");
+          return {
+            ok: false,
+            error: `Senha do proprietário não confere. Foram ${OWNER_LOGIN_MAX_FAILS} tentativas erradas seguidas — o acesso do proprietário fica bloqueado por 15 minutos.`,
+            token: null,
+            client: null,
+          };
+        }
+        await setSetting(db, "owner_login_fails", String(fails));
+        return {
+          ok: false,
+          error: `Senha do proprietário não confere. Tentativa ${fails} de ${OWNER_LOGIN_MAX_FAILS}: depois de ${OWNER_LOGIN_MAX_FAILS} erros seguidos, o acesso fica bloqueado por 15 minutos.`,
+          token: null,
+          client: null,
+        };
+      }
+      await setSetting(db, "owner_login_fails", "0");
+      await setSetting(db, "owner_login_blocked_until", "0");
       const token = newToken();
       await setSetting(db, "owner_token", token);
       return { ok: true, error: null, token, client: null };
@@ -4136,6 +4302,7 @@ export const Actions = {
         funnel,
         pendencias: [
           ...PE_PENDENCIAS,
+          ...AL_PENDENCIAS,
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),
@@ -4444,16 +4611,23 @@ export const Actions = {
 
   ownerSaveApiKeys: defineAction({
     description:
-      "Owner-only: stores API keys (Mapbox, Google Places, Duffel) in the server settings so actions can use them; the keys are never returned to any client.",
+      "Owner-only: stores API keys (Mapbox, Google Places, Duffel) in the server settings so actions can use them; the keys are never returned to any client. The response carries only which keys are now configured (presence), so the Owner Area can show the updated status immediately.",
     request: z.object({
       token: z.string().max(200),
       mapbox: z.string().max(400),
       googlePlaces: z.string().max(400),
       duffel: z.string().max(400),
     }),
-    response: okResponse,
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      apiKeys: z.object({ mapbox: z.boolean(), googlePlaces: z.boolean(), duffel: z.boolean() }),
+    }),
     async handler(ctx, args) {
-      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Sessão do proprietário inválida." };
+      const noneConfigured = { mapbox: false, googlePlaces: false, duffel: false };
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Sessão do proprietário inválida. Entre de novo para salvar as chaves.", apiKeys: noneConfigured };
+      }
       const db = ctx.db<typeof schema>();
       const pairs: [string, string][] = [
         ["apikey_mapbox", args.mapbox],
@@ -4464,7 +4638,15 @@ export const Actions = {
         if (value.trim()) await setSetting(db, key, value.trim());
       }
       ctx.invalidateQueries();
-      return { ok: true, error: null };
+      return {
+        ok: true,
+        error: null,
+        apiKeys: {
+          mapbox: (await getSetting(db, "apikey_mapbox")) !== null,
+          googlePlaces: (await getSetting(db, "apikey_google_places")) !== null,
+          duffel: (await getSetting(db, "apikey_duffel")) !== null,
+        },
+      };
     },
   }),
 

@@ -9,6 +9,7 @@
 // owner edits own the rows.
 
 import { PE_DESTINATIONS, PE_DEST_MEDIA, PE_ESTABLISHMENTS, PE_HOTELS, PE_MENUS, PE_TOURS } from "./seed-pe";
+import { AL_DEST_MEDIA, AL_DESTINATIONS, AL_ESTABLISHMENTS, AL_HOTELS, AL_HOTELS_2, AL_MENUS, AL_TOURS } from "./seed-al";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3609,6 +3610,35 @@ SEED.microLabels["pe-tamandare"] = "Pernambuco — Tamandaré e Carneiros";
 SEED.microMacro["pe-olinda"] = "nordeste";
 SEED.microMacro["pe-porto-galinhas"] = "nordeste";
 SEED.microMacro["pe-tamandare"] = "nordeste";
+
+// Alagoas base (12/12/2026, see seed-al.ts): Maceió, Maragogi, Japaratinga,
+// São Miguel dos Milagres, Barra de São Miguel (com Praia do Francês) and
+// Piranhas extend the catalog on a fresh seed. On an already-seeded
+// database the loadAlagoasBase action applies the same load.
+for (const dest of AL_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, AL_HOTELS, AL_HOTELS_2);
+Object.assign(SEED.establishments, AL_ESTABLISHMENTS);
+Object.assign(SEED.tours, AL_TOURS);
+for (const [destId, groups] of Object.entries(AL_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, AL_DEST_MEDIA);
+SEED.microLabels["al-maceio"] = "Alagoas — Maceió";
+SEED.microLabels["al-maragogi"] = "Alagoas — Maragogi";
+SEED.microLabels["al-japaratinga"] = "Alagoas — Japaratinga";
+SEED.microLabels["al-milagres"] = "Alagoas — São Miguel dos Milagres";
+SEED.microLabels["al-barra"] = "Alagoas — Barra de São Miguel";
+SEED.microLabels["al-piranhas"] = "Alagoas — Piranhas";
+SEED.microMacro["al-maceio"] = "nordeste";
+SEED.microMacro["al-maragogi"] = "nordeste";
+SEED.microMacro["al-japaratinga"] = "nordeste";
+SEED.microMacro["al-milagres"] = "nordeste";
+SEED.microMacro["al-barra"] = "nordeste";
+SEED.microMacro["al-piranhas"] = "nordeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
