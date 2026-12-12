@@ -16,6 +16,7 @@ import { SE_DEST_MEDIA, SE_DESTINATIONS, SE_ESTABLISHMENTS, SE_HOTELS, SE_HOTELS
 import { PI_DEST_MEDIA, PI_DESTINATIONS, PI_ESTABLISHMENTS, PI_HOTELS, PI_HOTELS_2, PI_HOTELS_3, PI_MENUS, PI_TOURS } from "./seed-pi";
 import { MA_DEST_MEDIA, MA_DESTINATIONS, MA_ESTABLISHMENTS, MA_HOTELS, MA_HOTELS_2, MA_HOTELS_3, MA_MENUS, MA_TOURS } from "./seed-ma";
 import { SP_DEST_MEDIA, SP_DESTINATIONS, SP_ESTABLISHMENTS, SP_ESTABLISHMENTS_2, SP_HOTELS, SP_HOTELS_2, SP_HOTELS_3, SP_MENUS, SP_TOURS, SP_TOURS_2 } from "./seed-sp";
+import { RJ_DEST_MEDIA, RJ_DESTINATIONS, RJ_ESTABLISHMENTS, RJ_ESTABLISHMENTS_2, RJ_HOTELS, RJ_HOTELS_2, RJ_HOTELS_3, RJ_HOTELS_4, RJ_HOTELS_5, RJ_MENUS, RJ_TOURS, RJ_TOURS_2 } from "./seed-rj";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3855,6 +3856,56 @@ SEED.microMacro["sp-aparecida"] = "sudeste";
 SEED.microMacro["sp-sao-roque"] = "sudeste";
 SEED.microMacro["sp-ribeirao-preto"] = "sudeste";
 SEED.microMacro["sp-campinas"] = "sudeste";
+
+// Rio de Janeiro base (12/12/2026, see seed-rj.ts): the second Southeast
+// load — capital, Niterói, Região dos Lagos (Búzios, Cabo Frio, Arraial
+// do Cabo, Saquarema, Rio das Ostras), Serra (Petrópolis, Teresópolis,
+// Nova Friburgo) and Costa Verde (Paraty, Angra/Ilha Grande, Penedo/
+// Itatiaia, Visconde de Mauá). The capital REUSES the pre-existing "rio"
+// destination (replace-by-id below refreshes its row; its hotels/
+// establishments/tours are replaced by the curated base). On an
+// already-seeded database the loadRioDeJaneiroBase action applies the
+// same load. All rj-* micros map to the "sudeste" macro ("rj-rio"
+// already did). NOTE the ids: "arc" for Arraial do Cabo ("arr" is
+// Arraial d'Ajuda/BA) and "saq" for Saquarema ("sac" was already taken).
+for (const dest of RJ_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, RJ_HOTELS, RJ_HOTELS_2, RJ_HOTELS_3, RJ_HOTELS_4, RJ_HOTELS_5);
+Object.assign(SEED.establishments, RJ_ESTABLISHMENTS, RJ_ESTABLISHMENTS_2);
+Object.assign(SEED.tours, RJ_TOURS, RJ_TOURS_2);
+for (const [destId, groups] of Object.entries(RJ_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, RJ_DEST_MEDIA);
+SEED.microLabels["rj-niteroi"] = "Rio de Janeiro — Niterói";
+SEED.microLabels["rj-buzios"] = "Rio de Janeiro — Búzios";
+SEED.microLabels["rj-cabo-frio"] = "Rio de Janeiro — Cabo Frio";
+SEED.microLabels["rj-arraial-do-cabo"] = "Rio de Janeiro — Arraial do Cabo";
+SEED.microLabels["rj-saquarema"] = "Rio de Janeiro — Saquarema";
+SEED.microLabels["rj-rio-das-ostras"] = "Rio de Janeiro — Rio das Ostras";
+SEED.microLabels["rj-petropolis"] = "Rio de Janeiro — Petrópolis";
+SEED.microLabels["rj-teresopolis"] = "Rio de Janeiro — Teresópolis";
+SEED.microLabels["rj-nova-friburgo"] = "Rio de Janeiro — Nova Friburgo";
+SEED.microLabels["rj-paraty"] = "Rio de Janeiro — Paraty";
+SEED.microLabels["rj-angra-ilha-grande"] = "Rio de Janeiro — Angra dos Reis e Ilha Grande";
+SEED.microLabels["rj-penedo-itatiaia"] = "Rio de Janeiro — Penedo e Itatiaia";
+SEED.microLabels["rj-visconde-de-maua"] = "Rio de Janeiro — Visconde de Mauá";
+SEED.microMacro["rj-niteroi"] = "sudeste";
+SEED.microMacro["rj-buzios"] = "sudeste";
+SEED.microMacro["rj-cabo-frio"] = "sudeste";
+SEED.microMacro["rj-arraial-do-cabo"] = "sudeste";
+SEED.microMacro["rj-saquarema"] = "sudeste";
+SEED.microMacro["rj-rio-das-ostras"] = "sudeste";
+SEED.microMacro["rj-petropolis"] = "sudeste";
+SEED.microMacro["rj-teresopolis"] = "sudeste";
+SEED.microMacro["rj-nova-friburgo"] = "sudeste";
+SEED.microMacro["rj-paraty"] = "sudeste";
+SEED.microMacro["rj-angra-ilha-grande"] = "sudeste";
+SEED.microMacro["rj-penedo-itatiaia"] = "sudeste";
+SEED.microMacro["rj-visconde-de-maua"] = "sudeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address

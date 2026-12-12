@@ -26,6 +26,7 @@ import { SE_PENDENCIAS } from "./seed-se";
 import { PI_PENDENCIAS } from "./seed-pi";
 import { MA_PENDENCIAS } from "./seed-ma";
 import { SP_PENDENCIAS } from "./seed-sp";
+import { RJ_PENDENCIAS } from "./seed-rj";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -1735,6 +1736,7 @@ const SE_DEST_IDS = ["aju", "bar", "sac", "scr", "can"] as const;
 const PI_DEST_IDS = ["phb", "bgr", "lco", "the"] as const;
 const MA_DEST_IDS = ["slz", "alc", "brr", "sam", "ati", "crl"] as const;
 const SP_DEST_IDS = ["sao", "san", "gua", "ilh", "uba", "seb", "pgr", "cjo", "mve", "sap", "hol", "lin", "bro", "olp", "apa", "srq", "rib", "cps"] as const;
+const RJ_DEST_IDS = ["rio", "nit", "buz", "cfr", "arc", "saq", "rdo", "pet", "ter", "nfr", "par", "ang", "pen", "mau"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -2507,6 +2509,94 @@ async function loadSaoPaulo(db: Db): Promise<{
   return { loaded: true, destinations: SP_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// loadRioDeJaneiro: upserts each destination and swaps its catalog rows
+// for the collected base, guarded by the "riodejaneiro_v1" settings
+// marker so owner edits made after the load are never overwritten. The
+// capital REUSES the pre-existing "rio" destination — its row is
+// refreshed and its hotels/establishments/tours are replaced by the
+// curated base; no second Rio destination is ever created. Arraial do
+// Cabo's marina tariff (R$ 15/use, Lei nº 2.700/2025, in force since
+// 15/12/2025) is the destination's taxaUnica; the Ilha Grande TTS
+// (suspended since 11/11/2026), Paraty's TPAM (a bill only) and the
+// capital's Taxa VIA Sustentável (approved, unsanctioned) are NEVER
+// costs — alerts/pendencies only. Ids avoid collisions: "arc" (Arraial
+// do Cabo — "arr" is Arraial d'Ajuda/BA), "saq" (Saquarema — "sac" is
+// taken in Sergipe).
+async function loadRioDeJaneiro(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "riodejaneiro_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of RJ_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (!seedDest) continue;
+    const row = seedDestRow(seedDest);
+    const existingDest = await db
+      .select()
+      .from(schema.destinations)
+      .where(eq(schema.destinations.id, destId));
+    if (existingDest.length > 0) {
+      await db.update(schema.destinations).set(row).where(eq(schema.destinations.id, destId));
+    } else {
+      await db.insert(schema.destinations).values(row);
+    }
+    const oldEstabs = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    for (const e of oldEstabs) {
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, e.id));
+    }
+    await db.delete(schema.establishments).where(eq(schema.establishments.destId, destId));
+    await db.delete(schema.hotels).where(eq(schema.hotels.destId, destId));
+    await db.delete(schema.tours).where(eq(schema.tours.destId, destId));
+
+    const hotelRows = (SEED.hotels[destId] ?? []).map((h) => seedHotelRow(destId, h));
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const estabRows = (SEED.establishments[destId] ?? []).map((e) => seedEstabRow(destId, e));
+    const insertedEstabs =
+      estabRows.length > 0 ? await db.insert(schema.establishments).values(estabRows).returning() : [];
+    establishments += insertedEstabs.length;
+    const estabByName = new Map(insertedEstabs.map((e) => [e.name, e]));
+    for (const [key, items] of Object.entries(SEED.menus)) {
+      const [menuDest, estabName] = key.split("|");
+      if (menuDest !== destId || !estabName) continue;
+      const estab = estabByName.get(estabName);
+      if (!estab || items.length === 0) continue;
+      await db.insert(schema.menuItems).values(
+        items.map((m, i) => ({
+          establishmentId: estab.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += items.length;
+    }
+
+    const tourRows = (SEED.tours[destId] ?? []).map((t) => seedTourRow(destId, t));
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "riodejaneiro_v1", new Date().toISOString());
+  return { loaded: true, destinations: RJ_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -2533,6 +2623,7 @@ export const Actions = {
         await loadPiaui(db);
         await loadMaranhao(db);
         await loadSaoPaulo(db);
+        await loadRioDeJaneiro(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -2638,6 +2729,7 @@ export const Actions = {
       await setSetting(db, "piaui_v1", new Date().toISOString());
       await setSetting(db, "maranhao_v1", new Date().toISOString());
       await setSetting(db, "saopaulo_v1", new Date().toISOString());
+      await setSetting(db, "riodejaneiro_v1", new Date().toISOString());
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
@@ -2944,6 +3036,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadSaoPaulo(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadRioDeJaneiroBase: defineAction({
+    description:
+      "One-time load of the Rio de Janeiro base collected on 12/12/2026 (the second Southeast load: the capital — reusing the pre-existing Rio destination, never duplicating it — Niterói, Búzios, Cabo Frio, Arraial do Cabo, Saquarema, Rio das Ostras, Petrópolis, Teresópolis, Nova Friburgo, Paraty, Angra dos Reis/Ilha Grande, Penedo/Itatiaia and Visconde de Mauá: destinations, lodging, restaurants and tours, prices only where published with source and date; most Serra/Costa Verde, capital and all Saquarema rates are unpublished in R$ and enter as 'sob consulta', and EUR/USD/ZAR figures were never converted; Arraial's marina tariff R$ 15/use (Lei nº 2.700/2025, in force since 15/12/2025) is a destination fee, boat disembarkation at Prainhas is suspended by ICMBio since jul/2026, the official Ilha Grande crossing is Barcas Rio at R$ 20.50/leg, the Ilha Grande TTS is suspended since 11/11/2026, Paraty's TPAM is only a bill and the capital's Taxa VIA Sustentável is approved but unsanctioned — none of the last three is ever a cost; Cristo train fares R$ 134 × R$ 139 stay side by side, Bondinho from R$ 205 (Brazilians R$ 160, RJ residents R$ 89), PARNASO Teresópolis is temporarily free, Itatiaia's Parquetur table is R$ 46/23 and Museu Imperial is R$ 10/5 free on Sundays; the closed Satyricon Búzios, the replaced CCR Barcas operator and the invalid Accio Saquarema data are not loaded). Guarded by a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadRioDeJaneiro(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -5073,6 +5195,7 @@ export const Actions = {
           ...PI_PENDENCIAS,
           ...MA_PENDENCIAS,
           ...SP_PENDENCIAS,
+          ...RJ_PENDENCIAS,
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),
