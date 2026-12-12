@@ -6,6 +6,21 @@ import logoLockupImg from "./assets/logo-lockup.webp";
 import logoSymbolImg from "./assets/logo-symbol.webp";
 import logoSymbol512 from "./assets/logo-symbol-512.png";
 import logoSymbol180 from "./assets/logo-symbol-180.png";
+import recifeImg from "./assets/recife.jpg";
+import jpaTambauImg from "./assets/jpa-tambau.jpg";
+import jpaOrlaImg from "./assets/jpa-orla.jpg";
+import natalImg from "./assets/natal.jpg";
+import pipaImg from "./assets/pipa.jpg";
+import gostosoImg from "./assets/gostoso.jpg";
+import tourosImg from "./assets/touros.jpg";
+import maracajauImg from "./assets/maracajau.jpg";
+import noronhaImg from "./assets/noronha.jpg";
+import gramadoImg from "./assets/gramado.jpg";
+import buenosairesImg from "./assets/buenosaires.jpg";
+import lencoisImg from "./assets/lencois.jpg";
+import rioImg from "./assets/rio.jpg";
+import chapadaImg from "./assets/chapada.jpg";
+import manausImg from "./assets/manaus.jpg";
 
 // Official Axis Viaje logomark (chosen by the owner): golden compass with a
 // route arc, rising sun and waves on dark navy, AXIS VIAJE in golden serif.
@@ -62,19 +77,6 @@ export function BrandFooter() {
     </footer>
   );
 }
-import recifeImg from "./assets/recife.jpg";
-import natalImg from "./assets/natal.jpg";
-import pipaImg from "./assets/pipa.jpg";
-import gostosoImg from "./assets/gostoso.jpg";
-import tourosImg from "./assets/touros.jpg";
-import maracajauImg from "./assets/maracajau.jpg";
-import noronhaImg from "./assets/noronha.jpg";
-import gramadoImg from "./assets/gramado.jpg";
-import buenosairesImg from "./assets/buenosaires.jpg";
-import lencoisImg from "./assets/lencois.jpg";
-import rioImg from "./assets/rio.jpg";
-import chapadaImg from "./assets/chapada.jpg";
-import manausImg from "./assets/manaus.jpg";
 
 import recMarcoZeroImg from "./assets/rec-marco-zero.jpg";
 import recBoaViagemImg from "./assets/rec-boa-viagem.jpg";
@@ -105,6 +107,29 @@ import norMorroDoPicoImg from "./assets/nor-morro-do-pico.jpg";
 import norAtalaiaImg from "./assets/nor-atalaia.jpg";
 import norConceicaoImg from "./assets/nor-conceicao.jpg";
 
+import alMcoCoraisImg from "./assets/al-mco-corais.jpg";
+import alMcoJangadasImg from "./assets/al-mco-jangadas.jpg";
+import alMcoJatiucaImg from "./assets/al-mco-jatiuca.jpg";
+import alMcoCatedralImg from "./assets/al-mco-catedral.jpg";
+import alMcoMiranteImg from "./assets/al-mco-mirante.jpg";
+import alMcoPontalImg from "./assets/al-mco-pontal.jpg";
+import alMrgAntunesImg from "./assets/al-mrg-antunes.jpg";
+import alMrgAntunes2Img from "./assets/al-mrg-antunes-2.jpg";
+import alMrgBurgalhauImg from "./assets/al-mrg-burgalhau.jpg";
+import alMrgMarImg from "./assets/al-mrg-mar.jpg";
+import alJapBoqueiraoImg from "./assets/al-jap-boqueirao.jpg";
+import alJapTaborImg from "./assets/al-jap-tabor.jpg";
+import alJapPontalImg from "./assets/al-jap-pontal.jpg";
+import alMilPortoDaRuaImg from "./assets/al-mil-porto-da-rua.jpg";
+import alMilMarceneiroImg from "./assets/al-mil-marceneiro.jpg";
+import alMilToqueImg from "./assets/al-mil-toque.jpg";
+import alMilPeixeBoiImg from "./assets/al-mil-peixe-boi.jpg";
+import alBsmOrlaImg from "./assets/al-bsm-orla.jpg";
+import alBsmFrancesImg from "./assets/al-bsm-frances.jpg";
+import alBsmFrances2Img from "./assets/al-bsm-frances-2.jpg";
+import alPirRioImg from "./assets/al-pir-rio.jpg";
+import alPirXingoImg from "./assets/al-pir-xingo.jpg";
+
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
 import dunasGenipabuImg from "./assets/tours/dunas-genipabu.jpg";
@@ -115,6 +140,8 @@ import parrachosMaracajauImg from "./assets/tours/parrachos-maracajau.jpg";
 
 export const IMAGES: Record<string, string> = {
   "hero.jpg": heroImg,
+  "jpa-tambau.jpg": jpaTambauImg,
+  "jpa-orla.jpg": jpaOrlaImg,
   "recife.jpg": recifeImg,
   "natal.jpg": natalImg,
   "pipa.jpg": pipaImg,
@@ -156,6 +183,28 @@ export const IMAGES: Record<string, string> = {
   "nor-morro-do-pico.jpg": norMorroDoPicoImg,
   "nor-atalaia.jpg": norAtalaiaImg,
   "nor-conceicao.jpg": norConceicaoImg,
+  "al-mco-corais.jpg": alMcoCoraisImg,
+  "al-mco-jangadas.jpg": alMcoJangadasImg,
+  "al-mco-jatiuca.jpg": alMcoJatiucaImg,
+  "al-mco-catedral.jpg": alMcoCatedralImg,
+  "al-mco-mirante.jpg": alMcoMiranteImg,
+  "al-mco-pontal.jpg": alMcoPontalImg,
+  "al-mrg-antunes.jpg": alMrgAntunesImg,
+  "al-mrg-antunes-2.jpg": alMrgAntunes2Img,
+  "al-mrg-burgalhau.jpg": alMrgBurgalhauImg,
+  "al-mrg-mar.jpg": alMrgMarImg,
+  "al-jap-boqueirao.jpg": alJapBoqueiraoImg,
+  "al-jap-tabor.jpg": alJapTaborImg,
+  "al-jap-pontal.jpg": alJapPontalImg,
+  "al-mil-porto-da-rua.jpg": alMilPortoDaRuaImg,
+  "al-mil-marceneiro.jpg": alMilMarceneiroImg,
+  "al-mil-toque.jpg": alMilToqueImg,
+  "al-mil-peixe-boi.jpg": alMilPeixeBoiImg,
+  "al-bsm-orla.jpg": alBsmOrlaImg,
+  "al-bsm-frances.jpg": alBsmFrancesImg,
+  "al-bsm-frances-2.jpg": alBsmFrances2Img,
+  "al-pir-rio.jpg": alPirRioImg,
+  "al-pir-xingo.jpg": alPirXingoImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,

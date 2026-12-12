@@ -77,6 +77,24 @@ export function App() {
   const accountRef = useRef<HTMLDivElement>(null);
   const hotelsRef = useRef<HTMLDivElement>(null);
   const routeRef = useRef<HTMLDivElement>(null);
+
+  // Discreet owner route (owner decision, 12/12/2026): the Owner Area has NO
+  // visible entry point anywhere in the public interface — no button, link
+  // or mention. It renders only when the app is opened with the hash
+  // #/interno-axis; the owner password and all server-side protections stay
+  // exactly as they were. Closing it also clears the hash from the address.
+  const [internoAxis, setInternoAxis] = useState<boolean>(
+    () => typeof window !== "undefined" && window.location.hash === "#/interno-axis",
+  );
+  useEffect(() => {
+    const onHash = () => setInternoAxis(window.location.hash === "#/interno-axis");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const closeInternoAxis = () => {
+    setInternoAxis(false);
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  };
   // "Ir agora" from any card: prefill the route destination and scroll to it.
   const [goNowRequest, setGoNowRequest] = useState<{
     text: string;
@@ -169,7 +187,9 @@ export function App() {
 
         <AirportSection />
 
-        <OwnerSection ownerConfigured={catalog.data?.ownerConfigured ?? false} />
+        {internoAxis && (
+          <OwnerSection ownerConfigured={catalog.data?.ownerConfigured ?? false} onClose={closeInternoAxis} />
+        )}
 
         <BrandFooter />
       </main>

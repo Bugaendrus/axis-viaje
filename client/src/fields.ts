@@ -47,6 +47,7 @@ export interface FieldsMap {
   ownerDeleteTour: { token: FieldProps; id: FieldProps };
   ownerSaveEstablishment: { token: FieldProps; id: FieldProps; destId: FieldProps; name: FieldProps; tipo: FieldProps; rExt: FieldProps; nAval: FieldProps; fonteNota: FieldProps; ticket: FieldProps; parceiro: FieldProps; voucher: FieldProps; fluxo: FieldProps; pq: FieldProps; site: FieldProps; whats: FieldProps; tel: FieldProps; email: FieldProps; endereco: FieldProps; lat: FieldProps; lon: FieldProps; cardapioFonte: FieldProps; cardapioUrl: FieldProps; mediaText: FieldProps };
   loadPernambucoBase: Record<string, never>;
+  loadAlagoasBase: Record<string, never>;
   suggestLocalities: { query: FieldProps };
   nearbyRestaurants: { lat: FieldProps; lon: FieldProps; placeText: FieldProps; radiusKm: FieldProps; ticketBand: FieldProps };
   ownerDeleteEstablishment: { token: FieldProps; id: FieldProps };
@@ -64,6 +65,7 @@ export const FIELDS: FieldsMap = {
   "loadToursMenus": {},
   "loadJpaBase": {},
   "loadPernambucoBase": {},
+  "loadAlagoasBase": {},
   "suggestLocalities": {
     "query": { "name": "query", "minLength": 2, "maxLength": 80, "required": true }
   },

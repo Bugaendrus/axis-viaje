@@ -28,8 +28,12 @@ const REFRESH_TEXT = {
   slow: "A atualização está demorando mais que o normal.",
 };
 
-export function OwnerSection({ ownerConfigured }: { ownerConfigured: boolean }) {
-  const [open, setOpen] = useState(false);
+// Rendered ONLY through the discreet route (#/interno-axis) — there is no
+// public button, link or mention of this area anywhere in the app (owner
+// decision, 12/12/2026). The section mounts already open on the password
+// screen; the password and every server-side protection are unchanged.
+export function OwnerSection({ ownerConfigured, onClose }: { ownerConfigured: boolean; onClose?: () => void }) {
+  const [open, setOpen] = useState(true);
   const [token, setToken] = useState<string | null>(() => getOwnerToken());
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -64,20 +68,7 @@ export function OwnerSection({ ownerConfigured }: { ownerConfigured: boolean }) 
     setToken(res.token);
   }
 
-  if (!open) {
-    return (
-      <section className="border-t border-[var(--border)] pt-6">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="text-sm font-medium text-[var(--dim)] underline decoration-[var(--accent)] underline-offset-4"
-        >
-          Área do Proprietário
-        </button>
-        <p className="mt-1 text-xs text-[var(--dim)]">Gestão interna da Axis Viaje: cadastros, indicações, cálculo das notas e avaliação do negócio.</p>
-      </section>
-    );
-  }
+  if (!open) return null;
 
   return (
     <section className="rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-5">
@@ -122,12 +113,26 @@ export function OwnerSection({ ownerConfigured }: { ownerConfigured: boolean }) 
             <GoldButton type="submit" disabled={setup.isPending || login.isPending || password.length < (ownerConfigured ? 1 : 8)}>
               {ownerConfigured ? "Entrar" : "Criar senha e entrar"}
             </GoldButton>
-            <GhostButton onClick={() => setOpen(false)}>Fechar</GhostButton>
+            <GhostButton
+              onClick={() => {
+                setOpen(false);
+                onClose?.();
+              }}
+            >
+              Fechar
+            </GhostButton>
           </div>
           {token !== null && data.data && !data.data.ok && (
             <p role="alert" className="mt-3 text-sm text-[var(--bad)]">A sessão do proprietário expirou. Entre de novo.</p>
           )}
           {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
+          {ownerConfigured && (
+            <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
+              Proteção ativa: esta área só abre com a senha do proprietário, verificada no servidor. A configuração
+              inicial está bloqueada desde que a senha foi criada — ninguém redefine o proprietário por fora. Depois
+              de 5 senhas erradas seguidas, novas tentativas ficam bloqueadas por 15 minutos.
+            </p>
+          )}
         </form>
       ) : (
         <div>
@@ -153,7 +158,13 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["ownerData"] });
   const [keys, setKeys] = useState({ mapbox: "", googlePlaces: "", duffel: "" });
-  const [keysMsg, setKeysMsg] = useState<string | null>(null);
+  // Status shown beside each key field: starts from the server data and is
+  // replaced by the save response the moment the owner saves, so the new
+  // status is visible on the spot, without leaving the page.
+  const [keysStatus, setKeysStatus] = useState<{ mapbox: boolean; googlePlaces: boolean; duffel: boolean } | null>(null);
+  const [keysSaved, setKeysSaved] = useState(false);
+  const [keysError, setKeysError] = useState<string | null>(null);
+  const apiKeyStatus = keysStatus ?? data.apiKeys;
 
   const refresh = useMutation({
     mutationFn: () => api.refreshPrices({}),
@@ -178,12 +189,22 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
     onSettled: invalidate,
   });
   const saveKeys = useMutation({
-    mutationFn: () => api.ownerSaveApiKeys({ token, ...keys }),
+    mutationFn: async () => await api.ownerSaveApiKeys({ token, ...keys }),
     onSuccess: (res) => {
-      setKeysMsg(res.ok ? "Chaves guardadas no servidor. Elas nunca aparecem na página do cliente." : res.error);
+      if (!res.ok) {
+        setKeysSaved(false);
+        setKeysError(res.error ?? "Não foi possível salvar as chaves agora. Tente de novo.");
+        return;
+      }
+      setKeysStatus(res.apiKeys);
+      setKeysSaved(true);
+      setKeysError(null);
       setKeys({ mapbox: "", googlePlaces: "", duffel: "" });
     },
-    onError: () => setKeysMsg("Não foi possível guardar as chaves agora."),
+    onError: () => {
+      setKeysSaved(false);
+      setKeysError("Não foi possível salvar as chaves agora. Confira a conexão e tente de novo.");
+    },
     onSettled: invalidate,
   });
 
@@ -197,6 +218,15 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
 
   return (
     <div className="space-y-10">
+      {/* Security of the owner access — what protects this area */}
+      <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-4 text-sm leading-relaxed text-[var(--dim)]">
+        <strong className="text-[var(--text)]">Segurança do acesso do proprietário:</strong> esta área só abre com a
+        sua senha, verificada no servidor a cada entrada. A configuração inicial está{" "}
+        <strong className="text-[var(--text)]">bloqueada</strong> desde que a senha foi criada — ninguém redefine o
+        proprietário por fora. Depois de <strong className="text-[var(--text)]">5 senhas erradas seguidas</strong>,
+        novas tentativas de entrar ficam <strong className="text-[var(--text)]">bloqueadas por 15 minutos</strong>.
+      </div>
+
       {/* Acessos e conversão */}
       <div>
         <h3 className="font-display mb-3 text-xl font-semibold">Acessos e conversão</h3>
@@ -522,31 +552,92 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
       {/* API keys — server-side only */}
       <div>
         <h3 className="font-display mb-3 text-xl font-semibold">Chaves de API (guardadas no servidor)</h3>
-        <p className="mb-3 text-sm text-[var(--dim)]">
-          As chaves ficam no servidor e são usadas só pelas ações do app — nunca são enviadas à página do cliente. Preencha apenas as que você já contratou; em branco, nada muda.
-          Status atual: Mapbox {data.apiKeys.mapbox ? "configurada" : "não configurada"} · Google Places {data.apiKeys.googlePlaces ? "configurada" : "não configurada"} · Duffel {data.apiKeys.duffel ? "configurada" : "não configurada"}.
-          Enquanto não há chaves, rotas e geocodificação usam OpenStreetMap/OSRM (gratuitos) e os preços usam os snapshots coletados.
+        <p className="mb-4 text-sm leading-relaxed text-[var(--dim)]">
+          Cole a chave no campo dela e toque no botão dourado <strong className="text-[var(--text)]">“Salvar chaves”</strong>,
+          logo abaixo dos campos — sem esse toque, nada é gravado. O selo ao lado de cada campo mostra se a chave já está
+          configurada. As chaves ficam só no servidor e nunca aparecem na página do cliente; campo em branco não apaga a
+          chave já guardada. Enquanto não há chaves, rotas e geocodificação usam OpenStreetMap/OSRM (gratuitos) e os
+          preços usam os snapshots coletados.
         </p>
         <form
-          className="grid gap-4 sm:grid-cols-3"
+          className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
+            setKeysSaved(false);
+            if (!keys.mapbox.trim() && !keys.googlePlaces.trim() && !keys.duffel.trim()) {
+              setKeysError("Nenhuma chave nova foi colada. Cole a chave no campo dela e toque em Salvar chaves.");
+              return;
+            }
+            setKeysError(null);
             saveKeys.mutate();
           }}
         >
-          <Field label="Mapbox (mapas e rotas)">
-            <input {...FIELDS.ownerSaveApiKeys.mapbox} className={inputCls} type="password" autoComplete="off" value={keys.mapbox} onChange={(e) => setKeys({ ...keys, mapbox: e.target.value })} aria-label="Chave Mapbox" />
-          </Field>
-          <Field label="Google Places (avaliações)">
-            <input {...FIELDS.ownerSaveApiKeys.googlePlaces} className={inputCls} type="password" autoComplete="off" value={keys.googlePlaces} onChange={(e) => setKeys({ ...keys, googlePlaces: e.target.value })} aria-label="Chave Google Places" />
-          </Field>
-          <Field label="Duffel (voos)">
-            <input {...FIELDS.ownerSaveApiKeys.duffel} className={inputCls} type="password" autoComplete="off" value={keys.duffel} onChange={(e) => setKeys({ ...keys, duffel: e.target.value })} aria-label="Chave Duffel" />
-          </Field>
-          <div className="sm:col-span-3">
-            <GoldButton type="submit" disabled={saveKeys.isPending}>Guardar chaves no servidor</GoldButton>
-            {keysMsg && <p className="mt-2 text-sm text-[var(--dim)]">{keysMsg}</p>}
-          </div>
+          {(
+            [
+              { id: "mapbox", label: "Mapbox (mapas e rotas)", configured: apiKeyStatus.mapbox, fieldProps: FIELDS.ownerSaveApiKeys.mapbox },
+              { id: "googlePlaces", label: "Google Places (avaliações e dados de lugares)", configured: apiKeyStatus.googlePlaces, fieldProps: FIELDS.ownerSaveApiKeys.googlePlaces },
+              { id: "duffel", label: "Duffel (voos)", configured: apiKeyStatus.duffel, fieldProps: FIELDS.ownerSaveApiKeys.duffel },
+            ] as const
+          ).map((row) => (
+            <div key={row.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={`apikey-${row.id}`} className="text-sm font-semibold text-[var(--text)]">
+                  {row.label}
+                </label>
+                <span
+                  className="inline-block rounded-full px-3 py-1 text-xs font-bold tracking-wide"
+                  style={
+                    row.configured
+                      ? { color: "var(--ok)", border: "1.5px solid var(--ok)" }
+                      : { color: "var(--dim)", border: "1.5px solid var(--border)" }
+                  }
+                >
+                  {row.configured ? "✓ Configurada" : "Não configurada"}
+                </span>
+              </div>
+              <input
+                {...row.fieldProps}
+                id={`apikey-${row.id}`}
+                className={inputCls}
+                type="password"
+                autoComplete="off"
+                placeholder={row.configured ? "Já configurada — cole uma nova só se quiser trocar" : "Cole a chave aqui"}
+                value={keys[row.id]}
+                onChange={(e) => {
+                  setKeys({ ...keys, [row.id]: e.target.value });
+                  setKeysSaved(false);
+                }}
+                aria-label={`Chave ${row.label}`}
+              />
+            </div>
+          ))}
+
+          <button
+            type="submit"
+            disabled={saveKeys.isPending}
+            className="btn-like flex w-full items-center justify-center rounded-[10px] bg-[var(--accent)] px-6 py-4 text-lg font-bold text-[var(--on-accent)] shadow-[0_10px_30px_rgba(201,162,39,0.35)] transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {saveKeys.isPending ? "Salvando…" : "Salvar chaves"}
+          </button>
+
+          {keysError && (
+            <p role="alert" className="rounded-[10px] border border-[var(--bad)] p-3 text-sm font-medium text-[var(--bad)]">
+              {keysError}
+            </p>
+          )}
+          {keysSaved && (
+            <div role="status" className="rounded-[10px] border-2 border-[var(--ok)] bg-[var(--surface-2)] p-4">
+              <p className="text-lg font-bold text-[var(--ok)]">Chaves salvas ✓</p>
+              <ul className="mt-2 space-y-1 text-sm">
+                <li>Mapbox: <strong>{apiKeyStatus.mapbox ? "configurada" : "não configurada"}</strong></li>
+                <li>Google Places: <strong>{apiKeyStatus.googlePlaces ? "configurada" : "não configurada"}</strong></li>
+                <li>Duffel: <strong>{apiKeyStatus.duffel ? "configurada" : "não configurada"}</strong></li>
+              </ul>
+              <p className="mt-2 text-xs text-[var(--dim)]">
+                As chaves ficam guardadas no servidor e nunca aparecem na página do cliente.
+              </p>
+            </div>
+          )}
         </form>
       </div>
 
