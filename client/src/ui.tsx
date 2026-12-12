@@ -129,6 +129,30 @@ import alBsmFrancesImg from "./assets/al-bsm-frances.jpg";
 import alBsmFrances2Img from "./assets/al-bsm-frances-2.jpg";
 import alPirRioImg from "./assets/al-pir-rio.jpg";
 import alPirXingoImg from "./assets/al-pir-xingo.jpg";
+import baSsaPelourinhoImg from "./assets/ba-ssa-pelourinho.jpg";
+import baSsaElevadorImg from "./assets/ba-ssa-elevador.jpg";
+import baSsaFarolBarraImg from "./assets/ba-ssa-farol-barra.jpg";
+import baSsaBonfimImg from "./assets/ba-ssa-bonfim.jpg";
+import baSsaMercadoModeloImg from "./assets/ba-ssa-mercado-modelo.jpg";
+import baSsaIlhaFradesImg from "./assets/ba-ssa-ilha-frades.jpg";
+import baMorFortalezaImg from "./assets/ba-mor-fortaleza.jpg";
+import baMorSegundaPraiaImg from "./assets/ba-mor-segunda-praia.jpg";
+import baBpsCidadeHistoricaImg from "./assets/ba-bps-cidade-historica.jpg";
+import baBpsPassarelaImg from "./assets/ba-bps-passarela.jpg";
+import baArrVilaImg from "./assets/ba-arr-vila.jpg";
+import baArrCoraisImg from "./assets/ba-arr-corais.jpg";
+import baTraQuadradoImg from "./assets/ba-tra-quadrado.jpg";
+import baTraEspelhoImg from "./assets/ba-tra-espelho.jpg";
+import baCarRuaImg from "./assets/ba-car-rua.jpg";
+import baCarRioImg from "./assets/ba-car-rio.jpg";
+import baIosCatedralImg from "./assets/ba-ios-catedral.jpg";
+import baIosMilionariosImg from "./assets/ba-ios-milionarios.jpg";
+import baItcConchaImg from "./assets/ba-itc-concha.jpg";
+import baItcPrainhaImg from "./assets/ba-itc-prainha.jpg";
+import baItcRaftingImg from "./assets/ba-itc-rafting.jpg";
+import baMruTaipuImg from "./assets/ba-mru-taipu.jpg";
+import baMruPontaMutaImg from "./assets/ba-mru-ponta-muta.jpg";
+import baMruBaiaImg from "./assets/ba-mru-baia.jpg";
 
 import forteReisMagosImg from "./assets/tours/forte-reis-magos.jpg";
 import forteReisMagos2Img from "./assets/tours/forte-reis-magos-2.jpg";
@@ -205,6 +229,30 @@ export const IMAGES: Record<string, string> = {
   "al-bsm-frances-2.jpg": alBsmFrances2Img,
   "al-pir-rio.jpg": alPirRioImg,
   "al-pir-xingo.jpg": alPirXingoImg,
+  "ba-ssa-pelourinho.jpg": baSsaPelourinhoImg,
+  "ba-ssa-elevador.jpg": baSsaElevadorImg,
+  "ba-ssa-farol-barra.jpg": baSsaFarolBarraImg,
+  "ba-ssa-bonfim.jpg": baSsaBonfimImg,
+  "ba-ssa-mercado-modelo.jpg": baSsaMercadoModeloImg,
+  "ba-ssa-ilha-frades.jpg": baSsaIlhaFradesImg,
+  "ba-mor-fortaleza.jpg": baMorFortalezaImg,
+  "ba-mor-segunda-praia.jpg": baMorSegundaPraiaImg,
+  "ba-bps-cidade-historica.jpg": baBpsCidadeHistoricaImg,
+  "ba-bps-passarela.jpg": baBpsPassarelaImg,
+  "ba-arr-vila.jpg": baArrVilaImg,
+  "ba-arr-corais.jpg": baArrCoraisImg,
+  "ba-tra-quadrado.jpg": baTraQuadradoImg,
+  "ba-tra-espelho.jpg": baTraEspelhoImg,
+  "ba-car-rua.jpg": baCarRuaImg,
+  "ba-car-rio.jpg": baCarRioImg,
+  "ba-ios-catedral.jpg": baIosCatedralImg,
+  "ba-ios-milionarios.jpg": baIosMilionariosImg,
+  "ba-itc-concha.jpg": baItcConchaImg,
+  "ba-itc-prainha.jpg": baItcPrainhaImg,
+  "ba-itc-rafting.jpg": baItcRaftingImg,
+  "ba-mru-taipu.jpg": baMruTaipuImg,
+  "ba-mru-ponta-muta.jpg": baMruPontaMutaImg,
+  "ba-mru-baia.jpg": baMruBaiaImg,
   "forte-reis-magos.jpg": forteReisMagosImg,
   "forte-reis-magos-2.jpg": forteReisMagos2Img,
   "dunas-genipabu.jpg": dunasGenipabuImg,

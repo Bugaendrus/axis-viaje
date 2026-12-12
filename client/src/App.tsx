@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapViewer, SafeAreaTopScrim } from "./compat";
-import { FIELDS } from "./fields";
+import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { MapViewer } from "@hatch/space-sdk/map";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
 import { api } from "./api";
 import {
 BrandFooter,
@@ -35,6 +37,7 @@ import { OwnerSection } from "./Owner";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection } from "./Modules";
 import { suggestLocalidades } from "./localidades";
 
+const FIELDS = actionFields<typeof Actions>();
 
 const SNAPSHOT_NOTE =
   "Preços de voo com snapshot: Decolar, consultados em 10/12/2026 para a janela de 12–16/02/2027 saindo de Fortaleza. Diárias: snapshot Agoda e fontes oficiais, mesma consulta. Para outras origens, tempos e custos são estimados pela distância — confira sempre no contato direto.";
@@ -788,7 +791,6 @@ function SearchSection({
       isBest={r.destId === bestId}
       isFocus={r.destId === searchInfo?.focusDestId}
       isSelected={r.destId === selectedDest}
-      onSelect={() => openCity(r.destId, "geral")}
       onShowHotels={() => showHotelsFor(r.destId)}
       onOpenCity={() => openCity(r.destId, "geral")}
     />
@@ -1393,7 +1395,6 @@ function DestinationRow({
   isBest: boolean;
   isFocus: boolean;
   isSelected: boolean;
-  onSelect: () => void;
   onShowHotels: () => void;
   onOpenCity: () => void;
 }) {
