@@ -32,6 +32,7 @@ import { ES_PENDENCIAS } from "./seed-es";
 import { RNEXP_DEST_IDS, RNEXP_HOTELS, RNEXP_PENDENCIAS } from "./seed-rn-exp";
 import { RNREST_DEST_IDS, RNREST_ESTABS, RNREST_PENDENCIAS, RNREST_UPDATES } from "./seed-rn-rest";
 import { PR_PENDENCIAS } from "./seed-pr";
+import { SC_PENDENCIAS } from "./seed-sc";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -1894,6 +1895,7 @@ const RJ_DEST_IDS = ["rio", "nit", "buz", "cfr", "arc", "saq", "rdo", "pet", "te
 const MG_DEST_IDS = ["bhz", "oup", "mna", "dia", "inh", "tir", "sjd", "poc", "arx", "slo", "cxb", "cap", "cip", "crc", "fur"] as const;
 const ES_DEST_IDS = ["vix", "vve", "gpi", "anc", "sra", "dma", "ste", "vni", "itn", "cdb", "smt"] as const;
 const PR_DEST_IDS = ["ctb", "foz", "mel", "mrt", "ant", "gtb", "mat", "ppr", "ptg", "tib", "pru", "lon", "mga"] as const;
+const SC_DEST_IDS = ["fln", "bcb", "itj", "pnh", "ipb", "bom", "blu", "pom", "joi", "sfs", "uru", "sjo", "gar", "imb", "lag"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -3192,6 +3194,104 @@ async function loadParana(db: Db): Promise<{
   return { loaded: true, destinations: PR_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time load of the SANTA CATARINA catalog (12/12/2026) into an
+ * already-seeded database: 15 destinations — Florianópolis, Balneário
+ * Camboriú, Itajaí, Penha, Itapema e Porto Belo, Bombinhas, Blumenau,
+ * Pomerode, Joinville, São Francisco do Sul, Urubici, São Joaquim,
+ * Garopaba, Imbituba e Praia do Rosa and Laguna — with 171 lodgings,
+ * 121 establishments and 108 tours, the second load of the South.
+ * INSERT-ONLY (the Paraná pattern): a destination row is created only
+ * when absent; hotels, establishments and tours are inserted only when
+ * no row with the same normalized name exists in that destination —
+ * nothing is deleted or overwritten, so owner-edited fichas survive.
+ * Guarded by the "santacatarina_v1" setting; on a fresh seed the
+ * catalog is already in the SEED (see seed.ts) and the marker stays
+ * unset, exactly like the PR state load.
+ */
+async function loadSantaCatarina(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "santacatarina_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of SC_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "santacatarina_v1", new Date().toISOString());
+  return { loaded: true, destinations: SC_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -3621,6 +3721,7 @@ export const Actions = {
         await loadExpansaoRN(db);
         await loadRestaurantesRN(db);
         await loadParana(db);
+        await loadSantaCatarina(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -4211,6 +4312,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadParana(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadSantaCatarinaBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Santa Catarina catalog of 12/12/2026 — the SECOND load of the South: 15 destinations (Florianópolis, Balneário Camboriú, Itajaí, Penha, Itapema e Porto Belo, Bombinhas, Blumenau, Pomerode, Joinville, São Francisco do Sul, Urubici, São Joaquim, Garopaba, Imbituba e Praia do Rosa and Laguna) with 171 lodgings, 121 establishments and 108 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_santacatarina_{capital_ilha,litoral_norte,vale_serra,sul}.md. 33 of the 171 lodgings enter 'sob consulta' (per-ficha count; the collection header's 139/32 split diverges — the fichas govern). Joinville is the weakest destination (only 2 of 11 lodgings with a published rate; two hotels carry aggregator-only ratings) and São Francisco do Sul's rates are an aggregator's AVERAGE prices, never tariffs — both flagged in the fichas and pendências. Facts and fees respected: Bombinhas' preservation fee IS in force in the season (15/11/2026–15/04/2027: R$ 40/car · R$ 5/motorcycle · R$ 200/bus, LC 185/2013, charged per vehicle/plate); Ilha do Campeche summer landing fee R$ 35/person since 19/11/2026 (Portaria Floram 046/2026) with the boat crossing NOT included and its total unpublished — the ficha carries the fee only, with the caveat; Parque Nacional de São Joaquim entry is FREE with online vehicle booking + printed authorization pickup in Urubici; the Farol de Santa Marta internal visit resumed in Dec/2026 by appointment only (Marinha); right-whale season is JULY–NOVEMBER — no sighting is ever promised in December and whale boat tours are excluded; Garopaba/Imbituba/Laguna have no visitor fee in force (Garopaba's Selo Turístico applies only to excursion vehicles); the Museu Nacional do Mar (São Francisco do Sul) status is uncertain and its ficha carries no price; divergent prices (Beto Carrero by date/lot, Unipraias, Laguna museum tickets R$ 2 × 5 × 8 × 10, Véu de Noiva) are recorded in the fichas, never resolved by fiat. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for Santa Catarina — no destination media in this load, and no official priced menus. Guarded by the 'santacatarina_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadSantaCatarina(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -6354,6 +6485,7 @@ export const Actions = {
           ...RNEXP_PENDENCIAS,
           ...RNREST_PENDENCIAS,
           ...PR_PENDENCIAS,
+          ...SC_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
