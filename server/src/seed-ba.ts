@@ -221,7 +221,7 @@ export const BA_DESTINATIONS: SeedDest[] = [
     vooBase: 430,
     vooKm: 0.55,
     road: { for: { km: 1310, h: 19.5 }, nat: { km: 1110, h: 17 }, jpa: { km: 1030, h: 15.5 }, rec: { km: 1040, h: 16 } },
-    pop: 0.26,
+    pop: 0.18,
     desloc: 3,
     nota: 8.3,
     fit: { descanso: 0.7, praia: 0.85, gastronomia: 0.7, cultura: 0.85, aventura: 0.5, hotel: 0.7, regiao: 0.8 },
