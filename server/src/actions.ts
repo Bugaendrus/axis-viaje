@@ -477,6 +477,23 @@ async function clientFromToken(ctx: Ctx, token: string | null | undefined): Prom
   return rows[0] ?? null;
 }
 
+// Who made a contact, for the internal referral record (owner rule,
+// 12/12/2026: every contact registers, with or without an account). A
+// logged-in client is identified by the account itself (name + registered
+// WhatsApp). A visitor is identified only by the light identification they
+// chose to leave at that moment (name + WhatsApp, asked — never forced);
+// with neither, the record stays anonymous ("visitante").
+function guestIdentification(
+  client: ClientRow | null,
+  guestName: string | null | undefined,
+  guestWhats: string | null | undefined,
+): { name: string | null; whats: string | null } {
+  if (client) return { name: client.name, whats: client.whatsapp };
+  const name = guestName?.trim() ? guestName.trim() : null;
+  const whats = guestWhats?.trim() ? guestWhats.trim() : null;
+  return { name, whats };
+}
+
 async function isOwner(ctx: Ctx, token: string | null | undefined): Promise<boolean> {
   if (!token) return false;
   const db = ctx.db<typeof schema>();
@@ -5599,13 +5616,15 @@ export const Actions = {
 
   registerContact: defineAction({
     description:
-      "Records a direct-booking contact on the server (internal management record with the establishment's AXIS voucher code and estimated 9% commission) and returns the code and the message the client presents to the hotel.",
+      "Records a direct-booking contact on the server (internal management record with the establishment's AXIS voucher code and estimated 9% commission) and returns the code and the message the client presents to the hotel. EVERY public contact registers here first (owner rule, 12/12/2026): a logged-in client is linked automatically; a visitor may leave a light identification (guestName/guestWhats) or none at all — the record is created either way.",
     request: z.object({
       token: z.string().max(200).nullable(),
       hotelId: z.number().int().positive(),
       channel: z.enum(["whatsapp", "reserva", "site", "telefone", "email"]),
       checkin: z.string().max(10).nullable(),
       checkout: z.string().max(10).nullable(),
+      guestName: z.string().max(120).nullable(),
+      guestWhats: z.string().max(30).nullable(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -5622,6 +5641,7 @@ export const Actions = {
       const hotel = rows[0];
       if (!hotel) return { ok: false, error: "Estabelecimento não encontrado.", code: null, voucherCode: null, message: null, nights: null, total: null };
       const client = await clientFromToken(ctx, args.token);
+      const guest = guestIdentification(client, args.guestName, args.guestWhats);
       let nights: number | null = null;
       if (args.checkin && args.checkout) {
         const start = new Date(`${args.checkin}T00:00:00`);
@@ -5638,7 +5658,8 @@ export const Actions = {
       await db.insert(schema.reservationRecords).values({
         code,
         clientId: client?.id ?? null,
-        clientName: client?.name ?? null,
+        clientName: guest.name,
+        clientWhats: guest.whats,
         kind: "hospedagem",
         hotelId: hotel.id,
         hotelName: hotel.name,
@@ -5664,13 +5685,15 @@ export const Actions = {
 
   registerTourContact: defineAction({
     description:
-      "Records a direct tour booking contact on the server (internal record with the tour's AXIS voucher code and estimated 9% commission) and returns the code and the prefilled message for the operator.",
+      "Records a direct tour booking contact on the server (internal record with the tour's AXIS voucher code and estimated 9% commission) and returns the code and the prefilled message for the operator. Same registration rule as lodging: logged-in client linked automatically, visitor identified only by the optional light identification (guestName/guestWhats).",
     request: z.object({
       token: z.string().max(200).nullable(),
       tourId: z.number().int().positive(),
       channel: z.enum(["whatsapp", "site", "telefone", "email"]),
       date: z.string().max(10).nullable(),
       people: z.number().int().min(1).max(30),
+      guestName: z.string().max(120).nullable(),
+      guestWhats: z.string().max(30).nullable(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -5686,6 +5709,7 @@ export const Actions = {
       const tour = rows[0];
       if (!tour) return { ok: false, error: "Passeio não encontrado.", code: null, voucherCode: null, message: null, total: null };
       const client = await clientFromToken(ctx, args.token);
+      const guest = guestIdentification(client, args.guestName, args.guestWhats);
       const total =
         tour.preco === null
           ? null
@@ -5697,7 +5721,8 @@ export const Actions = {
       await db.insert(schema.reservationRecords).values({
         code,
         clientId: client?.id ?? null,
-        clientName: client?.name ?? null,
+        clientName: guest.name,
+        clientWhats: guest.whats,
         kind: "passeio",
         tourId: tour.id,
         hotelName: tour.name,
@@ -5721,7 +5746,7 @@ export const Actions = {
 
   registerTableReservation: defineAction({
     description:
-      "Records an advance table reservation contact on the server (internal record with the restaurant's AXIS voucher code and estimated 9% commission over the ticket estimate) and returns the code and the prefilled message with restaurant, date, time and party size.",
+      "Records an advance table reservation contact on the server (internal record with the restaurant's AXIS voucher code and estimated 9% commission over the ticket estimate) and returns the code and the prefilled message with restaurant, date, time and party size. Same registration rule as lodging: logged-in client linked automatically, visitor identified only by the optional light identification (guestName/guestWhats).",
     request: z.object({
       token: z.string().max(200).nullable(),
       establishmentId: z.number().int().positive(),
@@ -5729,6 +5754,8 @@ export const Actions = {
       date: z.string().min(10).max(10),
       time: z.string().min(4).max(5),
       people: z.number().int().min(1).max(30),
+      guestName: z.string().max(120).nullable(),
+      guestWhats: z.string().max(30).nullable(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -5747,6 +5774,7 @@ export const Actions = {
       const estab = rows[0];
       if (!estab) return { ok: false, error: "Restaurante não encontrado.", code: null, voucherCode: null, message: null, total: null };
       const client = await clientFromToken(ctx, args.token);
+      const guest = guestIdentification(client, args.guestName, args.guestWhats);
       const total = estab.ticket !== null ? Math.round(estab.ticket * args.people * 100) / 100 : null;
       const commission = total !== null ? Math.round(total * (COMMISSION_PCT / 100) * 100) / 100 : null;
       const voucherCode = estab.voucher ?? tourVoucher(estab);
@@ -5755,7 +5783,8 @@ export const Actions = {
       await db.insert(schema.reservationRecords).values({
         code,
         clientId: client?.id ?? null,
-        clientName: client?.name ?? null,
+        clientName: guest.name,
+        clientWhats: guest.whats,
         kind: "restaurante",
         establishmentId: estab.id,
         hotelName: estab.name,
@@ -6404,6 +6433,7 @@ export const Actions = {
           id: z.number(),
           code: z.string(),
           clientName: z.string().nullable(),
+          clientWhats: z.string().nullable(),
           kind: z.string(),
           hotelName: z.string(),
           destId: z.string().nullable(),
@@ -6675,6 +6705,7 @@ export const Actions = {
           id: r.id,
           code: r.code,
           clientName: r.clientName,
+          clientWhats: r.clientWhats,
           kind: r.kind,
           hotelName: r.hotelName,
           destId: r.destId,
@@ -7528,7 +7559,7 @@ export const Actions = {
         "CREATE TABLE IF NOT EXISTS searches (id SERIAL PRIMARY KEY, client_id INTEGER, client_name TEXT, origin_label TEXT NOT NULL, macro TEXT NOT NULL, micro_text TEXT, teto DOUBLE PRECISION NOT NULL, diarias INTEGER NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, transport TEXT NOT NULL, best_dest_id TEXT, best_score DOUBLE PRECISION, best_verdict TEXT, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS option_requests (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, dest_id TEXT NOT NULL, dest_name TEXT NOT NULL, profile TEXT NOT NULL, note TEXT, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS accesses (id SERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL);",
-        "CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, kind TEXT NOT NULL DEFAULT 'hospedagem', hotel_id INTEGER, tour_id INTEGER, establishment_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, event_date TEXT, event_time TEXT, people INTEGER, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, client_whats TEXT, kind TEXT NOT NULL DEFAULT 'hospedagem', hotel_id INTEGER, tour_id INTEGER, establishment_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, event_date TEXT, event_time TEXT, people INTEGER, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL);",
         "",
       ];
       if (ownerHash) {
@@ -7568,7 +7599,7 @@ export const Actions = {
       }
       for (const r of reservationRecords) {
         lines.push(
-          `INSERT INTO reservation_records (id, code, client_id, client_name, kind, hotel_id, tour_id, establishment_id, hotel_name, dest_id, channel, checkin, checkout, event_date, event_time, people, diaria, nights, total, commission_pct, commission_value, voucher_code, status, created_at) VALUES (${n(r.id)}, ${s(r.code)}, ${n(r.clientId)}, ${s(r.clientName)}, ${s(r.kind)}, ${n(r.hotelId)}, ${n(r.tourId)}, ${n(r.establishmentId)}, ${s(r.hotelName)}, ${s(r.destId)}, ${s(r.channel)}, ${s(r.checkin)}, ${s(r.checkout)}, ${s(r.eventDate)}, ${s(r.eventTime)}, ${n(r.people)}, ${n(r.diaria)}, ${n(r.nights)}, ${n(r.total)}, ${n(r.commissionPct)}, ${n(r.commissionValue)}, ${s(r.voucherCode)}, ${s(r.status)}, ${t(r.createdAt)});`,
+          `INSERT INTO reservation_records (id, code, client_id, client_name, client_whats, kind, hotel_id, tour_id, establishment_id, hotel_name, dest_id, channel, checkin, checkout, event_date, event_time, people, diaria, nights, total, commission_pct, commission_value, voucher_code, status, created_at) VALUES (${n(r.id)}, ${s(r.code)}, ${n(r.clientId)}, ${s(r.clientName)}, ${s(r.clientWhats)}, ${s(r.kind)}, ${n(r.hotelId)}, ${n(r.tourId)}, ${n(r.establishmentId)}, ${s(r.hotelName)}, ${s(r.destId)}, ${s(r.channel)}, ${s(r.checkin)}, ${s(r.checkout)}, ${s(r.eventDate)}, ${s(r.eventTime)}, ${n(r.people)}, ${n(r.diaria)}, ${n(r.nights)}, ${n(r.total)}, ${n(r.commissionPct)}, ${n(r.commissionValue)}, ${s(r.voucherCode)}, ${s(r.status)}, ${t(r.createdAt)});`,
         );
       }
       for (const x of tours) {
