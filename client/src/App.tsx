@@ -29,7 +29,7 @@ type GoNow,
 type Hotel,
 type TripResult,
 } from "./ui";
-import { AIRPORT_CATEGORIES, AIRPORT_HUBS, airportCategoryUrl, airportSiteUrl } from "./airports";
+import { AIRPORT_CATEGORIES, AIRPORT_HUBS, airportShortName, airportSiteUrl, matchAirportHub, type AirportHub } from "./airports";
 import { InstallAppSection } from "./pwa";
 import { OwnerSection } from "./Owner";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection } from "./Modules";
@@ -107,6 +107,22 @@ export function App() {
     window.setTimeout(() => routeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
 
+  // "Dentro do aeroporto" shortcuts from the "Ir agora" airport card:
+  // scroll to the airport section with that hub (and category, when the
+  // tap was on a category) already selected. A null iata only scrolls —
+  // the typed airport matched no hub, so the person picks it in the
+  // section's own selector.
+  const airportRef = useRef<HTMLDivElement>(null);
+  const [airportPick, setAirportPick] = useState<{
+    iata: string | null;
+    category: string | null;
+    nonce: number;
+  } | null>(null);
+  const onAirportPick = (iata: string | null, category: string | null) => {
+    setAirportPick({ iata, category, nonce: Date.now() });
+    window.setTimeout(() => airportRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
+
   const logout = useMutation({
     mutationFn: (t: string) => api.logoutClient({ token: t }),
     onError: () => {},
@@ -181,10 +197,12 @@ export function App() {
         />
 
         <div ref={routeRef} className="scroll-mt-4">
-          <RouteSection goNowRequest={goNowRequest} />
+          <RouteSection goNowRequest={goNowRequest} onAirportPick={onAirportPick} />
         </div>
 
-        <AirportSection onGoNow={onGoNow} />
+        <div ref={airportRef} className="scroll-mt-4">
+          <AirportSection onGoNow={onGoNow} pick={airportPick} />
+        </div>
 
         {internoAxis && (
           <OwnerSection ownerConfigured={catalog.data?.ownerConfigured ?? false} onClose={closeInternoAxis} />
@@ -2027,8 +2045,10 @@ function fmtRemainingMin(min: number): string {
 
 function RouteSection({
   goNowRequest,
+  onAirportPick,
 }: {
   goNowRequest: { text: string; lat: number | null; lon: number | null; nonce: number } | null;
+  onAirportPick: (iata: string | null, category: string | null) => void;
 }) {
   const [originText, setOriginText] = useState("");
   const [destText, setDestText] = useState("");
@@ -2336,9 +2356,11 @@ function RouteSection({
   })();
 
   // "Dentro do aeroporto": when the origin or the destination is an airport
-  // (typed, or picked from a suggestion), offer the airport's indoor map —
-  // the street route ends at the terminal door; gates, VIP lounges and food
-  // courts live in Google Maps' indoor mapping of the airport.
+  // (typed, or picked from a suggestion), offer the in-app airport guide —
+  // the street route ends at the terminal door, and the category shortcuts
+  // below scroll to the "Dentro do aeroporto" section with that airport
+  // (matched from the typed text) and category already selected, so the
+  // person stays inside the Axis Viaje ecosystem.
   const airportNames = [originText, destText]
     .map((t) => t.trim())
     .filter(
@@ -2465,33 +2487,41 @@ function RouteSection({
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-4">
             <h3 className="font-display text-lg font-semibold">Dentro do aeroporto</h3>
             <p className="mt-1 text-sm text-[var(--dim)]">
-              A rota do app leva até o aeroporto. Lá dentro, o caminho até o portão de embarque, a sala VIP e as
-              lojas está no mapa interno do terminal — toque para abrir:
+              A rota do app leva até o aeroporto. Lá dentro, toque no que você procura: a Axis Viaje mostra as
+              opções aqui mesmo e traça a rota até lá no mapa do app, sem sair para outro site.
             </p>
             <div className="mt-3 space-y-4">
-              {airportNames.map((name) => (
-                <div key={name}>
-                  <p className="text-sm font-medium">{name}</p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <a
-                      className="btn-like inline-flex items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--on-accent)]"
-                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}`}
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      Mapa do aeroporto — portões e salas VIP
-                    </a>
-                    <a
-                      className="btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--accent-2)]"
-                      href={`https://www.google.com/search?q=${encodeURIComponent(`${name} site oficial`)}`}
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      Site do aeroporto
-                    </a>
+              {airportNames.map((name) => {
+                const hub = matchAirportHub(name);
+                return (
+                  <div key={name}>
+                    <p className="text-sm font-medium">{name}</p>
+                    {hub ? (
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {AIRPORT_CATEGORIES.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className="btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--accent-2)]"
+                            onClick={() => onAirportPick(hub.iata, c.id)}
+                            aria-label={`${c.label} no aeroporto ${hub.name} (${hub.iata}) — ver no guia Dentro do aeroporto`}
+                          >
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-like mt-2 inline-flex items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--on-accent)]"
+                        onClick={() => onAirportPick(null, null)}
+                      >
+                        Abrir o guia “Dentro do aeroporto”
+                      </button>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <p className="mt-3 text-xs text-[var(--dim)]">
               O portão exato aparece no seu cartão de embarque e pode mudar; confira também os painéis do aeroporto.
@@ -2668,29 +2698,187 @@ function RouteSection({
 }
 
 // ---------------------------------------------------------------------------
-// Airport orientation. Practical by design (owner decision, Dec/2026): pick
-// the airport, tap a category, and Google Maps' indoor map of the terminal
-// opens already filtered to it — the section organizes the access, it does
-// not draw its own indoor map. "Como chegar ao aeroporto" reuses the
-// "Ir agora" prefill (onGoNow): the route section above receives the
-// airport as the destination and traces the route.
+// Airport orientation — an IN-APP guide (owner correction, Dec/2026): pick
+// the airport (or let GPS detect it), tap a category, and the places of
+// that airport in that category appear right here as cards, served by the
+// `airportPlaces` server action (Google Places around the hub's point).
+// Each card's "Guiar até lá" reuses the "Ir agora" route flow (onGoNow →
+// planRoute + MapViewer inside the app). Nothing in this section sends
+// the traveller to another site; the only external link is the discreet
+// official-site link in the footer.
 
-function AirportSection({ onGoNow }: { onGoNow: GoNow }) {
+type AirportPlace = {
+  name: string;
+  notaAxis: number | null;
+  rExt: number | null;
+  rExt10: number | null;
+  nAval: number | null;
+  endereco: string | null;
+  openNow: boolean | null;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+};
+
+function AirportPlaceCard({
+  place,
+  hub,
+  userPos,
+  onGoNow,
+}: {
+  place: AirportPlace;
+  hub: AirportHub;
+  userPos: { lat: number; lon: number } | null;
+  onGoNow: GoNow;
+}) {
+  const distUserM = userPos ? haversineM(userPos, { lat: place.lat, lon: place.lng }) : null;
+  return (
+    <article className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="font-display text-xl font-semibold">{place.name}</h3>
+          {place.rExt10 !== null && (
+            <p className="text-sm text-[var(--dim)]">
+              Nota de quem já foi: {place.rExt10.toLocaleString("pt-BR")}/10
+              {place.nAval !== null ? ` em ${place.nAval.toLocaleString("pt-BR")} avaliações` : ""}
+            </p>
+          )}
+          {place.endereco && <p className="text-sm text-[var(--dim)]">{place.endereco}</p>}
+          {place.openNow !== null && (
+            <p className={`text-sm font-medium ${place.openNow ? "text-[var(--ok)]" : "text-[var(--bad)]"}`}>
+              {place.openNow ? "Aberto agora" : "Fechado agora"}
+            </p>
+          )}
+          {distUserM !== null && (
+            <p className="text-sm font-medium text-[var(--accent-2)]">
+              {distUserM < 1000
+                ? `a ${Math.max(10, Math.round(distUserM / 10) * 10)} m de você`
+                : `a ${(distUserM / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km de você`}
+            </p>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          {place.notaAxis !== null ? (
+            <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{place.notaAxis.toFixed(1)}</p>
+          ) : (
+            <p className="font-display text-xl font-bold text-[var(--accent-2)]">Em coleta</p>
+          )}
+          <p className="text-xs text-[var(--dim)]">Nota AXIS</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        className="btn-like mt-3 inline-flex w-full items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)]"
+        onClick={() =>
+          onGoNow({
+            text: place.endereco ? `${place.name}, ${place.endereco}` : `${place.name} — Aeroporto ${hub.mapsName} (${hub.iata})`,
+            lat: place.lat,
+            lon: place.lng,
+          })
+        }
+        aria-label={`Guiar até ${place.name} (rota dentro da Axis Viaje)`}
+      >
+        Guiar até lá
+      </button>
+    </article>
+  );
+}
+
+function AirportSection({
+  onGoNow,
+  pick,
+}: {
+  onGoNow: GoNow;
+  pick: { iata: string | null; category: string | null; nonce: number } | null;
+}) {
   const [hubIata, setHubIata] = useState("GRU");
+  const [detected, setDetected] = useState<string | null>(null);
+  const [userPos, setUserPos] = useState<{ lat: number; lon: number } | null>(null);
+  const [category, setCategory] = useState<string | null>(null);
   const hub = AIRPORT_HUBS.find((h) => h.iata === hubIata) ?? AIRPORT_HUBS[0];
-  if (!hub) return null;
 
-  const outlineBtn =
-    "btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-3 text-center text-sm font-semibold text-[var(--accent-2)]";
+  const search = useMutation({
+    mutationFn: (vars: { hub: AirportHub; category: string }) =>
+      api.airportPlaces({
+        iata: vars.hub.iata,
+        mapsName: vars.hub.mapsName,
+        lat: vars.hub.lat,
+        lng: vars.hub.lng,
+        category: vars.category as "gates" | "vip" | "food" | "shops" | "parking",
+      }),
+    onError: () => {},
+  });
+
+  const runCategory = (target: AirportHub, categoryId: string) => {
+    setCategory(categoryId);
+    search.mutate({ hub: target, category: categoryId });
+  };
+
+  // GPS detection when the section opens: if the traveller is within
+  // ~3 km of one of the 20 hubs, preselect it and say where they are.
+  // Silent on denial/unavailability — the manual selector always works,
+  // and the position is reused only to show the distance on each card.
+  useEffect(() => {
+    if (!("geolocation" in navigator)) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        setUserPos(coords);
+        let best: { hub: AirportHub; distM: number } | null = null;
+        for (const h of AIRPORT_HUBS) {
+          const distM = haversineM(coords, { lat: h.lat, lon: h.lng });
+          if (distM <= 3000 && (best === null || distM < best.distM)) best = { hub: h, distM };
+        }
+        if (best) {
+          setHubIata(best.hub.iata);
+          setDetected(`Você está em: Aeroporto de ${airportShortName(best.hub)} (${best.hub.iata})`);
+        }
+      },
+      () => {},
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Shortcuts from the "Ir agora" airport card: land here with the hub
+  // (and the category, when the tap was on one) already selected.
+  const pickNonceRef = useRef(0);
+  useEffect(() => {
+    if (!pick || pick.nonce === pickNonceRef.current) return;
+    pickNonceRef.current = pick.nonce;
+    const fallback = AIRPORT_HUBS.find((h) => h.iata === hubIata) ?? AIRPORT_HUBS[0];
+    const target = (pick.iata ? AIRPORT_HUBS.find((h) => h.iata === pick.iata) : undefined) ?? fallback;
+    if (!target) return;
+    if (pick.iata) {
+      setHubIata(target.iata);
+      setDetected(null);
+    }
+    if (pick.category) runCategory(target, pick.category);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pick]);
+
+  if (!hub) return null;
+  const data = search.data;
+  const showResults = category !== null && (search.isPending || search.isError || data !== undefined);
 
   return (
     <section className="mb-12">
-      <SectionTitle sub="Escolha o aeroporto e toque no que você procura: o mapa interno do terminal abre no Google Maps já na categoria — portões, salas VIP, alimentação, lojas e estacionamento.">
+      <SectionTitle sub="Escolha o aeroporto e o que você procura: a Axis Viaje mostra as opções aqui dentro e traça a rota no mapa do app.">
         Dentro do aeroporto
       </SectionTitle>
       <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <Field label="Aeroporto">
-          <select className={inputCls} value={hubIata} onChange={(e) => setHubIata(e.target.value)} aria-label="Aeroporto">
+          <select
+            className={inputCls}
+            value={hubIata}
+            onChange={(e) => {
+              setHubIata(e.target.value);
+              setDetected(null);
+              setCategory(null);
+              search.reset();
+            }}
+            aria-label="Aeroporto"
+          >
             {AIRPORT_HUBS.map((h) => (
               <option key={h.iata} value={h.iata}>
                 {h.name} ({h.iata})
@@ -2698,36 +2886,60 @@ function AirportSection({ onGoNow }: { onGoNow: GoNow }) {
             ))}
           </select>
         </Field>
+        {detected && <p className="mt-2 text-sm font-medium text-[var(--accent-2)]">{detected}</p>}
         <p className="mt-4 text-sm font-medium">O que você procura lá dentro?</p>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {AIRPORT_CATEGORIES.map((c) => (
-            <a
+            <button
               key={c.id}
-              className={outlineBtn}
-              href={airportCategoryUrl(hub, c.query)}
-              target="_blank"
-              rel="noopener"
-              aria-label={`${c.label} no aeroporto ${hub.name} (${hub.iata}) — abre o Google Maps`}
+              type="button"
+              className={
+                category === c.id
+                  ? "btn-like inline-flex items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-3 text-center text-sm font-bold text-[var(--on-accent)]"
+                  : "btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-3 text-center text-sm font-semibold text-[var(--accent-2)]"
+              }
+              onClick={() => runCategory(hub, c.id)}
+              aria-label={`${c.label} no aeroporto ${hub.name} (${hub.iata})`}
+              aria-pressed={category === c.id}
             >
               {c.label}
-            </a>
+            </button>
           ))}
         </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <a className={outlineBtn} href={airportSiteUrl(hub)} target="_blank" rel="noopener" aria-label={`Site oficial do aeroporto ${hub.name} (${hub.iata})`}>
+
+        {showResults && (
+          <div className="mt-4">
+            {search.isPending && <p className="text-sm text-[var(--dim)]">Procurando dentro do aeroporto…</p>}
+            {search.isError && (
+              <p className="text-sm text-[var(--bad)]">
+                Não consegui consultar os lugares do aeroporto agora. Confira a conexão e toque na categoria de novo.
+              </p>
+            )}
+            {data && data.places.length === 0 && data.aviso && <p className="text-sm text-[var(--dim)]">{data.aviso}</p>}
+            {data && data.places.length > 0 && (
+              <div className="space-y-4">
+                {data.places.map((p) => (
+                  <AirportPlaceCard key={`${p.name}-${p.lat}-${p.lng}`} place={p} hub={hub} userPos={userPos} onGoNow={onGoNow} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="mt-4 border-t border-[var(--border)] pt-3">
+          <a
+            className="text-sm font-medium text-[var(--accent-2)] underline decoration-[var(--accent)] underline-offset-4"
+            href={airportSiteUrl(hub)}
+            target="_blank"
+            rel="noopener"
+            aria-label={`Site oficial do aeroporto ${hub.name} (${hub.iata})`}
+          >
             Site oficial do aeroporto
           </a>
-          <button
-            type="button"
-            className="btn-like inline-flex items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 py-3 text-center text-sm font-bold text-[var(--on-accent)]"
-            onClick={() => onGoNow({ text: `Aeroporto de ${hub.mapsName} (${hub.iata})`, lat: null, lon: null })}
-          >
-            Como chegar ao aeroporto
-          </button>
+          <p className="mt-2 text-xs text-[var(--dim)]">
+            Portões e salas mudam: confirme o seu portão no cartão de embarque e nos painéis do aeroporto.
+          </p>
         </div>
-        <p className="mt-4 text-xs text-[var(--dim)]">
-          O mapa interno é o do Google Maps — a Axis Viaje só organiza o acesso. Portões e salas mudam: confirme o seu portão no cartão de embarque e nos painéis do aeroporto.
-        </p>
       </div>
     </section>
   );
