@@ -21,6 +21,7 @@ import { MG_DEST_MEDIA, MG_DESTINATIONS, MG_ESTABLISHMENTS, MG_ESTABLISHMENTS_2,
 import { ES_DEST_MEDIA, ES_DESTINATIONS, ES_ESTABLISHMENTS, ES_ESTABLISHMENTS_2, ES_ESTABLISHMENTS_3, ES_HOTELS, ES_HOTELS_2, ES_HOTELS_3, ES_HOTELS_4, ES_HOTELS_5, ES_MENUS, ES_TOURS, ES_TOURS_2, ES_TOURS_3 } from "./seed-es";
 import { RNEXP_HOTELS } from "./seed-rn-exp";
 import { RNREST_ESTABS } from "./seed-rn-rest";
+import { PR_DEST_MEDIA, PR_DESTINATIONS, PR_ESTABLISHMENTS, PR_ESTABLISHMENTS_2, PR_ESTABLISHMENTS_3, PR_HOTELS, PR_HOTELS_2, PR_HOTELS_3, PR_HOTELS_4, PR_HOTELS_5, PR_MENUS, PR_TOURS, PR_TOURS_2, PR_TOURS_3 } from "./seed-pr";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4054,6 +4055,66 @@ for (const [destId, hotels] of Object.entries(RNEXP_HOTELS)) {
 for (const [destId, estabs] of Object.entries(RNREST_ESTABS)) {
   SEED.establishments[destId] = [...(SEED.establishments[destId] ?? []), ...estabs];
 }
+
+// Paraná load — the capital and Foz (Curitiba, Foz do Iguaçu), the coast
+// (Ilha do Mel, Morretes, Antonina, Guaratuba, Matinhos/Caiobá, Pontal do
+// Paraná) and the interior/north (Ponta Grossa/Vila Velha, Tibagi,
+// Prudentópolis, Londrina, Maringá): the FIRST load of the South. On an
+// already-seeded database the insert-only loadParana action applies the
+// same load (marker "parana_v1", normalized-name dedupe inside each
+// destination — nothing is deleted or overwritten). All pr-* micros map
+// to the "sul" macro. NOTE the ids: "mrt" for Morretes ("mor" is Morro
+// de São Paulo/BA) and "ptg" for Ponta Grossa ("pgr" is a São Paulo
+// destination); "ctb" for Curitiba collides with nothing. No municipal
+// tourism tax is in force in any of the 13 destinations (Curitiba has
+// only the never-sanctioned 2021 bill 002.00016.2021; Morretes' studied
+// tax was never confirmed in an official 2026 source), so no
+// destination fee is registered; the Ilha do Mel preservation fee
+// (State Law 22.315/2025) is NOT charged in Dec/2026 — collection
+// postponed, no date — and the Guaratuba–Matinhos ferry is EXTINCT
+// (Guaratuba Bridge opened 01/05/2026, NO toll). 73 of the 130 lodgings
+// enter "sob consulta" (every ficha of Ilha do Mel and Matinhos/Caiobá;
+// Pontal's aggregator showed USD only — never converted — and its
+// repeated aggregator ratings were not used as notes). No photos were
+// collected for Paraná — no destination media in this load.
+for (const dest of PR_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, PR_HOTELS, PR_HOTELS_2, PR_HOTELS_3, PR_HOTELS_4, PR_HOTELS_5);
+Object.assign(SEED.establishments, PR_ESTABLISHMENTS, PR_ESTABLISHMENTS_2, PR_ESTABLISHMENTS_3);
+Object.assign(SEED.tours, PR_TOURS, PR_TOURS_2, PR_TOURS_3);
+for (const [destId, groups] of Object.entries(PR_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, PR_DEST_MEDIA);
+SEED.microLabels["pr-curitiba"] = "Paraná — Curitiba";
+SEED.microLabels["pr-foz-do-iguacu"] = "Paraná — Foz do Iguaçu";
+SEED.microLabels["pr-ilha-do-mel"] = "Paraná — Ilha do Mel";
+SEED.microLabels["pr-morretes"] = "Paraná — Morretes";
+SEED.microLabels["pr-antonina"] = "Paraná — Antonina";
+SEED.microLabels["pr-guaratuba"] = "Paraná — Guaratuba";
+SEED.microLabels["pr-matinhos-caioba"] = "Paraná — Matinhos e Caiobá";
+SEED.microLabels["pr-pontal-do-parana"] = "Paraná — Pontal do Paraná";
+SEED.microLabels["pr-ponta-grossa-vila-velha"] = "Paraná — Ponta Grossa e Vila Velha";
+SEED.microLabels["pr-tibagi"] = "Paraná — Tibagi";
+SEED.microLabels["pr-prudentopolis"] = "Paraná — Prudentópolis";
+SEED.microLabels["pr-londrina"] = "Paraná — Londrina";
+SEED.microLabels["pr-maringa"] = "Paraná — Maringá";
+SEED.microMacro["pr-curitiba"] = "sul";
+SEED.microMacro["pr-foz-do-iguacu"] = "sul";
+SEED.microMacro["pr-ilha-do-mel"] = "sul";
+SEED.microMacro["pr-morretes"] = "sul";
+SEED.microMacro["pr-antonina"] = "sul";
+SEED.microMacro["pr-guaratuba"] = "sul";
+SEED.microMacro["pr-matinhos-caioba"] = "sul";
+SEED.microMacro["pr-pontal-do-parana"] = "sul";
+SEED.microMacro["pr-ponta-grossa-vila-velha"] = "sul";
+SEED.microMacro["pr-tibagi"] = "sul";
+SEED.microMacro["pr-prudentopolis"] = "sul";
+SEED.microMacro["pr-londrina"] = "sul";
+SEED.microMacro["pr-maringa"] = "sul";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
