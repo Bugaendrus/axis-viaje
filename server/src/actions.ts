@@ -3498,6 +3498,8 @@ interface PlacesPlace {
   rating?: number;
   userRatingCount?: number;
   priceLevel?: string;
+  location?: { latitude?: number; longitude?: number };
+  currentOpeningHours?: { openNow?: boolean };
 }
 
 const PLACES_FIELD_MASK = "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel";
@@ -3523,6 +3525,52 @@ async function placesTextSearch(key: string, query: string): Promise<PlacesPlace
   if (!res.ok) return null;
   const data = (await res.json()) as { places?: PlacesPlace[] };
   return data.places ?? [];
+}
+
+const PLACES_AROUND_FIELD_MASK =
+  "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.location,places.currentOpeningHours";
+
+/** Text Search (New) com viés de localização: procura `query` ao redor de
+ * um ponto (círculo de `radiusM`). Usada pelo guia "Dentro do aeroporto"
+ * (ação airportPlaces): o viés aproxima os resultados do terminal e a
+ * ação ainda filtra pela distância real ao ponto do aeroporto — resultado
+ * de fora do aeroporto não entra. Retorna null quando a API recusa a
+ * chamada (chave inválida/sem cota/API não habilitada), diferente de
+ * "sem resultados". */
+async function placesTextSearchAround(
+  key: string,
+  query: string,
+  center: { lat: number; lon: number },
+  radiusM: number,
+): Promise<PlacesPlace[] | null> {
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": PLACES_AROUND_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        textQuery: query,
+        languageCode: "pt-BR",
+        regionCode: "BR",
+        maxResultCount: 20,
+        locationBias: {
+          circle: {
+            center: { latitude: center.lat, longitude: center.lon },
+            radius: radiusM,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { places?: PlacesPlace[] };
+    return data.places ?? [];
+  } catch {
+    return null;
+  }
 }
 
 /** Place Details (New) para fichas que já têm o place id gravado. Retorna
@@ -5170,6 +5218,119 @@ export const Actions = {
       } catch {
         return { source: "embutida" as const, suggestions: [] };
       }
+    },
+  }),
+
+  airportPlaces: defineAction({
+    description:
+      "In-app guide for inside an airport ('Dentro do aeroporto'): given one of the 20 Brazilian hubs (IATA, display place name and the airport's public coordinates) and one of five categories (gates, vip, food, shops, parking), it searches Google Places around the airport point (~1.5 km location bias) with the owner's server-side Places key and returns the places of THAT airport in THAT category — name, external rating with review count, the reputation-only Nota AXIS (same sExt10 as establishments), address (which usually carries terminal/floor), open-now when Google provides it, and coordinates for the in-app route. Results farther than 2 km from the airport point are dropped (large terminals span wide; nothing from the surrounding city enters). Without a configured key, or when the API refuses the call, or when nothing is found, it returns an empty list with an honest notice — it never invents places.",
+    request: z.object({
+      iata: z.string().trim().min(3).max(4),
+      mapsName: z.string().trim().min(2).max(80),
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+      category: z.enum(["gates", "vip", "food", "shops", "parking"]),
+    }),
+    response: z.object({
+      aviso: z.string().nullable(),
+      places: z.array(
+        z.object({
+          name: z.string(),
+          notaAxis: z.number().nullable(),
+          rExt: z.number().nullable(),
+          rExt10: z.number().nullable(),
+          nAval: z.number().nullable(),
+          endereco: z.string().nullable(),
+          openNow: z.boolean().nullable(),
+          lat: z.number(),
+          lng: z.number(),
+          distanceKm: z.number(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      // A consulta de cada categoria: palavra-chave combinada com o nome
+      // do aeroporto e o código IATA ("sala VIP lounge aeroporto
+      // Guarulhos GRU"). Portões não têm tipo próprio no Places — a
+      // palavra-chave + o filtro de distância resolvem; estacionamento
+      // idem (o tipo "parking" sozinho perderia táxi e locadoras, que
+      // fazem parte da categoria).
+      const QUERIES: Record<typeof args.category, string> = {
+        gates: "portões de embarque check-in",
+        vip: "sala VIP lounge",
+        food: "restaurantes cafés lanchonetes",
+        shops: "lojas duty free presentes farmácia",
+        parking: "estacionamento táxi locadora de veículos",
+      };
+      const key = await getSetting(db, "apikey_google_places");
+      if (!key) {
+        return {
+          aviso:
+            "A busca de lugares dentro do aeroporto está sendo preparada pela equipe Axis Viaje e ainda não está ativa. Por enquanto, os painéis e as placas do aeroporto indicam portões, salas VIP, lojas e estacionamento.",
+          places: [],
+        };
+      }
+      const center = { lat: args.lat, lon: args.lng };
+      const found = await placesTextSearchAround(
+        key,
+        `${QUERIES[args.category]} aeroporto ${args.mapsName} ${args.iata}`,
+        center,
+        1500,
+      );
+      if (found === null) {
+        return {
+          aviso: "Não consegui consultar os lugares do aeroporto agora. Confira a conexão e tente de novo em instantes.",
+          places: [],
+        };
+      }
+      const seen = new Set<string>();
+      const places = found
+        .filter((p) => {
+          const id = p.id ?? p.displayName?.text ?? "";
+          if (!id || seen.has(id)) return false;
+          seen.add(id);
+          return p.location?.latitude != null && p.location?.longitude != null;
+        })
+        .map((p) => {
+          const lat = p.location?.latitude as number;
+          const lng = p.location?.longitude as number;
+          const rawKm = haversineKm(center, { lat, lon: lng });
+          const rExt = typeof p.rating === "number" ? p.rating : null;
+          const nAval = typeof p.userRatingCount === "number" ? p.userRatingCount : null;
+          return {
+            name: p.displayName?.text?.trim() || "Lugar sem nome publicado",
+            // Nota AXIS = só reputação (S_ext), a MESMA função dos
+            // estabelecimentos — decisão do proprietário de 12/12/2026.
+            notaAxis: notaAxisScore({ rExt, nAval }),
+            rExt,
+            rExt10: rExt !== null ? Math.round(rExt * 20) / 10 : null,
+            nAval,
+            endereco: p.formattedAddress?.trim() || null,
+            openNow: typeof p.currentOpeningHours?.openNow === "boolean" ? p.currentOpeningHours.openNow : null,
+            lat,
+            lng,
+            distanceKm: Math.round(rawKm * 10) / 10,
+            rawKm,
+          };
+        })
+        // Só o que é do aeroporto: o viés de 1,5 km aproxima, e o corte
+        // de 2 km pela distância real cobre o vão dos terminais grandes
+        // sem deixar entrar lugar da cidade ao redor.
+        .filter((p) => p.rawKm <= 2)
+        // Reputação primeiro (Nota AXIS), "em coleta" por último; a
+        // distância do ponto do aeroporto desempata.
+        .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1) || a.rawKm - b.rawKm)
+        .slice(0, 12)
+        .map(({ rawKm: _rawKm, ...p }) => p);
+      if (places.length === 0) {
+        return {
+          aviso:
+            "Não encontrei lugares desta categoria dentro deste aeroporto nesta consulta. As placas e os painéis do aeroporto mostram as opções de cada terminal.",
+          places: [],
+        };
+      }
+      return { aviso: null, places };
     },
   }),
 
