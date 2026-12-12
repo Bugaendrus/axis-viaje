@@ -379,7 +379,7 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
                   <span className="text-[var(--dim)]">{fmtDateTime(r.createdAt)}</span>
                 </div>
                 <p className="mt-1 text-[var(--dim)]">
-                  {r.kind === "passeio" ? "Passeio" : r.kind === "restaurante" ? "Reserva de mesa" : "Hospedagem"} · Cliente: {r.clientName ?? "sem cadastro identificado"} · Canal: {channelLabel[r.channel] ?? r.channel} · Voucher: {r.voucherCode ?? "—"}
+                  {r.kind === "passeio" ? "Passeio" : r.kind === "restaurante" ? "Reserva de mesa" : "Hospedagem"} · Cliente: {r.clientName ?? "visitante (sem identificação)"}{r.clientWhats ? ` · WhatsApp: ${r.clientWhats}` : ""} · Canal: {channelLabel[r.channel] ?? r.channel} · Voucher: {r.voucherCode ?? "—"}
                 </p>
                 <p className="text-[var(--dim)]">
                   {r.eventDate
