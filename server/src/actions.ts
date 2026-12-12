@@ -35,6 +35,7 @@ import { PR_PENDENCIAS } from "./seed-pr";
 import { SC_PENDENCIAS } from "./seed-sc";
 import { RS_PENDENCIAS } from "./seed-rs";
 import { GODF_PENDENCIAS } from "./seed-godf";
+import { MT_PENDENCIAS } from "./seed-mt";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2006,6 +2007,7 @@ const PR_DEST_IDS = ["ctb", "foz", "mel", "mrt", "ant", "gtb", "mat", "ppr", "pt
 const SC_DEST_IDS = ["fln", "bcb", "itj", "pnh", "ipb", "bom", "blu", "pom", "joi", "sfs", "uru", "sjo", "gar", "imb", "lag"] as const;
 const RS_DEST_IDS = ["poa", "gra", "can", "npt", "ben", "gba", "cbs", "tor", "pel", "sma", "smm", "sja"] as const;
 const GODF_DEST_IDS = ["gyn", "anp", "pre", "cgo", "alp", "vsj", "cav", "cnv", "rqt", "bsb"] as const;
+const MT_DEST_IDS = ["cgb", "lev", "cdg", "nob", "pcn", "cac", "bdg", "afl"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -3616,6 +3618,123 @@ async function loadGoiasDf(db: Db): Promise<{
   return { loaded: true, destinations: GODF_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time load of the MATO GROSSO catalog (12/12/2026) into an
+ * already-seeded database: 8 destinations — Cuiabá, Santo Antônio
+ * de Leverger, Chapada dos Guimarães, Nobres, Poconé, Cáceres,
+ * Barra do Garças and Alta Floresta — with 92 lodgings, 59
+ * establishments and 55 tours (Centro-Oeste, macroregion
+ * "centro-oeste"). INSERT-ONLY (the PR/SC/RS/GO+DF pattern): a
+ * destination row is created only when absent; hotels,
+ * establishments and tours are inserted only when no row with the
+ * same normalized name exists in that destination — nothing is
+ * deleted or overwritten, so owner-edited fichas survive. ALL 8
+ * destinations are NEW ids; the task's 8th named destination,
+ * Rondonópolis, has NO collected base anywhere — NOTHING was
+ * invented for it and the base's actual 8th destination (Santo
+ * Antônio de Leverger) is loaded instead; the gap is registered in
+ * MT_PENDENCIAS. Fee facts respected: NO visitor fee is in force
+ * in any of the 8 municipalities (Nobres' FUMTUR 10% is embedded
+ * in the tabelado Voucher Único prices; Chapada's municipal
+ * voucher law covers agency emission only, with no visitor value
+ * located); Chapada dos Guimarães National Park entry is FREE (no
+ * ticket, no voucher); the Transpantaneira has NO toll; Barra do
+ * Garças' Águas Quentes official ticket is R$ 10/R$ 5 (the ~R$ 30
+ * readjustment is only a study, NOT in force). DATED FACTUAL
+ * ALERTS in the fichas: PIRACEMA MT 01/10/2026–31/01/2027 makes
+ * fishing tours unsellable in Dec–Jan (the Rio Cuiabá is closed
+ * to fishing YEAR-ROUND, State Law 12.197/2023); the PESA Serra
+ * Azul status is divergent (Mirante do Cristo "confirm before
+ * going", the Cachoeiras trail not sellable without SEMA-MT
+ * confirmation); Araguaia beaches are seasonal (Jul–Sep) and are
+ * NOT sold for December; Fazenda Descalvados' visitation is NOT
+ * confirmed. Guarded by the "matogrosso_v1" setting; on a fresh
+ * seed the catalog is already in the SEED (see seed.ts) and the
+ * marker stays unset, exactly like the PR/SC/RS/GO+DF state loads.
+ */
+async function loadMatoGrosso(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "matogrosso_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of MT_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "matogrosso_v1", new Date().toISOString());
+  return { loaded: true, destinations: MT_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -4321,6 +4440,7 @@ export const Actions = {
         await loadSantaCatarina(db);
         await loadRioGrandeDoSul(db);
         await loadGoiasDf(db);
+        await loadMatoGrosso(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -5001,6 +5121,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadGoiasDf(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadMatoGrossoBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Mato Grosso catalog of 12/12/2026 (Centro-Oeste, macroregion 'centro-oeste'): 8 NEW destinations (Cuiabá, Santo Antônio de Leverger, Chapada dos Guimarães, Nobres, Poconé, Cáceres, Barra do Garças and Alta Floresta) with 92 lodgings, 59 establishments and 55 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_matogrosso_capital_chapada_nobres.md and base_matogrosso_pantanal_araguaia_amazonia.md. The task's 8th named destination, Rondonópolis, has NO collected base anywhere — NOTHING was invented for it; the base's actual 8th destination is Santo Antônio de Leverger and the gap is registered in MT_PENDENCIAS. Collection dedupes applied: Peixaria Ribeiro and Restaurante e Peixaria Arrea (Poconé) share address, phone and coordinates and enter ONCE with the probable-same-house note; the Sesc Porto Cercado hotel is fichado in POCONÉ (its seat), not in Barão de Melgaço; the Amazon Aeroporto Hotel sits in VÁRZEA GRANDE and was never counted as Cuiabá. Fee facts respected: NO visitor fee is in force in any of the 8 municipalities (Nobres' FUMTUR 10% is EMBEDDED in the tabelado Voucher Único prices — Lei 1.420/2016 — so no taxaUnica is charged again; Chapada's municipal voucher law covers agency emission only, with no visitor value located); Chapada dos Guimarães National Park entry is FREE in every attraction (ICMBio, Protocolo 01/2026 — no ticket and no park voucher; Cidade de Pedra, Vale do Rio Claro and Morro de São Jerônimo require an authorized conductor, and the park closes on 24, 25 and 31/12 and 01/01); the Transpantaneira (MT-060) is a public state road with NO toll (the 'R$ 10 fee' is a debunked blog rumor); Barra do Garças' Águas Quentes official ticket is R$ 10/R$ 5 (the ~R$ 30 readjustment reported in Apr/2026 is only a STUDY, NOT in force, and no 'R$ 30 preservation fee' was located in any official source). DATED FACTUAL ALERTS, not normal sellable offers: the MT PIRACEMA (SEMA-MT, Resolução CEPESCA nº 1/2026) runs 01/10/2026–31/01/2027 and the Paraguai border stretches follow the federal rule until 29/02 — fishing tours are NOT sellable in Dec–Jan, not even catch-and-release, and the Rio Cuiabá is closed to fishing YEAR-ROUND (State Law 12.197/2023); outside the defeso the cota zero of Lei 12.434/2024 applies; PESA Serra Azul's status is DIVERGENT (Mirante do Cristo 'confirm before going'; the Córrego Avoadeira waterfalls trail is NOT sellable without direct SEMA-MT confirmation; the Gruta dos Pezinhos stays out — interdicted); Araguaia beaches are SEASONAL (Jul–Sep) and are flagged do-not-sell in December; Fazenda Descalvados' visitation is NOT confirmed and its ficha is an alert, not a product; PN Pantanal Matogrossense visitation is exceptional and ICMBio-authorization-only. Divergences are recorded side by side in the fichas, never resolved by fiat: the Aroe Jari cave ticket is R$ 220/pessoa at the operator's ticket office × ~R$ 265 on a guide (old R$ 65–130 blog values EXCLUDED as outdated — the ficha carries NO fixed price); Cristalino Lodge sells a per-person PACKAGE (R$ 3.500/pessoa/noite, green season 2026, Standard double — never a plain diária) and its Fundação Cristalino fee diverges R$ 660 × R$ 930 × US$ 120/2025 (never converted); Morro dos Ventos' per-vehicle fee diverges R$ 60 × R$ 50. Lodgings without a published R$ rate enter 'sob consulta' (Cáceres 11/11 and Leverger 5/5 have NONE) and foreign-currency prices were NEVER converted (Delmond, Intercity Cuiabá and the Canoas Hotel US$ snapshots were discarded); external ratings always carry their review count when the source gives one, 0–5 ratings without a count are stored as no rating at all, and samples the base itself marks as unusable (e.g. 5,0/5 with 3–9 reviews) are recorded in the ficha text but not launched; WhatsApp numbers are stored only where the source labels them as WhatsApp (São José and Célio in Leverger, the ICMBio park contact, Paolla and Casa do Tio in Alta Floresta, Cantinho de Casa's WhatsApp link number with the divergence recorded, and Coco Bambu Cuiabá's guide-labeled number). Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for MT — no destination media in this load, and no official priced menus. Guarded by the 'matogrosso_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadMatoGrosso(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -7404,6 +7554,7 @@ export const Actions = {
           ...SC_PENDENCIAS,
           ...RS_PENDENCIAS,
           ...GODF_PENDENCIAS,
+          ...MT_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
