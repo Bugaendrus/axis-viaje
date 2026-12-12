@@ -14,6 +14,7 @@ import { BA_DEST_MEDIA, BA_DESTINATIONS, BA_ESTABLISHMENTS, BA_HOTELS, BA_HOTELS
 import { CE_DEST_MEDIA, CE_DESTINATIONS, CE_ESTABLISHMENTS, CE_HOTELS, CE_HOTELS_2, CE_HOTELS_3, CE_MENUS, CE_TOURS } from "./seed-ce";
 import { SE_DEST_MEDIA, SE_DESTINATIONS, SE_ESTABLISHMENTS, SE_HOTELS, SE_HOTELS_2, SE_HOTELS_3, SE_MENUS, SE_TOURS } from "./seed-se";
 import { PI_DEST_MEDIA, PI_DESTINATIONS, PI_ESTABLISHMENTS, PI_HOTELS, PI_HOTELS_2, PI_HOTELS_3, PI_MENUS, PI_TOURS } from "./seed-pi";
+import { MA_DEST_MEDIA, MA_DESTINATIONS, MA_ESTABLISHMENTS, MA_HOTELS, MA_HOTELS_2, MA_HOTELS_3, MA_MENUS, MA_TOURS } from "./seed-ma";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -3763,6 +3764,37 @@ SEED.microMacro["pi-parnaiba"] = "nordeste";
 SEED.microMacro["pi-barra-grande"] = "nordeste";
 SEED.microMacro["pi-luis-correia"] = "nordeste";
 SEED.microMacro["pi-teresina"] = "nordeste";
+
+// Maranhão base (12/12/2026, see seed-ma.ts): São Luís, Alcântara,
+// Barreirinhas/Lençóis, Santo Amaro, Atins and Carolina/Chapada das Mesas
+// extend the catalog on a fresh seed, closing the Northeast. On an
+// already-seeded database the loadMaranhaoBase action applies the same
+// load. NOTE: Carolina's destination id is "crl" and Barreirinhas' is
+// "brr" — "car" is Caraíva (BA) and "bar" is Barra dos Coqueiros (SE).
+for (const dest of MA_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, MA_HOTELS, MA_HOTELS_2, MA_HOTELS_3);
+Object.assign(SEED.establishments, MA_ESTABLISHMENTS);
+Object.assign(SEED.tours, MA_TOURS);
+for (const [destId, groups] of Object.entries(MA_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, MA_DEST_MEDIA);
+SEED.microLabels["ma-sao-luis"] = "Maranhão — São Luís";
+SEED.microLabels["ma-alcantara"] = "Maranhão — Alcântara";
+SEED.microLabels["ma-barreirinhas"] = "Maranhão — Barreirinhas e Lençóis";
+SEED.microLabels["ma-santo-amaro"] = "Maranhão — Santo Amaro";
+SEED.microLabels["ma-atins"] = "Maranhão — Atins";
+SEED.microLabels["ma-carolina"] = "Maranhão — Carolina e Chapada das Mesas";
+SEED.microMacro["ma-sao-luis"] = "nordeste";
+SEED.microMacro["ma-alcantara"] = "nordeste";
+SEED.microMacro["ma-barreirinhas"] = "nordeste";
+SEED.microMacro["ma-santo-amaro"] = "nordeste";
+SEED.microMacro["ma-atins"] = "nordeste";
+SEED.microMacro["ma-carolina"] = "nordeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address

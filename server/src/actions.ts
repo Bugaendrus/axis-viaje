@@ -24,6 +24,7 @@ import { BA_PENDENCIAS } from "./seed-ba";
 import { CE_PENDENCIAS } from "./seed-ce";
 import { SE_PENDENCIAS } from "./seed-se";
 import { PI_PENDENCIAS } from "./seed-pi";
+import { MA_PENDENCIAS } from "./seed-ma";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -1731,6 +1732,7 @@ const BA_DEST_IDS = ["ssa", "mor", "bps", "arr", "tra", "car", "ios", "itc", "mr
 const CE_DEST_IDS = ["for", "aqz", "jer", "cam", "cnq", "beb", "cum", "fle"] as const;
 const SE_DEST_IDS = ["aju", "bar", "sac", "scr", "can"] as const;
 const PI_DEST_IDS = ["phb", "bgr", "lco", "the"] as const;
+const MA_DEST_IDS = ["slz", "alc", "brr", "sam", "ati", "crl"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -2336,6 +2338,88 @@ async function loadPiaui(db: Db): Promise<{
   return { loaded: true, destinations: PI_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// loadMaranhao: upserts each destination and swaps its catalog rows for the
+// collected base, guarded by the "maranhao_v1" settings marker so owner
+// edits made after the load are never overwritten. The Lençóis park entry
+// is R$ 0 (ICMBio) and the Barreirinhas TMTH is NOT being charged — neither
+// appears as a current cost; Santo Amaro's TTS (R$ 10/person/3 days) is the
+// destination's taxaUnica. Carolina's id is "crl" and Barreirinhas' "brr"
+// ("car" is Caraíva/BA, "bar" is Barra dos Coqueiros/SE).
+async function loadMaranhao(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "maranhao_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of MA_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (!seedDest) continue;
+    const row = seedDestRow(seedDest);
+    const existingDest = await db
+      .select()
+      .from(schema.destinations)
+      .where(eq(schema.destinations.id, destId));
+    if (existingDest.length > 0) {
+      await db.update(schema.destinations).set(row).where(eq(schema.destinations.id, destId));
+    } else {
+      await db.insert(schema.destinations).values(row);
+    }
+    const oldEstabs = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, destId));
+    for (const e of oldEstabs) {
+      await db.delete(schema.menuItems).where(eq(schema.menuItems.establishmentId, e.id));
+    }
+    await db.delete(schema.establishments).where(eq(schema.establishments.destId, destId));
+    await db.delete(schema.hotels).where(eq(schema.hotels.destId, destId));
+    await db.delete(schema.tours).where(eq(schema.tours.destId, destId));
+
+    const hotelRows = (SEED.hotels[destId] ?? []).map((h) => seedHotelRow(destId, h));
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const estabRows = (SEED.establishments[destId] ?? []).map((e) => seedEstabRow(destId, e));
+    const insertedEstabs =
+      estabRows.length > 0 ? await db.insert(schema.establishments).values(estabRows).returning() : [];
+    establishments += insertedEstabs.length;
+    const estabByName = new Map(insertedEstabs.map((e) => [e.name, e]));
+    for (const [key, items] of Object.entries(SEED.menus)) {
+      const [menuDest, estabName] = key.split("|");
+      if (menuDest !== destId || !estabName) continue;
+      const estab = estabByName.get(estabName);
+      if (!estab || items.length === 0) continue;
+      await db.insert(schema.menuItems).values(
+        items.map((m, i) => ({
+          establishmentId: estab.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += items.length;
+    }
+
+    const tourRows = (SEED.tours[destId] ?? []).map((t) => seedTourRow(destId, t));
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "maranhao_v1", new Date().toISOString());
+  return { loaded: true, destinations: MA_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -2360,6 +2444,7 @@ export const Actions = {
         await loadCeara(db);
         await loadSergipe(db);
         await loadPiaui(db);
+        await loadMaranhao(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -2463,6 +2548,7 @@ export const Actions = {
       await setSetting(db, "ceara_v1", new Date().toISOString());
       await setSetting(db, "sergipe_v1", new Date().toISOString());
       await setSetting(db, "piaui_v1", new Date().toISOString());
+      await setSetting(db, "maranhao_v1", new Date().toISOString());
       await db.insert(schema.destinations).values(destRows);
       if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
       if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
@@ -2709,6 +2795,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadPiaui(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadMaranhaoBase: defineAction({
+    description:
+      "One-time load of the Maranhão base collected on 12/12/2026 (São Luís, Alcântara, Barreirinhas/Lençóis, Santo Amaro, Atins and Carolina/Chapada das Mesas: destinations, lodging, restaurants and tours, prices only where published with source and date; the Lençóis park entry is R$ 0 per ICMBio and the Barreirinhas TMTH is not being charged, so neither is a current cost; Santo Amaro's R$ 10/person/3-day TTS is the destination fee; the Chapada das Mesas PARNA is not formally open and has no ICMBio fee table, so its tours carry the local access fees; the closed/excluded properties — Pestana São Luís (now Blue Tree Premium), Gran Hotel São Luis, Pousada das Águias, Barlavento, Vila Camurim — are not loaded, and the Rio Poty entry keeps the court-demolition alert; Civitatis São Luís prices carry the 'confirm at booking' conversion-artifact caveat; weak Lençóis rates were never converted or invented). Guarded by a settings marker; owner edits are never overwritten.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadMaranhao(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -4836,6 +4952,7 @@ export const Actions = {
           ...CE_PENDENCIAS,
           ...SE_PENDENCIAS,
           ...PI_PENDENCIAS,
+          ...MA_PENDENCIAS,
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
           ),
