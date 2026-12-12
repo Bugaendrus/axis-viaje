@@ -50,6 +50,10 @@ ALTER TABLE establishments ADD COLUMN IF NOT EXISTS cardapio_url TEXT;
 ALTER TABLE establishments ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
 ALTER TABLE establishments ADD COLUMN IF NOT EXISTS lon DOUBLE PRECISION;
 ALTER TABLE establishments ADD COLUMN IF NOT EXISTS fonte_nota TEXT;
+-- In-place upgrade for the Google Places recollection (12/12/2026): the
+-- matched place id and the Places price level of each establishment.
+ALTER TABLE establishments ADD COLUMN IF NOT EXISTS price_level INTEGER;
+ALTER TABLE establishments ADD COLUMN IF NOT EXISTS places_id TEXT;
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'hospedagem';
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS tour_id INTEGER;
 ALTER TABLE reservation_records ADD COLUMN IF NOT EXISTS establishment_id INTEGER;
