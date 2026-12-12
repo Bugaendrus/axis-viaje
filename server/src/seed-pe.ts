@@ -155,7 +155,7 @@ export const PE_DESTINATIONS: SeedDest[] = [
     vooBase: 420,
     vooKm: 0.95,
     road: {},
-    pop: 0.01,
+    pop: 0.003,
     desloc: 1,
     nota: 8.7,
     fit: { descanso: 1, praia: 1, gastronomia: 0.6, cultura: 0.4, aventura: 0.9, hotel: 0.9, regiao: 0.8 },
