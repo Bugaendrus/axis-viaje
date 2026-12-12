@@ -27,6 +27,7 @@ import { RS_DEST_MEDIA, RS_DESTINATIONS, RS_ESTABLISHMENTS, RS_ESTABLISHMENTS_2,
 import { GODF_DEST_MEDIA, GODF_DESTINATIONS, GODF_ESTABLISHMENTS, GODF_ESTABLISHMENTS_2, GODF_ESTABLISHMENTS_3, GODF_ESTABLISHMENTS_4, GODF_HOTELS, GODF_HOTELS_2, GODF_HOTELS_3, GODF_HOTELS_4, GODF_HOTELS_5, GODF_HOTELS_6, GODF_HOTELS_7, GODF_HOTELS_8, GODF_MENUS, GODF_TOURS, GODF_TOURS_2, GODF_TOURS_3, GODF_TOURS_4 } from "./seed-godf";
 import { MT_DEST_MEDIA, MT_DESTINATIONS, MT_ESTABLISHMENTS, MT_ESTABLISHMENTS_2, MT_ESTABLISHMENTS_3, MT_ESTABLISHMENTS_4, MT_HOTELS, MT_HOTELS_2, MT_HOTELS_3, MT_HOTELS_4, MT_HOTELS_5, MT_HOTELS_6, MT_HOTELS_7, MT_MENUS, MT_TOURS, MT_TOURS_2, MT_TOURS_3, MT_TOURS_4 } from "./seed-mt";
 import { MS_DEST_MEDIA, MS_DESTINATIONS, MS_ESTABLISHMENTS, MS_ESTABLISHMENTS_2, MS_ESTABLISHMENTS_3, MS_ESTABLISHMENTS_4, MS_HOTELS, MS_HOTELS_2, MS_HOTELS_3, MS_HOTELS_4, MS_HOTELS_5, MS_HOTELS_6, MS_MENUS, MS_TOURS, MS_TOURS_2, MS_TOURS_3, MS_TOURS_4 } from "./seed-ms";
+import { RO_DEST_MEDIA, RO_DESTINATIONS, RO_ESTABLISHMENTS, RO_ESTABLISHMENTS_2, RO_HOTELS, RO_HOTELS_2, RO_HOTELS_3, RO_MENUS, RO_TOURS, RO_TOURS_2 } from "./seed-ro";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4385,6 +4386,45 @@ SEED.microMacro["ms-miranda"] = "centro-oeste";
 SEED.microMacro["ms-bonito"] = "centro-oeste";
 SEED.microMacro["ms-jardim"] = "centro-oeste";
 SEED.microMacro["ms-bodoquena"] = "centro-oeste";
+
+// ── RONDÔNIA (carga 12/12/2026, base base_rondonia.md): 5
+// destinos — Porto Velho, Guajará-Mirim, Ji-Paraná, Cacoal e
+// Vilhena — com 52 hospedagens, 35 estabelecimentos e 33
+// passeios. A PRIMEIRA carga do Norte (macro "norte"). Travessia
+// Guajará-Mirim ↔ Guayaramerín (Bolívia) OPERA: passageiro R$ 15
+// e veículos pela tabela-teto ANTAQ jul/2026; documentos para
+// cruzar NÃO verificados em fonte oficial (pendência prioritária
+// — nenhuma ficha promete regra documental). TREM EM
+// GUAJARÁ-MIRIM NÃO EXISTE (EFMM desativada em 1972); o passeio
+// curto de trem é só em Porto Velho, gratuito, com dia divergente
+// entre fontes. Museu Histórico de Guajará-Mirim fechado
+// (jan/2026) — estação só como visita externa. "Cachoeira dos
+// Três Tombos" e "Cachoeira das Araras" (Vilhena) NÃO confirmadas
+// — fora das listas. Nenhuma taxa municipal de visita localizada
+// (a de Porto Velho ficou NÃO VERIFICADA). Sem fotos e sem
+// cardápios com preço coletados para RO.
+for (const dest of RO_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, RO_HOTELS, RO_HOTELS_2, RO_HOTELS_3);
+Object.assign(SEED.establishments, RO_ESTABLISHMENTS, RO_ESTABLISHMENTS_2);
+Object.assign(SEED.tours, RO_TOURS, RO_TOURS_2);
+for (const [destId, groups] of Object.entries(RO_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, RO_DEST_MEDIA);
+SEED.microLabels["ro-porto-velho"] = "Rondônia — Porto Velho";
+SEED.microLabels["ro-guajara-mirim"] = "Rondônia — Guajará-Mirim";
+SEED.microLabels["ro-ji-parana"] = "Rondônia — Ji-Paraná";
+SEED.microLabels["ro-cacoal"] = "Rondônia — Cacoal";
+SEED.microLabels["ro-vilhena"] = "Rondônia — Vilhena";
+SEED.microMacro["ro-porto-velho"] = "norte";
+SEED.microMacro["ro-guajara-mirim"] = "norte";
+SEED.microMacro["ro-ji-parana"] = "norte";
+SEED.microMacro["ro-cacoal"] = "norte";
+SEED.microMacro["ro-vilhena"] = "norte";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
