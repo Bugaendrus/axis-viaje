@@ -437,6 +437,9 @@ function RestaurantCard({
           <p className="text-xs text-[var(--dim)]">Nota AXIS</p>
         </div>
       </div>
+      {estab.avisoPerfil && (
+        <p className="mt-2 text-xs text-[var(--dim)]">{estab.avisoPerfil}</p>
+      )}
       {detailOpen &&
         (estab.media.length > 0 ? (
           <MediaGallery media={estab.media} title={estab.name} />
@@ -822,6 +825,9 @@ export function NearbyRestaurantsSection({
             {list.length === 0
               ? `Nenhuma casa da base dentro de ${data.radiusKm} km. O raio é respeitado à risca: nenhuma casa de fora dele entra nesta lista.`
               : `${list.length} ${list.length === 1 ? "casa encontrada" : "casas encontradas"} — somente dentro de ${data.radiusKm} km, do mais perto para o mais longe, com a distância real em cada card. A Nota AXIS ajuda a escolher. Distância em linha reta; a rota com ruas está nos botões de cada card.`}
+          </p>
+          <p className="mb-4 text-sm text-[var(--dim)]">
+            A Nota AXIS é só a reputação da casa. A distância aparece ao lado de cada uma: o deslocamento é por sua conta e não diminui a nota.
           </p>
           {list.length === 0 && data.nearest.length > 0 && data.nearest[0] && (
             <p className="mb-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
