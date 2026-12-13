@@ -38,6 +38,7 @@ import { GODF_PENDENCIAS } from "./seed-godf";
 import { MT_PENDENCIAS } from "./seed-mt";
 import { MS_PENDENCIAS } from "./seed-ms";
 import { RO_PENDENCIAS } from "./seed-ro";
+import { TO_PENDENCIAS } from "./seed-to";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2111,6 +2112,7 @@ const GODF_DEST_IDS = ["gyn", "anp", "pre", "cgo", "alp", "vsj", "cav", "cnv", "
 const MT_DEST_IDS = ["cgb", "lev", "cdg", "nob", "pcn", "cac", "bdg", "afl"] as const;
 const MS_DEST_IDS = ["cgr", "ptp", "cor", "aqd", "mir", "bon", "jar", "bod"] as const;
 const RO_DEST_IDS = ["pvh", "gmi", "jip", "cco", "vha"] as const;
+const TO_DEST_IDS = ["pmw", "taq", "ntv", "mtr", "sfx", "pta"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -4092,6 +4094,139 @@ async function loadRondonia(db: Db): Promise<{
   return { loaded: true, destinations: RO_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time INSERT-ONLY load of the Tocantins catalog collected
+ * 12/12/2026 (base_tocantins.md): 6 NEW destinations (Palmas,
+ * Taquaruçu, Natividade, Mateiros/Jalapão, São Félix do
+ * Tocantins and Ponte Alta do Tocantins) with 51 lodgings, 32
+ * establishments and 37 tours. The cut follows the collected
+ * base exactly — the brief also expected Araguaína,
+ * Dianópolis/Rio da Conceição and Pium/Lagoa do Japonês as
+ * destinations, but the base carries NO collection for them
+ * (Pium appears only in the Araguaia context; Lagoa do Japonês
+ * is in Pindorama and enters as a tour of the Ponte Alta region,
+ * as the base registers it); the divergence is recorded in
+ * TO_PENDENCIAS. LOCKED FACTS from the base: the Jalapão Dunes
+ * and Serra do Espírito Santo (Parque Estadual do Jalapão,
+ * Naturatins IN 02/2024) require advance booking + a VOUCHER
+ * (voucherturistico.com.br) + an accredited guide/local
+ * conductor — including for independent travelers; the park
+ * entry fee was NOT confirmed in an official source in this
+ * round (the "no entry fee" claim is guide data), so no ficha
+ * promises free entry and no fee is charged; Mateiros' TTS
+ * (Taxa de Turismo Sustentável) is SUSPENDED by a TJ-TO court
+ * order (2026) and is NOT charged. The Araguaia National Park /
+ * Ilha do Bananal is CLOSED to visitation (ICMBio, updated
+ * 27/10/2026 — overlap with Indigenous Lands) and is NOT
+ * registered as a destination or a tour — never sold, never
+ * promised. Fervedouros are private/community properties with
+ * per-property rules, capacity and prices; the Jalapão requires
+ * 4×4 in practice (sand roads; asphalt only up to Ponte Alta).
+ * Formiga Ecolodge (Mateiros) and Fazenda Ecológica (Taquaruçu)
+ * were NOT confirmed in any source consulted — excluded, no
+ * ficha invented. Natividade's lodging base is structurally
+ * small (the official 2026 municipal list has only 6 lodgings;
+ * the load carries 7 with one from a guide, none with a
+ * published rate). NO municipal visitor fee was located for any
+ * of the 6 destinations — all fee fields are zero, never
+ * invented. Lodging rates: only ONE official house-site rate in
+ * the whole load (Bela Vista, São Félix: R$ 330–630 by room
+ * type); everything else is a guide "a partir de" snapshot or
+ * "sob consulta" (Taquaruçu 0/8 and Natividade 0/7 with any
+ * rate). Foreign-currency values were discarded WITHOUT
+ * conversion (Hotel Serra Geral's "from US$ 28"). Old 2018/2019
+ * values were excluded from the rate fields and kept only as
+ * flagged history in the ficha text. The collection hit the
+ * search rate limit (HTTP 429) mid-round — the complementary
+ * Places/Booking round registered in TO_PENDENCIAS is mandatory
+ * before commercial use. Guarded by the "tocantins_v1" settings
+ * marker; on a fresh seed the catalog is already in the SEED
+ * (see seed.ts) and the marker stays unset, exactly like the
+ * PR/SC/RS/GO+DF/MT/MS/RO state loads.
+ */
+async function loadTocantins(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "tocantins_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of TO_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "tocantins_v1", new Date().toISOString());
+  return { loaded: true, destinations: TO_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -4800,6 +4935,7 @@ export const Actions = {
         await loadMatoGrosso(db);
         await loadMatoGrossoSul(db);
         await loadRondonia(db);
+        await loadTocantins(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -5579,6 +5715,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadRondonia(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadTocantinsBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Tocantins catalog of 12/12/2026 (Norte, macroregion 'norte' — the second Norte load): 6 NEW destinations (Palmas, Taquaruçu, Natividade, Mateiros/Jalapão, São Félix do Tocantins and Ponte Alta do Tocantins) with 51 lodgings, 32 establishments and 37 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_tocantins.md. The cut follows the collected base exactly — the brief also expected Araguaína, Dianópolis/Rio da Conceição and Pium/Lagoa do Japonês as destinations, but the base carries NO collection for them (Pium appears only in the Araguaia context; Lagoa do Japonês is in Pindorama and enters as a tour of the Ponte Alta region, as the base registers it); the divergence is recorded in TO_PENDENCIAS. LOCKED FACTS from the base: the Jalapão Dunes and Serra do Espírito Santo (Parque Estadual do Jalapão, Naturatins IN 02/2024) require advance booking + a VOUCHER (voucherturistico.com.br) + an accredited guide/local conductor — including for independent travelers; voucher issuance resumed in Oct/2026; reported caps are 600 visitors/day (Dunes) and 250/day (Serra); the park entry fee was NOT confirmed in an official source in this round (the 'no entry fee' claim is guide data), so no ficha promises free entry and no fee is charged; Mateiros' Taxa de Turismo Sustentável (TTS) is SUSPENDED by a TJ-TO court order (2026) and is NOT charged. The Araguaia National Park / Ilha do Bananal is CLOSED to visitation (ICMBio, updated 27/10/2026 — overlap with Indigenous Lands, Karajá/Iny and Javaé peoples) and is NOT registered as a destination or a tour — never sold, never promised. Fervedouros are private/community properties with per-property rules, capacity (4–10 people at a time, 15–20 min stays) and prices (R$ 20–25 in the classic Mateiros pools per guides; Alecrim R$ 10 via a third-party guide; Bela Vista DIVERGES ~R$ 25–40 × ~R$ 30 and its official site does NOT publish the walk-in price — sob consulta), no sunscreen/repellent in the water, cash recommended (weak signal); the Jalapão requires 4×4 in practice (sand roads; asphalt only up to Ponte Alta; Palmas–Mateiros is 8–10h of real road). Palmas' lake attractions are free at the beach (Praça dos Girassóis, Parque Cesamar and Parque dos Povos Indígenas are free per the Prefeitura; the Ilha do Canela crossing is ~R$ 100 per a guide ESTIMATE with mandatory consumption reported by a visitor — confirm at Píer 1, never a tariff). Taquaruçu waterfall fees DIVERGE across sources (Roncadeira/Escorrega Macaco: R$ 15 × R$ 18–25 × R$ 20 × R$ 30; rapel R$ 120–150 historic range) and are recorded side by side, never averaged. Natividade's lodging base is structurally small (the official 2026 municipal list — Diário Oficial Ed. 630, 11/08/2026 — has only 6 lodgings; the load carries 7 with one from a guide, none with a published rate). Formiga Ecolodge (Mateiros) and Fazenda Ecológica (Taquaruçu) were NOT confirmed in any source consulted — excluded, no ficha invented. Foreign-currency values were discarded WITHOUT conversion (Hotel Serra Geral's 'from US$ 28'); old 2018/2019 values were excluded from the rate fields and kept only as flagged history in the ficha text. Only ONE official house-site rate in the whole load (Bela Vista, São Félix: R$ 330 single — 514/554/630 for the other room types recorded in the ficha — with meals at R$ 60/person published on the official site); lodging rates elsewhere are guide 'a partir de' snapshots or 'sob consulta' (Taquaruçu 0/8 and Natividade 0/7 with any rate). External ratings always carry their review count; 0–5 ratings with a count are converted ×2 with the conversion declared in fonteNota; 0–10 ratings published WITHOUT a count enter with aval: null and the warning in fonteNota. WhatsApp numbers are stored only where the source labels them as WhatsApp (Hplus, Girassol Plaza via the TJTO page, Estação do Marisco, Bela Vista via wa.me on the official site). NO municipal visitor fee was located for any of the 6 destinations — all fee fields are zero, never invented. The collection hit the search rate limit (HTTP 429) mid-round — the complementary Places/Booking round in a closed date is mandatory before commercial use and is pendency nº 1. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for TO (TO_DEST_MEDIA empty) and only one menu item (a dated official promo of Estação do Marisco, Palmas). Guarded by the 'tocantins_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadTocantins(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -7986,6 +8152,7 @@ export const Actions = {
           ...MT_PENDENCIAS,
           ...MS_PENDENCIAS,
           ...RO_PENDENCIAS,
+        ...TO_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
