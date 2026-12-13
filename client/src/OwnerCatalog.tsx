@@ -499,7 +499,7 @@ function ToursManager({ token, data }: { token: string; data: OwnerData }) {
               </div>
               <p className="mt-1 text-[var(--dim)]">
                 {destName(t.destId)} · {t.operadora ?? "sem operadora"} ·{" "}
-                {t.preco === null ? "preço sob consulta" : `${fmtBRL(t.preco)} por ${t.precoTipo === "veiculo" ? "veículo" : t.precoTipo === "entrada" ? "entrada" : "pessoa"}`}
+                {t.preco === null ? (t.precoExt ? `${t.precoExt} por ${t.precoTipo === "veiculo" ? "veículo" : t.precoTipo === "entrada" ? "entrada" : "pessoa"}` : "preço sob consulta") : `${fmtBRL(t.preco)} por ${t.precoTipo === "veiculo" ? "veículo" : t.precoTipo === "entrada" ? "entrada" : "pessoa"}`}
                 {t.duracao ? ` · ${t.duracao}` : ""}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -773,7 +773,7 @@ function EstablishmentsManager({ token, data }: { token: string; data: OwnerData
               </div>
               <p className="mt-1 text-[var(--dim)]">
                 {destName(e.destId)} · {e.tipo ?? ""}
-                {e.ticket !== null ? ` · ticket ${fmtBRL(e.ticket)}` : " · ticket a confirmar"}
+                {e.ticket !== null ? ` · ticket ${fmtBRL(e.ticket)}` : e.ticketExt ? ` · ticket ${e.ticketExt}` : " · ticket a confirmar"}
                 {e.whats ? " · WhatsApp cadastrado" : e.tel ? ` · tel. ${e.tel}` : " · sem contato direto"}
                 {" · "}ficha de contato: {e.completudeContato}/10 (interno)
               </p>
@@ -861,7 +861,7 @@ function MenuEditor({ token, estab }: { token: string; estab: OwnerEstab }) {
                 {m.descricao ? <span className="block text-xs text-[var(--dim)]">{m.descricao}</span> : null}
               </span>
               <span className="flex items-center gap-2">
-                <span className="font-medium text-[var(--accent-2)]">{m.preco !== null ? fmtBRL(m.preco) : "sem preço"}</span>
+                <span className="font-medium text-[var(--accent-2)]">{m.preco !== null ? fmtBRL(m.preco) : m.precoExt ? m.precoExt : "sem preço"}</span>
                 <GhostButton
                   onClick={() =>
                     setForm({
