@@ -537,6 +537,11 @@ function SearchSection({
   const [pickedDestText, setPickedDestText] = useState<string | null>(null);
   const [teto, setTeto] = useState("6000");
   const [diarias, setDiarias] = useState("4");
+  // Quantas pessoas viajam (13/12/2026): 1–8, padrão 2. No modo
+  // orçamento o teto é o TOTAL do grupo; no modo destino a resposta
+  // mostra por pessoa E o total do grupo. Muda só custos e o sinal de
+  // orçamento — nunca as notas.
+  const [people, setPeople] = useState("2");
   const [motivation, setMotivation] = useState("descanso");
   const [profile, setProfile] = useState("intermediaria");
   const [transport, setTransport] = useState("auto");
@@ -562,7 +567,11 @@ function SearchSection({
     mode: "orcamento" | "destino";
     includeTours: boolean;
     foodMode: "restaurantes" | "lanches";
-  }>({ nights: 4, motivation: "descanso", teto: 6000, mode: "orcamento", includeTours: true, foodMode: "restaurantes" });
+    people: number;
+    // Teto POR PESSOA (o teto digitado é o total do grupo): é o que o
+    // roteiro recebe, porque lá o teto sempre foi por pessoa.
+    tetoPessoa: number;
+  }>({ nights: 4, motivation: "descanso", teto: 6000, mode: "orcamento", includeTours: true, foodMode: "restaurantes", people: 2, tetoPessoa: 3000 });
   const [pinHotelId, setPinHotelId] = useState<number | null>(null);
   const [searchInfo, setSearchInfo] = useState<{
     mode: "regiao" | "destino" | "hotel" | "localidade" | "geral";
@@ -579,6 +588,11 @@ function SearchSection({
   // Clean first screen: only the main highlights; everything else waits
   // behind "Ver todas as opções", grouped by state (other states closed).
   const [showAllOptions, setShowAllOptions] = useState(false);
+  // Áreas do catálogo (13/12/2026): Brasil (padrão — abas por estado,
+  // como sempre) × Internacional (abas por PAÍS). A pesquisa atravessa
+  // as duas áreas: se o destino encontrado for internacional, a área
+  // abre já na Internacional.
+  const [areaTab, setAreaTab] = useState<"brasil" | "internacional">("brasil");
   // Autocomplete while typing in the destination box: embedded Brazilian
   // localities immediately, merged with Google Places suggestions when the
   // owner's key is configured (suggestLocalities). Typing is never blocked.
@@ -739,6 +753,7 @@ function SearchSection({
         evConsumption: Number(evConsumption) || 15,
         includeTours,
         foodMode,
+        people: Number(people) || 2,
       });
     },
     onSuccess: (res) => {
@@ -766,6 +781,8 @@ function SearchSection({
         mode: budgetMode,
         includeTours,
         foodMode,
+        people: Number(people) || 2,
+        tetoPessoa: budgetMode === "destino" ? 0 : (Number(teto) || 6000) / (Number(people) || 2),
       });
       // The house the client named in the box comes first in the leque.
       setPinHotelId(res.focusHotelId);
@@ -776,9 +793,21 @@ function SearchSection({
       setSelectedDest(focus?.destId ?? null);
       setCityPage(null);
       // Every new search starts clean: highlights only, and in "Ver todas
-      // as opções" the active tab is the searched/main state.
+      // as opções" the active tab is the searched/main state. A área
+      // acompanha o destino em foco: destino internacional abre a área
+      // Internacional (aba do país dele); brasileiro, a área Brasil.
       setShowAllOptions(false);
-      setActiveGroup(focus ? destinationGroup(focus) : null);
+      if (focus) {
+        const focusMacro = catalog?.micros.find((m) => m.id === focus.micro)?.macro;
+        const focusIntl = focusMacro === "internacional";
+        setAreaTab(focusIntl ? "internacional" : "brasil");
+        setActiveGroup(
+          focusIntl ? (focus.microLabel.split(" — ")[0] ?? focus.microLabel) : destinationGroup(focus),
+        );
+      } else {
+        setAreaTab("brasil");
+        setActiveGroup(null);
+      }
       window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
     },
     onError: () => setError("A pesquisa falhou. Confira a conexão e tente de novo."),
@@ -823,10 +852,18 @@ function SearchSection({
   const scopeResults = (orderedResults ?? []).filter((r) => r.inScope);
   const highlightResults = scopeResults.slice(0, 3);
   const hiddenCount = (orderedResults?.length ?? 0) - highlightResults.length;
-  const mainGroup = verdict ? destinationGroup(verdict) : null;
+  // Área de cada resultado: a macro do micro no catálogo. Internacional
+  // agrupa POR PAÍS (o país é o começo do rótulo do micro: "Argentina —
+  // Bariloche" → "Argentina"); o Brasil segue agrupando por estado.
+  const microMacroById = new Map((catalog?.micros ?? []).map((m) => [m.id, m.macro]));
+  const areaOf = (r: TripResult): "brasil" | "internacional" =>
+    microMacroById.get(r.micro) === "internacional" ? "internacional" : "brasil";
+  const groupLabelFor = (r: TripResult): string =>
+    areaOf(r) === "internacional" ? (r.microLabel.split(" — ")[0] ?? r.microLabel) : destinationGroup(r);
+  const mainGroup = verdict ? groupLabelFor(verdict) : null;
   const groupedResults: [string, TripResult[]][] = [];
-  for (const r of orderedResults ?? []) {
-    const label = destinationGroup(r);
+  for (const r of (orderedResults ?? []).filter((r) => areaOf(r) === areaTab)) {
+    const label = groupLabelFor(r);
     const group = groupedResults.find(([l]) => l === label);
     if (group) group[1].push(r);
     else groupedResults.push([label, [r]]);
@@ -1091,7 +1128,14 @@ function SearchSection({
           </select>
         </Field>
         {budgetMode === "orcamento" && (
-          <Field label="Teto da viagem (R$, por pessoa)">
+          <Field
+            label={`Teto da viagem (R$, para ${Number(people) || 2} ${(Number(people) || 2) === 1 ? "pessoa" : "pessoas"})`}
+            hint={
+              (Number(people) || 2) > 1
+                ? `É o total do grupo inteiro: dá ${fmtBRL((Number(teto) || 0) / (Number(people) || 2))} por pessoa. O sinal ao lado do veredito compara o custo total do grupo com este teto.`
+                : "É o total para 1 pessoa. O sinal ao lado do veredito compara o custo com este teto."
+            }
+          >
             <input {...FIELDS.searchTrip.teto} className={inputCls} type="number" inputMode="numeric" value={teto} onChange={(e) => setTeto(e.target.value)} />
           </Field>
         )}
@@ -1141,6 +1185,16 @@ function SearchSection({
         </div>
         <Field label="Diárias">
           <input {...FIELDS.searchTrip.diarias} className={inputCls} type="number" inputMode="numeric" value={diarias} onChange={(e) => setDiarias(e.target.value)} />
+        </Field>
+        <Field
+          label="Quantas pessoas?"
+          hint="Vale para os custos: a hospedagem é cobrada por quarto (um quarto para cada 2 pessoas) e passeio com preço por veículo é dividido pelo grupo. As notas não mudam com o nº de pessoas."
+        >
+          <select className={inputCls} value={people} onChange={(e) => setPeople(e.target.value)} aria-label="Quantas pessoas viajam">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+              <option key={n} value={n}>{n} {n === 1 ? "pessoa" : "pessoas"}</option>
+            ))}
+          </select>
         </Field>
         <Field label="Motivação">
           <select className={inputCls} value={motivation} onChange={(e) => setMotivation(e.target.value)} aria-label="Motivação">
@@ -1305,10 +1359,10 @@ function SearchSection({
                     Todos os destinos, agrupados por estado — toque num estado para abrir.
                   </p>
                   <GhostButton onClick={() => setShowAllOptions(true)} aria-expanded={false}>
-                    Ver todas as opções ({orderedResults?.length ?? 0} destinos, em abas por estado)
+                    Ver todas as opções ({orderedResults?.length ?? 0} destinos — Brasil em abas por estado, Internacional por país)
                   </GhostButton>
                   <p className="mt-3 text-sm text-[var(--dim)]">
-                    Cada estado vira uma aba: {mainGroup} vem primeiro; os outros estados vêm na sequência, na ordem da melhor Nota AXIS deles. Você abre uma aba de cada vez — nada de uma fila única com tudo.
+                    Cada grupo vira uma aba: {mainGroup} vem primeiro; os outros vêm na sequência, na ordem da melhor Nota AXIS deles. Você abre uma aba de cada vez — nada de uma fila única com tudo.
                   </p>
                 </div>
               )}
@@ -1322,16 +1376,50 @@ function SearchSection({
                 </GhostButton>
               </div>
               <p className="mb-2 text-sm text-[var(--dim)]">
-                Todos os destinos, agrupados por estado — toque num estado para abrir.
+                Duas áreas: no <strong className="text-[var(--text)]">Brasil</strong>, os destinos se agrupam por estado; no{" "}
+                <strong className="text-[var(--text)]">Internacional</strong>, por país. Toque numa área e num grupo para abrir.
               </p>
+              <div className="mb-4 flex gap-2" role="group" aria-label="Área do catálogo">
+                {(
+                  [
+                    ["brasil", "Brasil"],
+                    ["internacional", "Internacional"],
+                  ] as const
+                ).map(([id, label]) => {
+                  const count = (orderedResults ?? []).filter((r) => areaOf(r) === id).length;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={areaTab === id}
+                      onClick={() => setAreaTab(id)}
+                      className={`rounded-full px-4 py-2 text-sm font-semibold ${areaTab === id ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"}`}
+                    >
+                      {label} · {count} {count === 1 ? "destino" : "destinos"}
+                    </button>
+                  );
+                })}
+              </div>
               <p className="mb-4 text-sm text-[var(--dim)]">
-                Uma aba por estado: a primeira é {mainGroup}
-                {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
-                  ? ", onde fica o que você procurou"
-                  : ", onde fica o destino mais viável"}
-                ; as seguintes são os outros estados, na ordem da melhor Nota AXIS de cada um nesta pesquisa. Toque numa aba para ver só os destinos daquele estado — e, dentro dela, toque no nome de um destino para ver as fotos dele, ou em “Ver hospedagens” para consultar as pousadas e hotéis dele.
+                {areaTab === "brasil" ? (
+                  <>
+                    Uma aba por estado: a primeira é {mainGroup}
+                    {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
+                      ? ", onde fica o que você procurou"
+                      : ", onde fica o destino mais viável"}
+                    ; as seguintes são os outros estados, na ordem da melhor Nota AXIS de cada um nesta pesquisa. Toque numa aba para ver só os destinos daquele estado — e, dentro dela, toque no nome de um destino para ver as fotos dele, ou em “Ver hospedagens” para consultar as pousadas e hotéis dele.
+                  </>
+                ) : (
+                  <>
+                    Uma aba por país: a primeira é {mainGroup}
+                    {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
+                      ? ", onde fica o que você procurou"
+                      : ", onde fica o destino mais viável"}
+                    ; os preços das fichas internacionais aparecem na moeda publicada (US$, ARS), sem conversão. Toque numa aba para ver só os destinos daquele país.
+                  </>
+                )}
               </p>
-              <div role="tablist" aria-label="Destinos por estado ou região" className="flex flex-wrap gap-2">
+              <div role="tablist" aria-label={areaTab === "brasil" ? "Destinos por estado ou região" : "Destinos por país"} className="flex flex-wrap gap-2">
                 {groupedResults.map(([label, items]) => {
                   const active = label === activeTabLabel;
                   return (
@@ -1437,13 +1525,14 @@ function SearchSection({
             onGoNow={onGoNow}
           />
           <ItinerarySection
-            key={`itin-${selectedDest}-${searchedParams.nights}-${searchedParams.motivation}`}
+            key={`itin-${selectedDest}-${searchedParams.nights}-${searchedParams.motivation}-${searchedParams.people}`}
             destId={selectedDest}
             destName={selected?.name ?? selectedDest}
             nights={searchedParams.nights}
             motivation={searchedParams.motivation}
             profile={searchedProfile}
-            teto={searchedParams.teto}
+            teto={searchedParams.tetoPessoa}
+            initialPeople={searchedParams.people}
             hotels={hotels.data?.hotels ?? []}
             pinnedHotelId={pinHotelId}
             token={token}
@@ -1550,29 +1639,19 @@ function CostBreakdown({
             : "sob consulta — fora do total",
       )}
       {line("Taxas do destino", fmtBRL(result.taxas))}
-      <div className="border-t border-[var(--border)] pt-1.5">{line("Total estimado", fmtBRL(result.custo), true)}</div>
+      <div className="border-t border-[var(--border)] pt-1.5">
+        {line(result.people > 1 ? "Total estimado por pessoa" : "Total estimado", fmtBRL(result.custo), true)}
+      </div>
+      {result.people > 1 &&
+        line(`Total para ${result.people} pessoas`, fmtBRL(result.custoGrupo), true)}
     </div>
   );
 }
 
-// Linha de parcelas sob o total: "em 10x de R$ X, sem juros", com X =
-// total ÷ 10 COM centavos (o fmtBRL comum arredonda para reais inteiros).
-function InstallmentsLine({ custo }: { custo: number }) {
-  return (
-    <p className="mt-2 text-sm text-[var(--dim)]">
-      em 10x de{" "}
-      <strong className="text-[var(--text)]">
-        {(custo / 10).toLocaleString("pt-BR", {
-          style: "currency",
-          currency: "BRL",
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })}
-      </strong>
-      , sem juros
-    </p>
-  );
-}
+// SEM linha de parcelas (correção do proprietário, 13/12/2026): a Axis
+// Viaje não vende nem financia nada — cada parte da viagem é paga direto
+// a cada estabelecimento, nas condições dele. O total aparece seco, sem
+// nenhuma promessa de parcelamento.
 
 function VerdictCard({
   result,
@@ -1623,7 +1702,7 @@ function VerdictCard({
           <BudgetChip result={result} />
           <span className="text-sm text-[var(--dim)]">{result.microLabel}</span>
           <span className="text-sm text-[var(--dim)]">
-            Custo estimado {fmtBRL(result.custo)} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
+            Custo estimado {fmtBRL(result.custo)}{result.people > 1 ? " por pessoa" : ""} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
           </span>
         </div>
         <NotesLine result={result} className="mt-3 text-sm" />
@@ -1631,17 +1710,22 @@ function VerdictCard({
           <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3">
             <p className="text-sm">
               Você precisa de{" "}
-              <strong className="font-display text-2xl font-bold text-[var(--accent-2)]">{fmtBRL(result.custo)}</strong>{" "}
+              <strong className="font-display text-2xl font-bold text-[var(--accent-2)]">{fmtBRL(result.custo)}</strong>
+              {result.people > 1 ? (
+                <>
+                  {" "}por pessoa ·{" "}
+                  <strong className="font-display text-2xl font-bold text-[var(--accent-2)]">{fmtBRL(result.custoGrupo)}</strong>{" "}
+                  para {result.people} pessoas
+                </>
+              ) : null}{" "}
               para esta viagem — é o total, discriminado:
             </p>
             <CostBreakdown result={result} foodMode={foodMode} className="mt-3" />
-            <InstallmentsLine custo={result.custo} />
           </div>
         ) : (
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
             <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">COMO O CUSTO SE DIVIDE</p>
             <CostBreakdown result={result} foodMode={foodMode} />
-            <InstallmentsLine custo={result.custo} />
           </div>
         )}
         {chosen && (
@@ -1739,7 +1823,7 @@ function DestinationRow({
               {isBest && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
             </span>
             <span className="mt-0.5 block text-sm text-[var(--dim)]">
-              {fmtBRL(result.custo)} · {result.mode === "voo" ? "avião" : result.mode === "carro" ? "carro" : "elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h
+              {fmtBRL(result.custo)}{result.people > 1 ? " por pessoa" : ""} · {result.mode === "voo" ? "avião" : result.mode === "carro" ? "carro" : "elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h
               {result.carImpossible ? " · sem estrada viável: foi de avião" : ""}
             </span>
             <span className="mt-0.5 block text-xs font-medium text-[var(--accent-2)]">
@@ -1824,6 +1908,8 @@ function CityPage({
     mode: "orcamento" | "destino";
     includeTours: boolean;
     foodMode: "restaurantes" | "lanches";
+    people: number;
+    tetoPessoa: number;
   };
   pinHotelId: number | null;
   onBack: () => void;
@@ -1870,12 +1956,16 @@ function CityPage({
             <BudgetChip result={result} />
             {isBest && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
             <span className="text-sm text-[var(--dim)]">
-              Custo estimado {fmtBRL(result.custo)} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
+              Custo estimado {fmtBRL(result.custo)}{result.people > 1 ? " por pessoa" : ""} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
             </span>
           </div>
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
             <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">
-              {searchedParams.mode === "destino" ? `VOCÊ PRECISA DE ${fmtBRL(result.custo)} — COMO O TOTAL SE DIVIDE` : "COMO O CUSTO SE DIVIDE"}
+              {searchedParams.mode === "destino"
+                ? result.people > 1
+                  ? `VOCÊ PRECISA DE ${fmtBRL(result.custo)} POR PESSOA · ${fmtBRL(result.custoGrupo)} PARA ${result.people} PESSOAS — COMO O TOTAL SE DIVIDE`
+                  : `VOCÊ PRECISA DE ${fmtBRL(result.custo)} — COMO O TOTAL SE DIVIDE`
+                : "COMO O CUSTO SE DIVIDE"}
             </p>
             <CostBreakdown result={result} foodMode={searchedParams.foodMode} />
           </div>
@@ -2053,13 +2143,14 @@ function CityPage({
       {tab === "roteiro" && (
         <section role="tabpanel" aria-label={`Roteiro em ${result.name}`}>
           <ItinerarySection
-            key={`city-itin-${result.destId}-${searchedParams.nights}-${searchedParams.motivation}`}
+            key={`city-itin-${result.destId}-${searchedParams.nights}-${searchedParams.motivation}-${searchedParams.people}`}
             destId={result.destId}
             destName={result.name}
             nights={searchedParams.nights}
             motivation={searchedParams.motivation}
             profile={searchedProfile}
-            teto={searchedParams.teto}
+            teto={searchedParams.tetoPessoa}
+            initialPeople={searchedParams.people}
             hotels={hotelList}
             pinnedHotelId={pinHotelId}
             token={token}
@@ -2263,7 +2354,7 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <span>
-          Diária: <strong>{hotel.diaria !== null ? fmtBRL(hotel.diaria) : "a confirmar com a casa"}</strong>
+          Diária: <strong>{hotel.diaria !== null ? fmtBRL(hotel.diaria) : hotel.diariaExt ? hotel.diariaExt : "a confirmar com a casa"}</strong>
           {bandLabel ? <span className="text-[var(--dim)]"> · faixa {bandLabel}</span> : null}
         </span>
         {hotel.nota !== null && (
