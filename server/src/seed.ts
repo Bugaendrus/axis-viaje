@@ -31,6 +31,7 @@ import { RO_DEST_MEDIA, RO_DESTINATIONS, RO_ESTABLISHMENTS, RO_ESTABLISHMENTS_2,
 import { TO_DEST_MEDIA, TO_DESTINATIONS, TO_ESTABLISHMENTS, TO_ESTABLISHMENTS_2, TO_HOTELS, TO_HOTELS_2, TO_HOTELS_3, TO_MENUS, TO_TOURS, TO_TOURS_2 } from "./seed-to";
 import { AC_DEST_MEDIA, AC_DESTINATIONS, AC_ESTABLISHMENTS, AC_ESTABLISHMENTS_2, AC_HOTELS, AC_HOTELS_2, AC_HOTELS_3, AC_MENUS, AC_TOURS, AC_TOURS_2 } from "./seed-ac";
 import { RR_DEST_MEDIA, RR_DESTINATIONS, RR_ESTABLISHMENTS, RR_HOTELS, RR_HOTELS_2, RR_MENUS, RR_TOURS, RR_TOURS_2 } from "./seed-rr";
+import { PA_DEST_MEDIA, PA_DESTINATIONS, PA_ESTABLISHMENTS, PA_ESTABLISHMENTS_2, PA_HOTELS, PA_HOTELS_2, PA_HOTELS_3, PA_MENUS, PA_TOURS, PA_TOURS_2 } from "./seed-pa";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4540,6 +4541,47 @@ SEED.microMacro["rr-boavista"] = "norte";
 SEED.microMacro["rr-pacaraima"] = "norte";
 SEED.microMacro["rr-tepequem"] = "norte";
 SEED.microMacro["rr-uiramuta"] = "norte";
+
+// ── PARÁ (seed-pa.ts) ───────────────────────────────────────────
+// Carga real de 12/12/2026 (bases base_para_belem_marajo.md e
+// base_para_oeste_litoral.md): 8 destinos, 75 hospedagens, 39
+// restaurantes e 47 passeios. A QUINTA carga do Norte (macro
+// "norte"). FATOS TRAVADOS: NENHUMA taxa de visitação vigente
+// localizada para destino algum do PA — taxa zero nos 8
+// destinos. O Remanso do Bosque (Belém) FECHOU em 2020 e NÃO
+// entra. Travessias do Marajó pela tabela oficial da Henvil
+// (12/12/2026): Icoaraci↔Camará passageiro R$ 30/40;
+// Salvaterra↔Soure passageiro oficialmente GRATUITO. Ilha do
+// Amor (Alter) só existe como praia na vazante (~ago–dez).
+// Sem fotos nem cardápios oficiais coletados para o PA.
+for (const dest of PA_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, PA_HOTELS, PA_HOTELS_2, PA_HOTELS_3);
+Object.assign(SEED.establishments, PA_ESTABLISHMENTS, PA_ESTABLISHMENTS_2);
+Object.assign(SEED.tours, PA_TOURS, PA_TOURS_2);
+for (const [destId, groups] of Object.entries(PA_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, PA_DEST_MEDIA);
+SEED.microLabels["pa-belem"] = "Pará — Belém";
+SEED.microLabels["pa-marajo"] = "Pará — Ilha do Marajó";
+SEED.microLabels["pa-combu"] = "Pará — Ilha do Combu";
+SEED.microLabels["pa-santarem"] = "Pará — Santarém";
+SEED.microLabels["pa-alter"] = "Pará — Alter do Chão";
+SEED.microLabels["pa-salinopolis"] = "Pará — Salinópolis";
+SEED.microLabels["pa-algodoal"] = "Pará — Ilha do Algodoal";
+SEED.microLabels["pa-braganca"] = "Pará — Bragança";
+SEED.microMacro["pa-belem"] = "norte";
+SEED.microMacro["pa-marajo"] = "norte";
+SEED.microMacro["pa-combu"] = "norte";
+SEED.microMacro["pa-santarem"] = "norte";
+SEED.microMacro["pa-alter"] = "norte";
+SEED.microMacro["pa-salinopolis"] = "norte";
+SEED.microMacro["pa-algodoal"] = "norte";
+SEED.microMacro["pa-braganca"] = "norte";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
