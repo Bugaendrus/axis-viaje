@@ -224,13 +224,13 @@ const DEST_ALIASES: Record<string, string[]> = {
   nor: ["fernando de noronha", "noronha"],
   gra: ["gramado"],
   bue: ["buenos aires"],
-  bar: ["bariloche", "san carlos de bariloche"],
+  brc: ["bariloche", "san carlos de bariloche"],
   vla: ["villa la angostura", "angostura"],
   ush: ["ushuaia"],
   ecf: ["el calafate", "calafate", "perito moreno"],
   mdz: ["mendoza"],
-  cor: ["cordoba"],
-  sal: ["salta"],
+  cba: ["cordoba"],
+  sla: ["salta"],
   igr: ["puerto iguazu", "iguazu argentina", "cataratas do iguazu"],
   elc: ["el chalten", "chalten", "fitz roy"],
   pmy: ["puerto madryn", "madryn", "peninsula valdes", "valdes"],
@@ -2002,6 +2002,117 @@ async function fixInstallmentTexts(db: Db): Promise<{ fixed: boolean; ids: numbe
   return { fixed: ids.length > 0, ids };
 }
 
+// Correção ÚNICA de dado — IDs da carga da Argentina (13/12/2026). A
+// carga original (argentina_v1) usou os ids "bar" (Bariloche), "cor"
+// (Córdoba) e "sal" (Salta), que JÁ eram Barra dos Coqueiros/SE,
+// Corumbá/MS e Salinópolis/PA. Como os loaders são INSERT-only, os três
+// destinos argentinos nunca foram criados e as fichas deles foram
+// inseridas DENTRO dos destinos brasileiros. Os seeds já nascem com os
+// ids corrigidos ("brc", "cba", "sla"); esta passagem, guardada pelo
+// marcador "argentina_ids_fix_v1":
+//   (a) APAGA, de cada destino brasileiro poluído, só as fichas cujos
+//       nomes batem EXATAMENTE (pela identidade de nome do catálogo, a
+//       normalização dos loaders) com as fichas que seed-ar.ts atribui
+//       ao destino argentino correspondente — as listas de nomes são
+//       DERIVADAS dos dados do seed em tempo de execução, nunca
+//       digitadas à mão; as fichas próprias dos destinos brasileiros
+//       não são tocadas (não há nenhuma sobreposição de nomes entre os
+//       dois conjuntos — conferido na construção da correção);
+//   (b) cria os três destinos argentinos sob os ids novos, com o
+//       conjunto completo de fichas, pelo mesmo caminho de inserção da
+//       carga (insertArgentinaDestinations).
+// Idempotente: numa base já corrigida (ou fresca, sem poluição) nada é
+// apagado e a inserção é integralmente pulada pelo dedupe.
+const ARGENTINA_IDS_FIX_KEY = "argentina_ids_fix_v1";
+
+const ARGENTINA_ID_REMAP: { polluted: string; fresh: string }[] = [
+  { polluted: "bar", fresh: "brc" }, // Barra dos Coqueiros/SE × Bariloche
+  { polluted: "cor", fresh: "cba" }, // Corumbá/MS × Córdoba
+  { polluted: "sal", fresh: "sla" }, // Salinópolis/PA × Salta
+];
+
+async function fixArgentinaIds(db: Db): Promise<{
+  fixed: boolean;
+  deletedHotels: number;
+  deletedEstablishments: number;
+  deletedTours: number;
+  deletedMenuItems: number;
+  inserted: { hotels: number; establishments: number; tours: number; menuItems: number };
+}> {
+  const empty = {
+    fixed: false,
+    deletedHotels: 0,
+    deletedEstablishments: 0,
+    deletedTours: 0,
+    deletedMenuItems: 0,
+    inserted: { hotels: 0, establishments: 0, tours: 0, menuItems: 0 },
+  };
+  const done = await getSetting(db, ARGENTINA_IDS_FIX_KEY);
+  if (done) return empty;
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let deletedHotels = 0;
+  let deletedEstablishments = 0;
+  let deletedTours = 0;
+  let deletedMenuItems = 0;
+  for (const { polluted, fresh } of ARGENTINA_ID_REMAP) {
+    const hotelNames = new Set((SEED.hotels[fresh] ?? []).map((h) => normalizeName(h.nome)));
+    const estabNames = new Set((SEED.establishments[fresh] ?? []).map((e) => normalizeName(e.nome)));
+    const tourNames = new Set((SEED.tours[fresh] ?? []).map((t) => normalizeName(t.nome)));
+    // Estabelecimentos primeiro: os itens de cardápio pendem deles
+    // (os 28 itens de Córdoba estão sob os estabelecimentos poluídos).
+    const estabRows = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.destId, polluted));
+    for (const row of estabRows) {
+      if (!estabNames.has(normalizeName(row.name))) continue;
+      const removedItems = await db
+        .delete(schema.menuItems)
+        .where(eq(schema.menuItems.establishmentId, row.id))
+        .returning();
+      deletedMenuItems += removedItems.length;
+      await db.delete(schema.establishments).where(eq(schema.establishments.id, row.id));
+      deletedEstablishments += 1;
+    }
+    const hotelRows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, polluted));
+    for (const row of hotelRows) {
+      if (!hotelNames.has(normalizeName(row.name))) continue;
+      await db.delete(schema.hotels).where(eq(schema.hotels.id, row.id));
+      deletedHotels += 1;
+    }
+    const tourRows = await db.select().from(schema.tours).where(eq(schema.tours.destId, polluted));
+    for (const row of tourRows) {
+      if (!tourNames.has(normalizeName(row.name))) continue;
+      await db.delete(schema.tours).where(eq(schema.tours.id, row.id));
+      deletedTours += 1;
+    }
+  }
+  const inserted = await insertArgentinaDestinations(
+    db,
+    ARGENTINA_ID_REMAP.map((r) => r.fresh),
+  );
+  await setSetting(
+    db,
+    ARGENTINA_IDS_FIX_KEY,
+    `${new Date().toISOString()}|del:${deletedHotels}/${deletedEstablishments}/${deletedTours}/${deletedMenuItems}` +
+      `|ins:${inserted.hotels}/${inserted.establishments}/${inserted.tours}/${inserted.menuItems}`,
+  );
+  return {
+    fixed: deletedHotels + deletedEstablishments + deletedTours + deletedMenuItems > 0,
+    deletedHotels,
+    deletedEstablishments,
+    deletedTours,
+    deletedMenuItems,
+    inserted,
+  };
+}
+
 // Cover repair (11/12/2026): the cover img/alt of a destination are
 // seed-owned fields — the owner edits galleries through media, never the
 // cover — so a cover recorded wrong by an older seed is repaired to the
@@ -2494,7 +2605,7 @@ const PA_DEST_IDS = ["bel", "mrj", "cmb", "stm", "alt", "sal", "alg", "bra"] as 
 const AP_DEST_IDS = ["mcp", "maz", "oia", "sdn"] as const;
 const AM_DEST_IDS = ["man", "pfg", "nai", "pin", "ita", "tef", "sgc"] as const;
 const RNSUL_DEST_IDS = ["baia-formosa", "barra-do-cunhau"] as const;
-const AR_DEST_IDS = ["bar", "vla", "ush", "ecf", "mdz", "cor", "sal", "igr", "elc", "pmy"] as const;
+const AR_DEST_IDS = ["brc", "vla", "ush", "ecf", "mdz", "cba", "sla", "igr", "elc", "pmy"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -5463,18 +5574,14 @@ async function loadRnLitoralSul(db: Db): Promise<{
 // precedente de Buenos Aires (derivações no cabeçalho de seed-ar.ts).
 // INSERT-ONLY com dedupe por nome normalizado, como as demais cargas.
 // Guarded by the "argentina_v1" settings marker.
-async function loadArgentina(db: Db): Promise<{
-  loaded: boolean;
-  destinations: number;
-  hotels: number;
-  establishments: number;
-  tours: number;
-  menuItems: number;
-}> {
-  const marker = await getSetting(db, "argentina_v1");
-  if (marker) {
-    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
-  }
+// Insere destinos argentinos (a linha do destino, se ausente, + as
+// fichas com dedupe por nome normalizado): é o caminho de inserção da
+// carga Argentina, usado por loadArgentina (os 10 destinos) e pela
+// correção fixArgentinaIds (os 3 destinos renomeados brc/cba/sla).
+async function insertArgentinaDestinations(
+  db: Db,
+  destIds: readonly string[],
+): Promise<{ hotels: number; establishments: number; tours: number; menuItems: number }> {
   const normalizeName = (s: string): string =>
     s
       .toLowerCase()
@@ -5486,7 +5593,7 @@ async function loadArgentina(db: Db): Promise<{
   let establishments = 0;
   let tours = 0;
   let menuItems = 0;
-  for (const destId of AR_DEST_IDS) {
+  for (const destId of destIds) {
     const seedDest = SEED.destinations.find((d) => d.id === destId);
     if (seedDest) {
       const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
@@ -5543,8 +5650,24 @@ async function loadArgentina(db: Db): Promise<{
     if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
     tours += tourRows.length;
   }
+  return { hotels, establishments, tours, menuItems };
+}
+
+async function loadArgentina(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "argentina_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const counts = await insertArgentinaDestinations(db, AR_DEST_IDS);
   await setSetting(db, "argentina_v1", new Date().toISOString());
-  return { loaded: true, destinations: AR_DEST_IDS.length, hotels, establishments, tours, menuItems };
+  return { loaded: true, destinations: AR_DEST_IDS.length, ...counts };
 }
 
 interface PlacesPrediction {
@@ -6548,6 +6671,19 @@ export const Actions = {
         await fixInstallmentTexts(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
+        // One-time data correction (13/12/2026): the Argentina load's
+        // original ids (bar/cor/sal) collided with Barra dos Coqueiros,
+        // Corumbá and Salinópolis — the Argentine fichas landed inside
+        // the Brazilian destinations and the three Argentine
+        // destinations were never created. Removes exactly the
+        // Argentine fichas from the Brazilian rows and creates
+        // Bariloche/Córdoba/Salta under brc/cba/sla. Guarded by its own
+        // settings marker. Runs AFTER seedToursMenus on purpose: the
+        // correction INSERTS the renamed destinations' tours, and
+        // seedToursMenus only seeds the tour catalog when the tours
+        // table is empty — running the correction first would suppress
+        // that seed on a fresh/rebuilt database.
+        await fixArgentinaIds(db);
         await applySeedMedia(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
@@ -6690,6 +6826,13 @@ export const Actions = {
       // this only records its marker.
       await fixInstallmentTexts(db);
       const loaded = await seedToursMenus(db);
+      // Same one-time Argentina-ids correction as the existing-db
+      // branch, AFTER seedToursMenus on purpose (the correction inserts
+      // the renamed destinations' tours; seedToursMenus only seeds the
+      // tour catalog when the table is empty). On a fresh seed the ids
+      // are already correct (brc/cba/sla) and no Brazilian destination
+      // carries Argentine fichas, so this only records its marker.
+      await fixArgentinaIds(db);
       ctx.invalidateQueries();
       return {
         seeded: true,
@@ -7560,7 +7703,7 @@ export const Actions = {
 
   loadArgentinaBase: defineAction({
     description:
-      "One-time INSERT-ONLY load of the ARGENTINA catalog of 13/12/2026 (seed-ar.ts) — the first international load: 10 NEW destinations, each in its own 'ar-*' micro under the 'internacional' macro (Bariloche 'bar', Villa La Angostura 'vla', Ushuaia 'ush', El Calafate 'ecf', Mendoza 'mdz', Córdoba 'cor', Salta 'sal', Puerto Iguazú 'igr', El Chaltén 'elc', Puerto Madryn 'pmy'), with 253 fichas (113 lodgings, 75 establishments, 65 tours) and 28 menu items (Córdoba only), collected with source and date in ~/workspace/axis-travel/dados_internacional/argentina/ (10 base files + RESUMO.md), AS AMENDED by RODADA-COMPLEMENTAR.md (fixed-date reference rates for Córdoba, Salta, Puerto Iguazú and Villa La Angostura — 39 of the 44 previously unpriced lodgings gained a labeled reference rate; still 'sob consulta': El Virrey, Hotel Solar de la Plaza, Hotel Jardín de Iguazú, Encanto del Río and Panoramic Grand). PRICES: always in the currency as published (ARS/US$, or a bare '$' exactly as published where the page shows only the symbol) in the display-only diariaExt/ticketExt/precoExt fields — the numeric R$ price fields stay null and NOTHING is ever converted. COST FIELDS follow the BUENOS AIRES precedent ('bue': hotelDia 231 = median of its published diarias, alimDia 260, vooBase 380, vooKm 0.42): each destination's hotelDia = the median of its published US$ diarias (base + complementary round) converted at PTAX US$ 1 = R$ 5,7407 (BCB, 11/12/2026 — the rate this project already uses) and rounded to the nearest R$ 10 — Bariloche 890, Villa La Angostura 980, Ushuaia 1.040, Mendoza 1.120, Córdoba 530, Salta 690, Puerto Iguazú 1.700, El Chaltén 1.150, Puerto Madryn 390; El Calafate has NO US$-denominated published diaria and takes the declared fallback parameter (median of the other nine = 980). alimDia = R$ 230 uniform, a DECLARED model parameter (≈US$ 40/day) — only 4 of 75 establishments have a published menu. Destination nota = mean of the rated lodging fichas (Buenos Aires/RN Sul convention): 8,9 / 9,2 / 9,3 / 9,4 / 8,7 / 9,1 / 9,2 / 9,3 / 9,2 / 8,8. Destination fees = 0: APN park fees are per-tour and live in the tour fichas; Bariloche's Ecotasa was DEROGATED (Ordenanza 3487-CM-25); Puerto Iguazú's ecotourism fee was NOT verified in an official source (AR_PENDENCIAS). snap is ABSENT in all 10 destinations on purpose: the engine's snap slot only fires for the Fortaleza (FOR) origin and NO FOR fare was read in this collection — the GRU fares read live in each destination's snapNote, never in a snap the engine would read as FOR's. LOCKED ALERTS carried in the fichas: Garganta del Diablo (Argentine side) CLOSED since Aug/2026 (the Luna Llena tour runs via Circuito Superior); Tren a las Nubes' foreigner tariff (ARS 252.000) was valid only until 07/12/2026 and sources indicate NO summer operation — never promise without reconfirming; Madryn whale season ends mid-December (orcas are Feb–Apr); APN foreigner/day park fees since 01/06/2026 (Res. 132/2026 and 157/2026): Iguazú ARS 60.000, Los Glaciares ARS 50.000, Tierra del Fuego ARS 40.000, Nahuel Huapi/Los Arrayanes ARS 35.000, Península Valdés ARS 50.000 (provincial Res. 40/2026); El Chaltén park entry is online-only since 21/10/2024; Cerro Catedral temporarily closed for maintenance until mid-Dec/2026; Córdoba's Jesús María (07–17/01/2027) and Cosquín (23–31/01/2027) festivals are JANUARY, never promised for December; Mendoza's Vendimia 2027 is 27/02–07/03/2027. Panoramic Grand Iguazú is reportedly CLOSED for renovation since Feb/2026 (iguazu.ar) — its ficha carries the alert and it is NOT presented as normally bookable. Menus: only Córdoba's 4 houses with prices published on the house's own channel entered (San Honorato, La Cova del Drac, Goulu, Ida); Doña Salta's menu was NOT loaded (its priced digital carta lives on a vercel.app domain — official channel unconfirmed) and El Charrúa's was NOT loaded (values published with NO currency symbol) — both in AR_PENDENCIAS. WhatsApp only where the source labels it (in the whole load: Bus Vitivinícola de Mendoza and Hostería Senderos in El Chaltén). No photos were collected (AR_DEST_MEDIA empty). Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination. Guarded by the 'argentina_v1' settings marker.",
+      "One-time INSERT-ONLY load of the ARGENTINA catalog of 13/12/2026 (seed-ar.ts) — the first international load: 10 NEW destinations, each in its own 'ar-*' micro under the 'internacional' macro (Bariloche 'brc', Villa La Angostura 'vla', Ushuaia 'ush', El Calafate 'ecf', Mendoza 'mdz', Córdoba 'cba', Salta 'sla', Puerto Iguazú 'igr', El Chaltén 'elc', Puerto Madryn 'pmy' — ids corrected on 13/12/2026: the original 'bar'/'cor'/'sal' already belonged to Barra dos Coqueiros/SE, Corumbá/MS and Salinópolis/PA; the guarded fixArgentinaIds correction (marker argentina_ids_fix_v1) removes the Argentine fichas that the original load inserted into those Brazilian destinations and creates the three Argentine destinations under the new ids), with 253 fichas (113 lodgings, 75 establishments, 65 tours) and 28 menu items (Córdoba only), collected with source and date in ~/workspace/axis-travel/dados_internacional/argentina/ (10 base files + RESUMO.md), AS AMENDED by RODADA-COMPLEMENTAR.md (fixed-date reference rates for Córdoba, Salta, Puerto Iguazú and Villa La Angostura — 39 of the 44 previously unpriced lodgings gained a labeled reference rate; still 'sob consulta': El Virrey, Hotel Solar de la Plaza, Hotel Jardín de Iguazú, Encanto del Río and Panoramic Grand). PRICES: always in the currency as published (ARS/US$, or a bare '$' exactly as published where the page shows only the symbol) in the display-only diariaExt/ticketExt/precoExt fields — the numeric R$ price fields stay null and NOTHING is ever converted. COST FIELDS follow the BUENOS AIRES precedent ('bue': hotelDia 231 = median of its published diarias, alimDia 260, vooBase 380, vooKm 0.42): each destination's hotelDia = the median of its published US$ diarias (base + complementary round) converted at PTAX US$ 1 = R$ 5,7407 (BCB, 11/12/2026 — the rate this project already uses) and rounded to the nearest R$ 10 — Bariloche 890, Villa La Angostura 980, Ushuaia 1.040, Mendoza 1.120, Córdoba 530, Salta 690, Puerto Iguazú 1.700, El Chaltén 1.150, Puerto Madryn 390; El Calafate has NO US$-denominated published diaria and takes the declared fallback parameter (median of the other nine = 980). alimDia = R$ 230 uniform, a DECLARED model parameter (≈US$ 40/day) — only 4 of 75 establishments have a published menu. Destination nota = mean of the rated lodging fichas (Buenos Aires/RN Sul convention): 8,9 / 9,2 / 9,3 / 9,4 / 8,7 / 9,1 / 9,2 / 9,3 / 9,2 / 8,8. Destination fees = 0: APN park fees are per-tour and live in the tour fichas; Bariloche's Ecotasa was DEROGATED (Ordenanza 3487-CM-25); Puerto Iguazú's ecotourism fee was NOT verified in an official source (AR_PENDENCIAS). snap is ABSENT in all 10 destinations on purpose: the engine's snap slot only fires for the Fortaleza (FOR) origin and NO FOR fare was read in this collection — the GRU fares read live in each destination's snapNote, never in a snap the engine would read as FOR's. LOCKED ALERTS carried in the fichas: Garganta del Diablo (Argentine side) CLOSED since Aug/2026 (the Luna Llena tour runs via Circuito Superior); Tren a las Nubes' foreigner tariff (ARS 252.000) was valid only until 07/12/2026 and sources indicate NO summer operation — never promise without reconfirming; Madryn whale season ends mid-December (orcas are Feb–Apr); APN foreigner/day park fees since 01/06/2026 (Res. 132/2026 and 157/2026): Iguazú ARS 60.000, Los Glaciares ARS 50.000, Tierra del Fuego ARS 40.000, Nahuel Huapi/Los Arrayanes ARS 35.000, Península Valdés ARS 50.000 (provincial Res. 40/2026); El Chaltén park entry is online-only since 21/10/2024; Cerro Catedral temporarily closed for maintenance until mid-Dec/2026; Córdoba's Jesús María (07–17/01/2027) and Cosquín (23–31/01/2027) festivals are JANUARY, never promised for December; Mendoza's Vendimia 2027 is 27/02–07/03/2027. Panoramic Grand Iguazú is reportedly CLOSED for renovation since Feb/2026 (iguazu.ar) — its ficha carries the alert and it is NOT presented as normally bookable. Menus: only Córdoba's 4 houses with prices published on the house's own channel entered (San Honorato, La Cova del Drac, Goulu, Ida); Doña Salta's menu was NOT loaded (its priced digital carta lives on a vercel.app domain — official channel unconfirmed) and El Charrúa's was NOT loaded (values published with NO currency symbol) — both in AR_PENDENCIAS. WhatsApp only where the source labels it (in the whole load: Bus Vitivinícola de Mendoza and Hostería Senderos in El Chaltén). No photos were collected (AR_DEST_MEDIA empty). Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination. Guarded by the 'argentina_v1' settings marker.",
     request: z.object({}),
     response: z.object({
       ok: z.literal(true),
