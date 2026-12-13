@@ -26,7 +26,7 @@ export interface FieldsMap {
   logoutClient: { token: FieldProps };
   ownerRevokeClientSessions: { token: FieldProps; clientId: FieldProps };
   updateClientProfile: { token: FieldProps; name: FieldProps; whatsapp: FieldProps; homeCity: FieldProps; motivation: FieldProps; profile: FieldProps };
-  searchTrip: { token: FieldProps; originId: FieldProps; originLabel: FieldProps; originLat: FieldProps; originLon: FieldProps; macro: FieldProps; microText: FieldProps; pickedText: FieldProps; teto: FieldProps; diarias: FieldProps; motivation: FieldProps; profile: FieldProps; transport: FieldProps; evRange: FieldProps; evConsumption: FieldProps };
+  searchTrip: { token: FieldProps; originId: FieldProps; originLabel: FieldProps; originLat: FieldProps; originLon: FieldProps; macro: FieldProps; microText: FieldProps; pickedText: FieldProps; teto: FieldProps; diarias: FieldProps; motivation: FieldProps; profile: FieldProps; transport: FieldProps; evRange: FieldProps; evConsumption: FieldProps; people: FieldProps };
   searchHotels: { query: FieldProps };
   listHotels: { destId: FieldProps; profile: FieldProps; pinHotelId: FieldProps };
   requestMoreOptions: { token: FieldProps; destId: FieldProps; profile: FieldProps; note: FieldProps };
@@ -285,6 +285,13 @@ export const FIELDS: FieldsMap = {
       "min": 8,
       "max": 30,
       "required": true
+    },
+    "people": {
+      "name": "people",
+      "type": "number",
+      "min": 1,
+      "max": 8,
+      "step": 1
     }
   },
   "searchHotels": {
