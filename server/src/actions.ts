@@ -9209,21 +9209,23 @@ export const Actions = {
             ]
           : ranked;
 
-      // Other states of the same macroregion ride along marked out of scope:
-      // the client keeps the first screen clean (searched destination +
-      // highlights) and only reveals them, grouped by state, under
-      // "Ver todas as opções" — Recife (PE) never mixes into a Pipa (RN)
-      // search unless the client opens Pernambuco.
-      const scopeMacro =
-        (focusDest ? SEED.microMacro[focusDest.micro] : undefined) ??
-        (scopeDests[0] ? SEED.microMacro[scopeDests[0].micro] : undefined) ??
-        args.macro;
+      // TODOS os outros destinos do catálogo — de qualquer macrorregião,
+      // inclusive os internacionais — ride along marked out of scope
+      // (correção de 13/12/2026, pedido do proprietário): the client keeps
+      // the first screen clean (searched destination + highlights) and
+      // only reveals them, grouped by state (Brasil) or by country
+      // (Internacional), under "Ver todas as opções". Antes esta lista era
+      // filtrada pela macrorregião do escopo, e por isso a área Nacional x
+      // Internacional dos resultados nunca recebia o catálogo inteiro:
+      // numa busca RN/Nordeste o Internacional vinha com 0 destinos e o
+      // Brasil só com os estados do Nordeste (e numa busca internacional
+      // o Brasil nunca chegava). autoCalc/calcScore são os mesmos do
+      // escopo — cálculo puro e local, sem chamada externa por destino —
+      // e scored/ranked/best (o veredito) NÃO mudam: só a lista fora de
+      // escopo cresce. Recife (PE) never mixes into a Pipa (RN) search
+      // unless the client opens Pernambuco under "Ver todas as opções".
       const extraScored = dests
-        .filter(
-          (d) =>
-            !scopeDests.some((s) => s.id === d.id) &&
-            (SEED.microMacro[d.micro] ?? "nordeste") === scopeMacro,
-        )
+        .filter((d) => !scopeDests.some((s) => s.id === d.id))
         .map((d) => {
           const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption, costOptsFor(d.id));
           const score = calcScore(d, auto, tetoEff / people, args.motivation);
