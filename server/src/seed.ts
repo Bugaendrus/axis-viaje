@@ -2739,8 +2739,8 @@ export const SEED: SeedData = {
    {
     "nome": "Restaurante Recanto do Farol",
     "tipo": "Restaurante · Farol do Calcanhar, Touros",
-    "rExt": 4.5,
-    "nAval": 340,
+    "rExt": null,
+    "nAval": null,
     "ticket": 70,
     "parceiro": false,
     "fluxo": 8,
