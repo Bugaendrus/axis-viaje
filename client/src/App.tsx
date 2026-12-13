@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim, MapViewer } from "./compat";
 import { FIELDS } from "./fields";
-import { api } from "./api";
+import { api, type ApiResponse } from "./api";
 import {
 BrandFooter,
 BrandHero,
@@ -571,7 +571,11 @@ function SearchSection({
     // Teto POR PESSOA (o teto digitado é o total do grupo): é o que o
     // roteiro recebe, porque lá o teto sempre foi por pessoa.
     tetoPessoa: number;
-  }>({ nights: 4, motivation: "descanso", teto: 6000, mode: "orcamento", includeTours: true, foodMode: "restaurantes", people: 2, tetoPessoa: 3000 });
+    // Os campos de origem exatamente como foram enviados ao searchTrip:
+    // a seção de eletropostos (viagem de carro elétrico) os reenvia à
+    // ação routeChargingStations para amostrar o corredor da rota.
+    origin: EvOriginArgs | null;
+  }>({ nights: 4, motivation: "descanso", teto: 6000, mode: "orcamento", includeTours: true, foodMode: "restaurantes", people: 2, tetoPessoa: 3000, origin: null });
   const [pinHotelId, setPinHotelId] = useState<number | null>(null);
   const [searchInfo, setSearchInfo] = useState<{
     mode: "regiao" | "destino" | "hotel" | "localidade" | "geral";
@@ -756,12 +760,27 @@ function SearchSection({
         people: Number(people) || 2,
       });
     },
-    onSuccess: (res) => {
+    onSuccess: (res, gpsOverride) => {
       if (!res.ok) {
         setError(res.error);
         setResults(null);
         return;
       }
+      // A origem DESTA busca, nos mesmos termos enviados ao searchTrip —
+      // guardada para a seção de eletropostos do resultado elétrico.
+      const listedForOrigin = origins.find((o) => o.id === originId);
+      const originArgs: EvOriginArgs = {
+        originId: !gpsOverride && originMode === "listed" ? originId : null,
+        originLabel: gpsOverride
+          ? (gpsOverride.label ?? "Minha localização")
+          : originMode === "gps"
+            ? (gps?.label ?? "Minha localização")
+            : originMode === "text"
+              ? originText
+              : (listedForOrigin?.nome ?? originId),
+        originLat: gpsOverride ? gpsOverride.lat : originMode === "gps" ? (gps?.lat ?? null) : null,
+        originLon: gpsOverride ? gpsOverride.lon : originMode === "gps" ? (gps?.lon ?? null) : null,
+      };
       setError(null);
       setResults(res.results);
       setBestId(res.bestId);
@@ -783,6 +802,7 @@ function SearchSection({
         foodMode,
         people: Number(people) || 2,
         tetoPessoa: budgetMode === "destino" ? 0 : (Number(teto) || 6000) / (Number(people) || 2),
+        origin: originArgs,
       });
       // The house the client named in the box comes first in the leque.
       setPinHotelId(res.focusHotelId);
@@ -1312,6 +1332,7 @@ function SearchSection({
               onOpenCity={() => openCity(verdict.destId, "geral")}
               searchMode={searchedParams.mode}
               foodMode={searchedParams.foodMode}
+              evOrigin={searchedParams.origin}
               chosen={searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"}
               chosenLabel={searchInfo?.mode === "hotel" ? searchInfo.focusLabel : null}
               kicker={
@@ -1671,6 +1692,102 @@ function CostBreakdown({
 // a cada estabelecimento, nas condições dele. O total aparece seco, sem
 // nenhuma promessa de parcelamento.
 
+// ---------------------------------------------------------------------------
+// Eletropostos no caminho (pedido do proprietário, 12/12/2026): quando a
+// viagem é de CARRO ELÉTRICO, a seção da viagem mostra os pontos de
+// recarga ao longo do corredor da rota, para planejar as paradas. A
+// lista vem da ação preguiçosa routeChargingStations (Google Places no
+// servidor, amostrando a rota) — a seção só pede quando é exibida, e
+// qualquer falha degrada para a linha honesta de "nenhum encontrado":
+// a pesquisa e o cartão nunca dependem dela.
+
+type EvOriginArgs = {
+  originId: string | null;
+  originLabel: string;
+  originLat: number | null;
+  originLon: number | null;
+};
+
+type EvStationsData = ApiResponse<typeof api, "routeChargingStations">;
+
+function ChargingStationsSection({
+  origin,
+  destLat,
+  destLon,
+}: {
+  origin: EvOriginArgs;
+  destLat: number;
+  destLon: number;
+}) {
+  const [data, setData] = useState<EvStationsData | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setData(null);
+    api
+      .routeChargingStations({ ...origin, destLat, destLon })
+      .then((res) => {
+        if (alive) setData(res);
+      })
+      .catch(() => {
+        if (alive) setData({ aviso: null, routeKm: null, stations: [] });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [origin, destLat, destLon]);
+
+  const fmtKm = (km: number) =>
+    km.toLocaleString("pt-BR", { maximumFractionDigits: km < 10 ? 1 : 0 });
+  const connectorText = (c: EvStationsData["stations"][number]["connectors"][number]) =>
+    `${c.count ? `${c.count} × ` : ""}${c.label}${c.maxKw ? ` (até ${c.maxKw.toLocaleString("pt-BR")} kW)` : ""}`;
+
+  return (
+    <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+      <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">ELETROPOSTOS NO CAMINHO</p>
+      {data === null ? (
+        <p className="text-sm text-[var(--dim)]">Procurando eletropostos no caminho…</p>
+      ) : data.aviso ? (
+        <p className="text-sm text-[var(--dim)]">{data.aviso}</p>
+      ) : data.stations.length === 0 ? (
+        <p className="text-sm text-[var(--dim)]">
+          Nenhum eletroposto encontrado neste corredor na base do Google. A cobertura pode estar incompleta:
+          vale confirmar as paradas de recarga num aplicativo de rede de recarga antes de sair.
+        </p>
+      ) : (
+        <>
+          <ul className="space-y-3">
+            {data.stations.map((s) => (
+              <li key={`${s.name}-${s.lat}-${s.lng}`} className="text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-medium">{s.name}</span>
+                  <span className="font-medium text-[var(--accent-2)]">a ~{fmtKm(s.kmFromOrigin)} km da origem</span>
+                </div>
+                {s.endereco && <p className="mt-0.5 text-[var(--dim)]">{s.endereco}</p>}
+                {s.connectors.length > 0 && (
+                  <p className="mt-0.5 text-[var(--dim)]">{s.connectors.map(connectorText).join(" · ")}</p>
+                )}
+                <a
+                  className="mt-1.5 inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-2)]"
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=driving`}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Guiar até ${s.name} no Google Maps`}
+                >
+                  Guiar até lá
+                </a>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
+            Lista da base do Google, que pode estar incompleta — e o Google não informa se o carregador está
+            livre ou funcionando agora. Confirme a parada no aplicativo da rede de recarga antes de sair.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function VerdictCard({
   result,
   kicker,
@@ -1679,6 +1796,7 @@ function VerdictCard({
   onOpenCity,
   searchMode,
   foodMode,
+  evOrigin,
 }: {
   result: TripResult;
   kicker: string;
@@ -1687,6 +1805,7 @@ function VerdictCard({
   onOpenCity: () => void;
   searchMode: "orcamento" | "destino";
   foodMode: "restaurantes" | "lanches";
+  evOrigin: EvOriginArgs | null;
 }) {
   const img = result.img ? IMAGES[result.img] : undefined;
   return (
@@ -1745,6 +1864,9 @@ function VerdictCard({
             <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">COMO O CUSTO SE DIVIDE</p>
             <CostBreakdown result={result} foodMode={foodMode} />
           </div>
+        )}
+        {result.mode === "carro-eletrico" && evOrigin && (
+          <ChargingStationsSection origin={evOrigin} destLat={result.lat} destLon={result.lon} />
         )}
         {chosen && (
           <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3 text-sm">
@@ -1928,6 +2050,7 @@ function CityPage({
     foodMode: "restaurantes" | "lanches";
     people: number;
     tetoPessoa: number;
+    origin: EvOriginArgs | null;
   };
   pinHotelId: number | null;
   onBack: () => void;
@@ -1987,6 +2110,9 @@ function CityPage({
             </p>
             <CostBreakdown result={result} foodMode={searchedParams.foodMode} />
           </div>
+          {result.mode === "carro-eletrico" && searchedParams.origin && (
+            <ChargingStationsSection origin={searchedParams.origin} destLat={result.lat} destLon={result.lon} />
+          )}
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
             <div className="flex flex-wrap gap-x-6 gap-y-2">
               <p className="text-sm">
