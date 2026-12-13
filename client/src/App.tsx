@@ -13,6 +13,7 @@ IMAGES,
 MACROS,
 MediaGallery,
 mediaSrc,
+PlacePhotoCover,
 PlaceSwitcher,
 placeHereLabel,
 PROFILES,
@@ -2001,6 +2002,11 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
           <img src={coverSrc} alt={coverFoto.alt ?? `Foto real de ${hotel.name}`} className="h-40 w-full rounded-[10px] object-cover" loading="lazy" />
         </button>
       )}
+      {/* Sem foto verificada própria: nos destinos do piloto (Touros e
+          Natal), o topo do cartão mostra a foto do Google Places da casa,
+          com o crédito do autor — exibida via API, nunca baixada para o
+          nosso acervo. Fora do piloto ou sem foto, nada aparece. */}
+      {!coverSrc && <PlacePhotoCover kind="hotel" id={hotel.id} destId={hotel.destId} name={hotel.name} />}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-xl font-semibold">
