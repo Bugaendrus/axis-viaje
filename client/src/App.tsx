@@ -540,6 +540,13 @@ function SearchSection({
   const [motivation, setMotivation] = useState("descanso");
   const [profile, setProfile] = useState("intermediaria");
   const [transport, setTransport] = useState("auto");
+  // Dois modos de busca (13/12/2026): "orcamento" (tenho um teto — ele vira
+  // o sinal ao lado do selo) ou "destino" ("quero ir para X, quanto
+  // preciso?" — sem teto; a resposta destaca o total discriminado).
+  const [budgetMode, setBudgetMode] = useState<"orcamento" | "destino">("orcamento");
+  // "Monte sua viagem": o que entra na conta. Muda só o custo, nunca a nota.
+  const [includeTours, setIncludeTours] = useState(true);
+  const [foodMode, setFoodMode] = useState<"restaurantes" | "lanches">("restaurantes");
   const [evRange, setEvRange] = useState("300");
   const [evConsumption, setEvConsumption] = useState("15");
   const [error, setError] = useState<string | null>(null);
@@ -548,7 +555,14 @@ function SearchSection({
   const [microNote, setMicroNote] = useState<string | null>(null);
   const [selectedDest, setSelectedDest] = useState<string | null>(null);
   const [searchedProfile, setSearchedProfile] = useState("intermediaria");
-  const [searchedParams, setSearchedParams] = useState({ nights: 4, motivation: "descanso", teto: 6000 });
+  const [searchedParams, setSearchedParams] = useState<{
+    nights: number;
+    motivation: string;
+    teto: number;
+    mode: "orcamento" | "destino";
+    includeTours: boolean;
+    foodMode: "restaurantes" | "lanches";
+  }>({ nights: 4, motivation: "descanso", teto: 6000, mode: "orcamento", includeTours: true, foodMode: "restaurantes" });
   const [pinHotelId, setPinHotelId] = useState<number | null>(null);
   const [searchInfo, setSearchInfo] = useState<{
     mode: "regiao" | "destino" | "hotel" | "localidade" | "geral";
@@ -713,13 +727,18 @@ function SearchSection({
         macro,
         microText,
         pickedText: pickedDestText !== null && microText === pickedDestText ? pickedDestText : null,
-        teto: Number(teto) || 0,
+        mode: budgetMode,
+        // No modo destino não há teto: vai null, e o servidor responde com
+        // o total discriminado ("você precisa de R$ X"), sem sinal.
+        teto: budgetMode === "destino" ? null : Number(teto) || 0,
         diarias: Number(diarias) || 0,
         motivation,
         profile,
         transport,
         evRange: Number(evRange) || 300,
         evConsumption: Number(evConsumption) || 15,
+        includeTours,
+        foodMode,
       });
     },
     onSuccess: (res) => {
@@ -740,7 +759,14 @@ function SearchSection({
         focusPlace: res.focusPlace,
       });
       setSearchedProfile(profile);
-      setSearchedParams({ nights: Number(diarias) || 4, motivation, teto: Number(teto) || 6000 });
+      setSearchedParams({
+        nights: Number(diarias) || 4,
+        motivation,
+        teto: budgetMode === "destino" ? 0 : Number(teto) || 6000,
+        mode: budgetMode,
+        includeTours,
+        foodMode,
+      });
       // The house the client named in the box comes first in the leque.
       setPinHotelId(res.focusHotelId);
       const focus =
@@ -915,8 +941,8 @@ function SearchSection({
         className="grid gap-4 sm:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!(Number(teto) >= 300)) {
-            setError("Informe um teto de pelo menos R$ 300 para a viagem.");
+          if (budgetMode === "orcamento" && !(Number(teto) >= 300)) {
+            setError("Informe um teto de pelo menos R$ 300 para a viagem — ou troque para “Quero ir para um destino”, que não pede teto.");
             return;
           }
           if (originMode === "text" && isHereExpression(originText)) {
@@ -943,6 +969,34 @@ function SearchSection({
           search.mutate(undefined);
         }}
       >
+        <div className="sm:col-span-2">
+          <p className="mb-2 text-sm font-medium">Como você quer pesquisar?</p>
+          <div className="mb-3 grid grid-cols-2 gap-2" role="group" aria-label="Modo da pesquisa">
+            <button
+              type="button"
+              aria-pressed={budgetMode === "orcamento"}
+              onClick={() => setBudgetMode("orcamento")}
+              className={`rounded-[10px] px-3 py-2.5 text-left ${budgetMode === "orcamento" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)]"}`}
+            >
+              <span className="block text-sm font-semibold">Tenho um orçamento</span>
+              <span className={`block text-xs ${budgetMode === "orcamento" ? "" : "text-[var(--dim)]"}`}>Digo o teto e vejo o que cabe nele</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={budgetMode === "destino"}
+              onClick={() => setBudgetMode("destino")}
+              className={`rounded-[10px] px-3 py-2.5 text-left ${budgetMode === "destino" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)]"}`}
+            >
+              <span className="block text-sm font-semibold">Quero ir para um destino</span>
+              <span className={`block text-xs ${budgetMode === "destino" ? "" : "text-[var(--dim)]"}`}>Escolho o lugar e descubro quanto preciso</span>
+            </button>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--dim)]">
+            {budgetMode === "orcamento"
+              ? "Com o teto informado, cada destino mostra ao lado do veredito se o custo cabe com folga, fica no limite ou passa do teto — o orçamento não muda a nota da viagem, que mede só a experiência."
+              : "Sem teto: você escolhe o destino e a resposta mostra quanto precisa, com o total discriminado — deslocamento, hospedagem, refeições e passeios. A nota da viagem mede só a experiência, nos dois modos."}
+          </p>
+        </div>
         <div className="sm:col-span-2">
           <p className="mb-2 text-sm font-medium">Para onde você quer ir?</p>
           <div className="mb-3 grid grid-cols-2 gap-2" role="group" aria-label="Jeito de dizer o destino">
@@ -1036,9 +1090,55 @@ function SearchSection({
             ))}
           </select>
         </Field>
-        <Field label="Teto da viagem (R$, por pessoa)">
-          <input {...FIELDS.searchTrip.teto} className={inputCls} type="number" inputMode="numeric" value={teto} onChange={(e) => setTeto(e.target.value)} />
-        </Field>
+        {budgetMode === "orcamento" && (
+          <Field label="Teto da viagem (R$, por pessoa)">
+            <input {...FIELDS.searchTrip.teto} className={inputCls} type="number" inputMode="numeric" value={teto} onChange={(e) => setTeto(e.target.value)} />
+          </Field>
+        )}
+        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:col-span-2">
+          <p className="mb-1 text-sm font-semibold">Monte sua viagem</p>
+          <p className="mb-3 text-xs leading-relaxed text-[var(--dim)]">
+            Escolha o que entra na conta. Desligar passeios ou trocar restaurantes por lanches derruba o total —
+            e não muda a nota da viagem, que mede só a experiência.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={includeTours}
+                onChange={(e) => setIncludeTours(e.target.checked)}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              Incluir passeios
+            </label>
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-[var(--dim)]">Alimentação:</span>
+              <div className="flex gap-1" role="group" aria-label="Tipo de alimentação">
+                {(
+                  [
+                    ["restaurantes", "Restaurantes"],
+                    ["lanches", "Lanches e padaria"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={foodMode === id}
+                    onClick={() => setFoodMode(id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium ${foodMode === id ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)]"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
+            Passeios entram pela média dos preços publicados do destino, um a cada 2 diárias; onde nenhum preço
+            foi publicado, eles ficam “sob consulta”, fora do total. Lanches e padaria são estimados em 40% do
+            custo de restaurantes.
+          </p>
+        </div>
         <Field label="Diárias">
           <input {...FIELDS.searchTrip.diarias} className={inputCls} type="number" inputMode="numeric" value={diarias} onChange={(e) => setDiarias(e.target.value)} />
         </Field>
@@ -1157,6 +1257,8 @@ function SearchSection({
             <VerdictCard
               result={verdict}
               onOpenCity={() => openCity(verdict.destId, "geral")}
+              searchMode={searchedParams.mode}
+              foodMode={searchedParams.foodMode}
               chosen={searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"}
               chosenLabel={searchInfo?.mode === "hotel" ? searchInfo.focusLabel : null}
               kicker={
@@ -1388,18 +1490,88 @@ function NotesLine({ result, className }: { result: TripResult; className?: stri
   );
 }
 
+// ---------------------------------------------------------------------------
+// Sinal de orçamento (13/12/2026): o chip que anda INSEPARÁVEL do selo no
+// modo orçamento. Desde que o orçamento saiu da nota, é ele quem diz se a
+// viagem cabe no teto — um APROVADO nunca aparece sem ele ao lado. No modo
+// destino o servidor devolve budgetSignal null e não há chip: quem manda
+// é o total discriminado ("Você precisa de R$ X").
+function BudgetChip({ result }: { result: TripResult }) {
+  const signal = result.budgetSignal;
+  if (!signal) return null;
+  const label =
+    signal === "acima"
+      ? `Acima do teto em ${fmtBRL(result.budgetOverBy ?? 0)}`
+      : signal === "limite"
+        ? "No limite do teto"
+        : "Cabe com folga";
+  const color = signal === "acima" ? "var(--bad)" : signal === "limite" ? "var(--warn)" : "var(--ok)";
+  return (
+    <span
+      className="inline-block rounded-full px-3 py-1 text-xs font-bold tracking-wide"
+      style={{ color, border: `1.5px solid ${color}` }}
+    >
+      {label}
+    </span>
+  );
+}
+
+// Total discriminado da viagem: deslocamento, hospedagem, refeições,
+// passeios e taxas — refletindo as escolhas do "monte sua viagem"
+// (alimentação rotulada; passeios incluídos, desligados ou sob consulta).
+function CostBreakdown({
+  result,
+  foodMode,
+  className,
+}: {
+  result: TripResult;
+  foodMode: "restaurantes" | "lanches";
+  className?: string;
+}) {
+  const line = (label: string, value: string, strong = false) => (
+    <div className="flex items-baseline justify-between gap-4">
+      <span className="text-[var(--dim)]">{label}</span>
+      <span className={strong ? "font-display text-base font-bold text-[var(--accent-2)]" : "font-medium"}>{value}</span>
+    </div>
+  );
+  return (
+    <div className={`space-y-1.5 text-sm ${className ?? ""}`}>
+      {line("Deslocamento", fmtBRL(result.transp))}
+      {line("Hospedagem", fmtBRL(result.hosp))}
+      {line(
+        foodMode === "lanches" ? "Alimentação: lanches e padaria (estimativa)" : "Alimentação (restaurantes)",
+        fmtBRL(result.alim),
+      )}
+      {line(
+        "Passeios",
+        result.passeiosInfo === "incluidos"
+          ? fmtBRL(result.passeios)
+          : result.passeiosInfo === "nao-incluidos"
+            ? "não incluídos"
+            : "sob consulta — fora do total",
+      )}
+      {line("Taxas do destino", fmtBRL(result.taxas))}
+      <div className="border-t border-[var(--border)] pt-1.5">{line("Total estimado", fmtBRL(result.custo), true)}</div>
+    </div>
+  );
+}
+
 function VerdictCard({
   result,
   kicker,
   chosen,
   chosenLabel,
   onOpenCity,
+  searchMode,
+  foodMode,
 }: {
   result: TripResult;
   kicker: string;
   chosen?: boolean;
   chosenLabel?: string | null;
   onOpenCity: () => void;
+  searchMode: "orcamento" | "destino";
+  foodMode: "restaurantes" | "lanches";
 }) {
   const img = result.img ? IMAGES[result.img] : undefined;
   return (
@@ -1430,12 +1602,28 @@ function VerdictCard({
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <StatusPill status={result.status} chosen={chosen} />
+          <BudgetChip result={result} />
           <span className="text-sm text-[var(--dim)]">{result.microLabel}</span>
           <span className="text-sm text-[var(--dim)]">
             Custo estimado {fmtBRL(result.custo)} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
           </span>
         </div>
         <NotesLine result={result} className="mt-3 text-sm" />
+        {searchMode === "destino" ? (
+          <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3">
+            <p className="text-sm">
+              Você precisa de{" "}
+              <strong className="font-display text-2xl font-bold text-[var(--accent-2)]">{fmtBRL(result.custo)}</strong>{" "}
+              para esta viagem — é o total, discriminado:
+            </p>
+            <CostBreakdown result={result} foodMode={foodMode} className="mt-3" />
+          </div>
+        ) : (
+          <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+            <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">COMO O CUSTO SE DIVIDE</p>
+            <CostBreakdown result={result} foodMode={foodMode} />
+          </div>
+        )}
         {chosen && (
           <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3 text-sm">
             {result.status === "APROVADO" ? (
@@ -1535,6 +1723,7 @@ function DestinationRow({
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <StatusPill status={result.status} chosen={isFocus} />
+        <BudgetChip result={result} />
       </div>
       <NotesLine result={result} className="mt-1.5 text-xs" />
       <div className="mt-2 flex flex-wrap gap-2">
@@ -1603,7 +1792,14 @@ function CityPage({
   clientProfile: string | null;
   initialTab: CityTab;
   searchedProfile: string;
-  searchedParams: { nights: number; motivation: string; teto: number };
+  searchedParams: {
+    nights: number;
+    motivation: string;
+    teto: number;
+    mode: "orcamento" | "destino";
+    includeTours: boolean;
+    foodMode: "restaurantes" | "lanches";
+  };
   pinHotelId: number | null;
   onBack: () => void;
   onGoNow: GoNow;
@@ -1646,10 +1842,17 @@ function CityPage({
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <StatusPill status={result.status} chosen={isFocus} />
+            <BudgetChip result={result} />
             {isBest && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
             <span className="text-sm text-[var(--dim)]">
               Custo estimado {fmtBRL(result.custo)} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
             </span>
+          </div>
+          <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+            <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">
+              {searchedParams.mode === "destino" ? `VOCÊ PRECISA DE ${fmtBRL(result.custo)} — COMO O TOTAL SE DIVIDE` : "COMO O CUSTO SE DIVIDE"}
+            </p>
+            <CostBreakdown result={result} foodMode={searchedParams.foodMode} />
           </div>
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
             <div className="flex flex-wrap gap-x-6 gap-y-2">
