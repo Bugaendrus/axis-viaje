@@ -41,6 +41,7 @@ import { RO_PENDENCIAS } from "./seed-ro";
 import { TO_PENDENCIAS } from "./seed-to";
 import { AC_PENDENCIAS } from "./seed-ac";
 import { RR_PENDENCIAS } from "./seed-rr";
+import { PA_PENDENCIAS } from "./seed-pa";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2233,6 +2234,7 @@ const RO_DEST_IDS = ["pvh", "gmi", "jip", "cco", "vha"] as const;
 const TO_DEST_IDS = ["pmw", "taq", "ntv", "mtr", "sfx", "pta"] as const;
 const AC_DEST_IDS = ["rbr", "xap", "brl", "czs", "asb"] as const;
 const RR_DEST_IDS = ["bvb", "pac", "tpq", "uir"] as const;
+const PA_DEST_IDS = ["bel", "mrj", "cmb", "stm", "alt", "sal", "alg", "bra"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -4689,6 +4691,150 @@ async function loadRoraima(db: Db): Promise<{
   return { loaded: true, destinations: RR_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time INSERT-ONLY load of the Pará catalog of 12/12/2026
+ * (Norte, macroregion "norte" — the fifth Norte load): 8 NEW
+ * destinations (Belém, Ilha do Marajó/Soure-Salvaterra, Ilha
+ * do Combu, Santarém, Alter do Chão, Salinópolis, Ilha do
+ * Algodoal and Bragança) with 75 lodgings, 39 establishments
+ * and 47 tours collected with source and date in
+ * ~/workspace/axis-travel/dados_reais_2027-02-12/
+ * (base_para_belem_marajo.md + base_para_oeste_litoral.md).
+ * Two count divergences against the bases' summary tables,
+ * decided by the bases' own text: establishments are 39, not
+ * 40 (Marajó's third "ficha" is expressly a market reference —
+ * the PF de búfalo from R$ 33/person — not a house; it lives
+ * in Marajó's snapNote and in PA_PENDENCIAS) and tours are 47,
+ * not 49 (the Museu do Marajó and the Museu Dica Frazão are
+ * marked by the bases themselves as OUTSIDE the sellable list
+ * for unconfirmed operation — pendencies only). LOCKED FACTS
+ * from the bases: NO visitor fee in force was located for ANY
+ * of the 8 destinations (Belém's Lei 669/1949 is historical;
+ * the IDEFLOR-Bio APA Algodoal-Maiandeua page mentions no fee;
+ * the FLONA do Tapajós entry is free with a mandatory local
+ * guide) — all fee fields are zero, never invented. The
+ * Remanso do Bosque restaurant (Belém) has been CLOSED since
+ * April/2020 and is NOT loaded (the Castanho family's current
+ * houses are Puba and Remanso do Peixe). Crossings to Marajó
+ * follow the Henvil official table (henvil.com.br/tarifas,
+ * 12/12/2026): Icoaraci↔Camará passenger R$ 30 econ / R$ 40
+ * exec, Salvaterra↔Soure passenger officially FREE "até
+ * ulterior deliberação"; the superseded Solar Encanto values
+ * and the Combu crossing divergences (R$ 12 × R$ 7 × R$ 24)
+ * are recorded side by side in the fichas, never resolved by
+ * fiat. Ilha do Amor (Alter do Chão) exists as a beach only in
+ * the vazante (~Aug–Dec, peak Oct–Nov); December is the last
+ * month of the window/transition. Ilha do Algodoal is a
+ * no-car island (IDEFLOR-Bio). The Peixaria Rayana unit in
+ * Alter is "Permanently Closed" on Places and is NOT loaded —
+ * only the Santarém unit enters. Ratings: hotel ratings enter
+ * on the 0–10 scale — a 0–5 rating WITH count is converted ×2
+ * with the conversion declared in fonteNota; a 0–10 rating
+ * WITHOUT count enters with aval: null; a "mais de X" count
+ * enters as the floor X with the declaration; restaurant rExt
+ * stays on the original 0–5 scale, only with a count (only 3
+ * restaurants in the whole load have a usable rating).
+ * WhatsApp ONLY where the source labels it — in this whole
+ * load, only the Pousada Marajó For You (house flyer), the
+ * Remanso do Peixe and the Quintal do Saulo restaurants (per
+ * their own fichas) and the Fazenda São Jerônimo tour. Foreign
+ * currency is NEVER converted (Pousada dos Guarás US$ 680
+ * stays out of diaria; the Civitatis Combu tour US$ 87.33 is
+ * cited unconverted). No photos (PA_DEST_MEDIA empty) and no
+ * official priced menus (PA_MENUS empty) were collected; the
+ * collection hit the HTTP 429 rate limit — the closed-date
+ * Places/Booking round is pendency nº 1. Nothing is deleted
+ * or overwritten: a destination row is created only when
+ * absent and each ficha is inserted only when its normalized
+ * name is not already present in the destination, so owner
+ * edits survive. Guarded by the "para_v1" settings marker;
+ * on a fresh seed the catalog is already in the SEED (see
+ * seed.ts) and the marker stays unset, exactly like the
+ * PR/SC/RS/GO+DF/MT/MS/RO/TO/AC/RR state loads.
+ */
+async function loadPara(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "para_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of PA_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "para_v1", new Date().toISOString());
+  return { loaded: true, destinations: PA_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -5663,6 +5809,7 @@ export const Actions = {
         await loadTocantins(db);
         await loadAcre(db);
         await loadRoraima(db);
+        await loadPara(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -6541,6 +6688,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadRoraima(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadParaBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Pará catalog of 12/12/2026 (Norte, macroregion 'norte' — the fifth Norte load): 8 NEW destinations (Belém, Ilha do Marajó/Soure-Salvaterra, Ilha do Combu, Santarém, Alter do Chão, Salinópolis, Ilha do Algodoal and Bragança) with 75 lodgings, 39 establishments and 47 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_para_belem_marajo.md and base_para_oeste_litoral.md. Two count divergences against the bases' summary tables, decided by the bases' own text: establishments are 39, not 40 (Marajó's third 'ficha' is expressly a market reference — the PF de búfalo from R$ 33/person in Soure, TripMundao — not a house; it lives in Marajó's snapNote and in PA_PENDENCIAS), and tours are 47, not 49 (the Museu do Marajó, Cachoeira do Arari, and the Museu Dica Frazão, Santarém, are marked by the bases themselves as outside the sellable list for unconfirmed operation — pendencies only; if confirmed, they enter as new tours and the count closes at 49). LOCKED FACTS from the bases: NO visitor fee in force was located for ANY of the 8 destinations (Belém's Lei 669/1949 is historical with no evidence of force in 2026; the official IDEFLOR-Bio APA Algodoal-Maiandeua page mentions no fee; the FLONA do Tapajós entry is free with a mandatory local guide; the Atalaia access/parking fee was not located) — all fee fields are zero, never invented. The Remanso do Bosque restaurant (Belém) has been CLOSED since April/2020 and is NOT loaded (the Castanho family's current houses are Puba and Remanso do Peixe); the Peixaria Rayana unit in Alter do Chão is 'Permanently Closed' on Places and is NOT loaded — only the Santarém unit enters. Crossings to Marajó follow the Henvil official table (henvil.com.br/tarifas, consulted 12/12/2026): ferry Icoaraci↔Camará passenger R$ 30 econ / R$ 40 exec (driver exempt in econ), moto R$ 64, car P/M/G R$ 175/205/235; Salvaterra↔Soure passenger officially FREE 'até ulterior deliberação' (moto R$ 9; cars R$ 24/28/32); Master Motors direct to Soure R$ 67 × R$ 61.17 divergence recorded; Catamarã Álamo R$ 70/80; the lower Solar Encanto values are a superseded divergence, never a current fare. Combu crossing from Terminal Ruy Barata (Praça Princesa Isabel, Condor), 10–20 min, with a price divergence WITHIN Agência Belém's own pages (R$ 12/trecho × R$ 7/trecho × R$ 24 round trip) — all three recorded, no choice. Ilha do Combu has NO hotel network — its 2 'lodgings' are existences cited by Belém's official tourism guide with no confirmed address/phone/rating/rate, entered with the full caveat (the overnight is sold in Belém). Alter do Chão seasonality: Ilha do Amor exists as a beach in the vazante (~Aug–Dec, peak Oct–Nov; ANA gauge at Santarém 03/11/2026 = 1.30 m), submerged in the cheia (~Jan–Jul); December is the LAST month of the window/transition; in the cheia the program swaps to Floresta Encantada, Canal do Jari and Encontro das Águas; the FLONA operates year-round. Ilha do Algodoal is a no-car island (IDEFLOR-Bio); the Marudá→Algodoal boat (30–40 min, local fishermen) has NO current published price (the R$ 5 figure is from 2008 — historical, never used). Theatro da Paz is UNESCO World Heritage since 27/07/2026, visit R$ 10/5, FREE on Wednesdays; Mangal das Garças park free, monitored spaces R$ 9 each / passport R$ 22, and the Farol do Mangal is closed for works since Aug/2025 with unconfirmed reopening — never promised; Estação das Docas and Ver-o-Peso are free. Ratings: hotel ratings enter on the 0–10 scale — a 0–5 rating WITH count is converted ×2 with the conversion declared in fonteNota; a 0–10 rating WITHOUT count enters with aval: null; a 'mais de X' count enters as the floor X with the declaration; restaurant rExt stays on the original 0–5 scale, only with a count — only 3 restaurants in the whole load have a usable rating (Casa do Saulo Quinta de Pedras 4.6/117, Piracema 4.6/662, Quintal do Saulo 5.0 with only 3 evaluations). WhatsApp ONLY where the source labels it — in this whole load, only the Pousada Marajó For You (house flyer), the Remanso do Peixe and Quintal do Saulo restaurants, and the Fazenda São Jerônimo tour (booking via WhatsApp +55 91 99347-2364, R$ 250/person, mandatory booking, fixed 8h departure). Foreign currency is NEVER converted (Pousada dos Guarás only has US$ 680/night → diaria null; the Civitatis Combu tour US$ 87.33 is cited unconverted). The FlowMove Retreat 10.0 rating is NOT entered (no review count — the base expressly says 'nota não entra'). No official priced menu was collected anywhere (PA_MENUS empty — all restaurant tickets 'sob consulta') and no photos (PA_DEST_MEDIA empty); the collection hit HTTP 429 — most addresses/phones/coordinates for Belém (10 of 13 hotels), Santarém, Alter, Salinópolis and Algodoal hotels are pendencies, never estimated. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. Guarded by the 'para_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadPara(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -9031,6 +9208,7 @@ export const Actions = {
         ...TO_PENDENCIAS,
         ...AC_PENDENCIAS,
         ...RR_PENDENCIAS,
+        ...PA_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
