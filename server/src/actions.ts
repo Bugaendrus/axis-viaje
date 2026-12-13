@@ -6278,13 +6278,18 @@ const PLACES_EV_FIELD_MASK =
 /** Nearby Search (New) só de eletropostos (tipo
  * electric_vehicle_charging_station) num círculo ao redor do ponto.
  * Usada pela ação routeChargingStations para amostrar o corredor da
- * rota de carro elétrico. Retorna null quando a API recusa a chamada
+ * rota de carro elétrico e pela ação nearbyChargingStations para o
+ * "Ir agora". Retorna null quando a API recusa a chamada
  * (chave inválida/sem cota/API não habilitada) — diferente de "sem
- * resultados": quem chama trata os dois como "nada neste ponto". */
+ * resultados": quem chama trata os dois como "nada neste ponto".
+ * `rankByDistance` (só o "perto de você") pede ao Google os resultados
+ * mais próximos primeiro — sem ele, o corpo da chamada fica idêntico
+ * ao que a amostragem da rota sempre enviou. */
 async function placesSearchNearbyEvCharging(
   key: string,
   center: { lat: number; lon: number },
   radiusM: number,
+  opts?: { rankByDistance?: boolean },
 ): Promise<PlacesPlace[] | null> {
   try {
     const res = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
@@ -6297,6 +6302,7 @@ async function placesSearchNearbyEvCharging(
       body: JSON.stringify({
         includedTypes: ["electric_vehicle_charging_station"],
         maxResultCount: 20,
+        ...(opts?.rankByDistance ? { rankPreference: "DISTANCE" } : {}),
         languageCode: "pt-BR",
         regionCode: "BR",
         locationRestriction: {
@@ -6958,6 +6964,107 @@ function collectRouteChargingStationsCached(
       return result;
     });
   evStationsInflight.set(cacheKey, promise);
+  return promise;
+}
+
+// ---------------------------------------------------------------------------
+// ELETROPOSTOS PERTO DE VOCÊ (pedido do proprietário, 13/12/2026): no
+// "Ir agora", além dos eletropostos do corredor da rota, a pessoa busca
+// os postos de recarga ao redor da posição atual do GPS — mesmo no
+// centro da cidade, sem viagem nenhuma. NÃO é a seção da rota: é busca
+// por proximidade a partir de onde a pessoa está.
+//
+// Mesma fonte (Google Places, tipo electric_vehicle_charging_station) e
+// a MESMA chave do dono das settings ("apikey_google_places"); a coleta
+// reusa a busca Nearby (placesSearchNearbyEvCharging) e o parsing de
+// conectores da rota (evConnectorsOf) — código compartilhado, sem
+// duplicar com divergência. Um único círculo urbano de ~10 km ao redor
+// da pessoa, distância em linha reta (haversine) apresentada com "~",
+// dedupe por place_id, ordenação por essa distância e teto de 10
+// estações. Conectores só entram quando o Google os publica.
+//
+// FAIL-SOFT: qualquer falha degrada para lista vazia — o Ir agora nunca
+// depende desta coleta. Cache em memória com a mesma disciplina da rota
+// (acertos 6h, vazios 30 min), por célula de ~100 m da posição.
+
+interface NearbyEvStation {
+  name: string;
+  endereco: string | null;
+  lat: number;
+  lng: number;
+  kmFromYou: number;
+  connectors: EvConnector[];
+}
+
+interface NearbyEvResult {
+  stations: NearbyEvStation[];
+}
+
+const EV_NEARBY_RADIUS_M = 10000;
+const EV_NEARBY_MAX_STATIONS = 10;
+
+/** Coleta os eletropostos num raio urbano ao redor da posição atual.
+ * Nunca lança: falha da API devolve lista vazia. */
+async function collectNearbyChargingStations(
+  key: string,
+  pos: { lat: number; lon: number },
+): Promise<NearbyEvResult> {
+  const places = await placesSearchNearbyEvCharging(key, pos, EV_NEARBY_RADIUS_M, {
+    rankByDistance: true,
+  });
+  if (!places) return { stations: [] };
+  const byKey = new Map<string, NearbyEvStation>();
+  for (const p of places) {
+    const lat = p.location?.latitude;
+    const lng = p.location?.longitude;
+    const name = p.displayName?.text?.trim();
+    if (lat == null || lng == null || !name) continue;
+    const dedupeKey = p.id ?? `${name}|${lat.toFixed(4)}|${lng.toFixed(4)}`;
+    if (byKey.has(dedupeKey)) continue;
+    const km = havKm(pos, { lat, lon: lng });
+    // O círculo da API é aproximado: uma folga de 1 km evita descartar a
+    // estação que o Google devolveu na borda do raio pedido.
+    if (km > EV_NEARBY_RADIUS_M / 1000 + 1) continue;
+    byKey.set(dedupeKey, {
+      name,
+      endereco: p.formattedAddress?.trim() || null,
+      lat,
+      lng,
+      kmFromYou: Math.round(km * 10) / 10,
+      connectors: evConnectorsOf(p),
+    });
+  }
+  const stations = [...byKey.values()]
+    .sort((a, b) => a.kmFromYou - b.kmFromYou)
+    .slice(0, EV_NEARBY_MAX_STATIONS);
+  return { stations };
+}
+
+const evNearbyCache = new Map<string, { result: NearbyEvResult; expiresAt: number }>();
+const evNearbyInflight = new Map<string, Promise<NearbyEvResult>>();
+
+/** A coleta "perto de você" com o cache em memória: quem pesquisa de
+ * novo do mesmo lugar não paga a API outra vez. */
+function collectNearbyChargingStationsCached(
+  key: string,
+  pos: { lat: number; lon: number },
+): Promise<NearbyEvResult> {
+  const cacheKey = `${pos.lat.toFixed(3)},${pos.lon.toFixed(3)}`;
+  const hit = evNearbyCache.get(cacheKey);
+  if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.result);
+  const inflight = evNearbyInflight.get(cacheKey);
+  if (inflight) return inflight;
+  const promise = collectNearbyChargingStations(key, pos)
+    .catch((): NearbyEvResult => ({ stations: [] }))
+    .then((result) => {
+      evNearbyCache.set(cacheKey, {
+        result,
+        expiresAt: Date.now() + (result.stations.length > 0 ? EV_STATIONS_TTL_MS : EV_STATIONS_MISS_TTL_MS),
+      });
+      evNearbyInflight.delete(cacheKey);
+      return result;
+    });
+  evNearbyInflight.set(cacheKey, promise);
   return promise;
 }
 
@@ -9499,6 +9606,54 @@ export const Actions = {
         return { aviso: null, routeKm, stations };
       } catch {
         return { aviso: null, routeKm: null, stations: [] };
+      }
+    },
+  }),
+
+  nearbyChargingStations: defineAction({
+    description:
+      "EV charging stations around the person's CURRENT position, for the 'Ir agora' tool (owner request, 13/12/2026): the client sends the GPS coordinates it already obtained for 'Ir agora' and the server queries Google Places Nearby for electric_vehicle_charging_station within ~10 km with the owner's server-side key (the key never reaches the client), dedupes by place id, sorts by straight-line distance from the person and caps at 10 stations. Connector types/counts/power appear only when Places publishes evChargeOptions for that station — never invented. Fully fail-soft: no key returns an honest 'being prepared' notice; any API failure or empty area returns an empty list and 'Ir agora' is never affected.",
+    request: z.object({
+      lat: z.number().min(-90).max(90),
+      lon: z.number().min(-180).max(180),
+    }),
+    response: z.object({
+      aviso: z.string().nullable(),
+      stations: z.array(
+        z.object({
+          name: z.string(),
+          endereco: z.string().nullable(),
+          lat: z.number(),
+          lng: z.number(),
+          kmFromYou: z.number(),
+          connectors: z.array(
+            z.object({
+              label: z.string(),
+              count: z.number().nullable(),
+              maxKw: z.number().nullable(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await getSetting(db, "apikey_google_places");
+      if (!key) {
+        return {
+          aviso:
+            "A busca de eletropostos por perto está sendo preparada pela equipe Axis Viaje e ainda não está ativa. Por enquanto, procure os postos de recarga num aplicativo de rede de recarga.",
+          stations: [],
+        };
+      }
+      try {
+        const { stations } = await collectNearbyChargingStationsCached(key, {
+          lat: args.lat,
+          lon: args.lon,
+        });
+        return { aviso: null, stations };
+      } catch {
+        return { aviso: null, stations: [] };
       }
     },
   }),
