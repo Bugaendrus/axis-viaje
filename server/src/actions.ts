@@ -44,6 +44,7 @@ import { RR_PENDENCIAS } from "./seed-rr";
 import { PA_PENDENCIAS } from "./seed-pa";
 import { AP_PENDENCIAS } from "./seed-ap";
 import { AM_PENDENCIAS } from "./seed-am";
+import { RNSUL_PENDENCIAS } from "./seed-rn-sul";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2328,6 +2329,7 @@ const RR_DEST_IDS = ["bvb", "pac", "tpq", "uir"] as const;
 const PA_DEST_IDS = ["bel", "mrj", "cmb", "stm", "alt", "sal", "alg", "bra"] as const;
 const AP_DEST_IDS = ["mcp", "maz", "oia", "sdn"] as const;
 const AM_DEST_IDS = ["man", "pfg", "nai", "pin", "ita", "tef", "sgc"] as const;
+const RNSUL_DEST_IDS = ["baia-formosa", "barra-do-cunhau"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -5194,6 +5196,96 @@ async function loadAmazonas(db: Db): Promise<{
   return { loaded: true, destinations: AM_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// RN Litoral Sul — complemento (seed-rn-sul.ts): 2 destinos NOVOS
+// (Baía Formosa e Barra do Cunhaú/Canguaretama) no micro existente
+// "rn-litoral-sul", que só tinha a Pipa. INSERT-ONLY com dedupe por
+// nome normalizado, como as demais cargas: a linha do destino só é
+// criada se faltar e cada ficha só entra se o nome normalizado ainda
+// não existir no destino — nada é apagado nem sobrescrito.
+// Guarded by the "rn_litoral_sul_v1" settings marker.
+async function loadRnLitoralSul(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "rn_litoral_sul_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of RNSUL_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "rn_litoral_sul_v1", new Date().toISOString());
+  return { loaded: true, destinations: RNSUL_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -6171,6 +6263,7 @@ export const Actions = {
         await loadPara(db);
         await loadAmapa(db);
         await loadAmazonas(db);
+        await loadRnLitoralSul(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -7149,6 +7242,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadAmazonas(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadRnLitoralSulBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the RN Litoral Sul complement of 13/12/2026 (seed-rn-sul.ts): 2 NEW destinations in the EXISTING 'rn-litoral-sul' micro (which previously held only Praia da Pipa) — Baía Formosa ('baia-formosa') and Barra do Cunhaú/Canguaretama ('barra-do-cunhau') — with 34 lodgings (18 + 16), 18 establishments (10 + 8) and 15 tours (8 + 7), collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/rn-litoral-sul/base_baia_formosa.md and base_barra_do_cunhau.md, by the owner's order of 13/12/2026 (collect → add to RN's Litoral Sul → compute the score → publish). LOCKED FACTS from the bases: NO municipal tourism fee was located in an official source for EITHER destination (Baía Formosa: Prefeitura + FECAM official gazette searched 13/12/2026, Lei 772/2025 only creates an information system; Canguaretama: Prefeitura/Câmara — Lei 979/2026 creates a municipal FUND, not a visitor fee) — all fee fields are zero, never invented, and the 'R$ 10/person fee' quoted by Pipa operators belongs to TIBAU DO SUL, another municipality. The RPPN Mata Estrela (Baía Formosa) visitation rule is UNRESOLVED in the sources (mandatory accredited guide + conservation fee × free access × sometimes-closed gate) — the trail ficha records the divergence and orders confirmation at the gate/operator; it is NEVER sold as guaranteed access, and the Lagoa da Coca-Cola fee divergence (R$ 5–10/person × ~R$ 5/person × ~R$ 25/buggy, an attraction/operator charge, not a municipal fee) is never stated as a single fact; likewise the rio Catu ferry fee (Barra) diverges R$ 40–100 per buggy across operators with NO standalone car/pedestrian value located — no single fee is asserted. CLOSED places stay OUT: Restaurante Luz de Candieiros (Baía Formosa — official closing announcement 09/03/2026; TripAdvisor still lists it active, divergence recorded) and Crepes da Rosa (Barra — 'Permanently Closed'). The Canguaretama-SEDE lodging (Pousada Restaurante Vida Nova, BR-101 km 58) does NOT enter the Barra destination (the base keeps it in a separate section; it lives in RNSUL_PENDENCIAS). Destination parameters: Baía Formosa pop 0.009 (8,825, IBGE Census 2022, own municipality), desloc 3, hotelDia R$ 438 (the MEDIAN of the 9 published 'a partir de' guide rates AS RECORDED IN THE BASE — a model parameter from divergent guide snapshots over Booking, to be revalidated in a fixed-date round), nota 9.3; Barra pop 0.029668 (29,668 — the MUNICIPALITY of Canguaretama, Census 2022; Barra is a district with no published district population), desloc 2, hotelDia R$ 385 (Pousada Ventoria's published Expedia rate, the representative mid-offer house and also the median of the destination's 5 current published rates), nota 9.0; the destination 'nota' is the simple mean of this load's rated lodging fichas (Baía Formosa 140.1/15 = 9.3; Barra 63.1/7 = 9.0), derivation declared in the seed header. alimDia is R$ 120 in BOTH destinations as a declared MODEL PARAMETER under the no-published-menu precedent of the AM/AP loads (AM 110–120, AP 80–110) — NO restaurant menu price was located in either destination, every establishment ticket is null, and the parameter is recorded as a parameter in the seed header and in each destination's snapNote, never presented as a published meal price. Ratings: hotel ratings on the 0–10 scale — a 0–10 rating WITH count enters as-is; Google/Places 0–5 WITH count converted ×2 with the conversion declared in fonteNota; a 0–10 rating WITHOUT a count enters with aval null (PA convention); divergent guide readings stay side by side in the ficha (first-cited value used, never averaged). Restaurant rExt stays on the original 0–5 scale, only WITH a count — the Pizzaria Mão na Massa's displayed 5.0 WITHOUT a captured count is NOT entered. Barra's Recanto dos Coqueiros and Nova Holanda carry ONLY 2021 historical guide prices — diaria null, history in the ficha, never a current price. WhatsApp ONLY where the source labels it: BF Tour (84) 99406-2456 (official site) in Baía Formosa — the ONLY labeled WhatsApp in that destination — and, in Barra, Pousada Ventoria (Vive Pipa guide), Pousada Mirante do Cunhaú (the house's own description), Barravilha Chalés (COPANE 2024), Pousada Chalés do Cunhaú (the house's page offers WhatsApp contact on the number) and Pousada Caribe Sul (the house's official 2025 video). A divergent-area-code phone is recorded EXACTLY as published with the alert (Pousada Rio Sagi, DDD 16). No photos (RNSUL_DEST_MEDIA empty) and no priced menus (RNSUL_MENUS empty) were collected. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. Guarded by the 'rn_litoral_sul_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadRnLitoralSul(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -9642,6 +9765,7 @@ export const Actions = {
         ...PA_PENDENCIAS,
         ...AP_PENDENCIAS,
         ...AM_PENDENCIAS,
+        ...RNSUL_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
