@@ -35,6 +35,7 @@ import { PA_DEST_MEDIA, PA_DESTINATIONS, PA_ESTABLISHMENTS, PA_ESTABLISHMENTS_2,
 import { AP_DEST_MEDIA, AP_DESTINATIONS, AP_ESTABLISHMENTS, AP_HOTELS, AP_MENUS, AP_TOURS } from "./seed-ap";
 import { AM_DEST_MEDIA, AM_DESTINATIONS, AM_ESTABLISHMENTS, AM_HOTELS, AM_HOTELS_MANAUS, AM_MENUS, AM_TOURS } from "./seed-am";
 import { RNSUL_DEST_MEDIA, RNSUL_DESTINATIONS, RNSUL_ESTABLISHMENTS, RNSUL_HOTELS, RNSUL_MENUS, RNSUL_TOURS } from "./seed-rn-sul";
+import { AR_DEST_MEDIA, AR_DESTINATIONS, AR_ESTABLISHMENTS, AR_HOTELS, AR_MENUS, AR_TOURS } from "./seed-ar";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -46,7 +47,10 @@ export interface SeedDest {
   img?: string; alt?: string;
 }
 export interface SeedHotel {
-  nome: string; tipo?: string; diaria?: number | null; nota?: number | null; aval?: number | null;
+  nome: string; tipo?: string; diaria?: number | null;
+  // Published rate in a foreign currency, exactly as published (display-only).
+  diariaExt?: string | null;
+  nota?: number | null; aval?: number | null;
   fonteNota?: string; voucher?: string | null; apelidos?: string; site?: string | null;
   reserva?: string; tel?: string | null; whats?: string | null; whatsMsg?: string;
   email?: string; agoda?: string | null; endereco?: string; lat?: number; lon?: number; pq?: string;
@@ -55,6 +59,8 @@ export interface SeedEstab {
   nome: string; tipo?: string; rExt?: number | null; nAval?: number | null;
   // Where the external rating came from, with scale and consultation date.
   fonteNota?: string | null; ticket?: number | null;
+  // Published average ticket in a foreign currency, exactly as published.
+  ticketExt?: string | null;
   parceiro?: boolean; voucher?: string; fluxo?: number | null; pq?: string;
   site?: string | null; whats?: string | null; tel?: string | null; email?: string | null;
   endereco?: string | null; cardapioFonte?: string | null; cardapioUrl?: string | null;
@@ -70,7 +76,10 @@ export interface SeedEstab {
 // itself calls the number WhatsApp.
 export interface SeedTour {
   nome: string; tipo?: string; descricao?: string;
-  preco?: number | null; precoTipo?: "pessoa" | "veiculo" | "entrada";
+  preco?: number | null;
+  // Published price in a foreign currency, exactly as published.
+  precoExt?: string | null;
+  precoTipo?: "pessoa" | "veiculo" | "entrada";
   duracao?: string | null; horarioSaida?: string | null; inclui?: string | null;
   operadora?: string | null; site?: string | null; whats?: string | null;
   tel?: string | null; email?: string | null; voucher?: string | null;
@@ -79,7 +88,10 @@ export interface SeedTour {
   fonte?: string | null; fonteUrl?: string | null;
 }
 export interface SeedMenuItem {
-  nome: string; descricao?: string | null; preco?: number | null; categoria?: string | null;
+  nome: string; descricao?: string | null; preco?: number | null;
+  // Published price in a foreign currency, exactly as published.
+  precoExt?: string | null;
+  categoria?: string | null;
 }
 // Verified real media of a tour/restaurant: a photo or short video of the
 // actual place, always with credit and source (official operator/house
@@ -4672,6 +4684,46 @@ for (const [destId, groups] of Object.entries(RNSUL_MENUS)) {
   for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
 }
 Object.assign(SEED.destMedia, RNSUL_DEST_MEDIA);
+
+// ── ARGENTINA — CARGA INTERNACIONAL (seed-ar.ts) ─────────────────
+// 10 destinos NOVOS (Bariloche, Villa La Angostura, Ushuaia, El
+// Calafate, Mendoza, Córdoba, Salta, Puerto Iguazú, El Chaltén e
+// Puerto Madryn), cada um no seu micro "ar-*", todos na macro
+// "internacional" — a área Internacional do catálogo agrupa por
+// país a partir do rótulo do micro ("Argentina — X"). 253 fichas
+// (113 hospedagens, 75 restaurantes, 65 passeios), coletadas em
+// 13/12/2026; preços na moeda publicada (ARS/US$), nunca convertidos.
+for (const dest of AR_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest; else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, AR_HOTELS);
+Object.assign(SEED.establishments, AR_ESTABLISHMENTS);
+Object.assign(SEED.tours, AR_TOURS);
+for (const [destId, groups] of Object.entries(AR_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, AR_DEST_MEDIA);
+SEED.microLabels["ar-bariloche"] = "Argentina — Bariloche";
+SEED.microMacro["ar-bariloche"] = "internacional";
+SEED.microLabels["ar-villa-la-angostura"] = "Argentina — Villa La Angostura";
+SEED.microMacro["ar-villa-la-angostura"] = "internacional";
+SEED.microLabels["ar-ushuaia"] = "Argentina — Ushuaia";
+SEED.microMacro["ar-ushuaia"] = "internacional";
+SEED.microLabels["ar-el-calafate"] = "Argentina — El Calafate";
+SEED.microMacro["ar-el-calafate"] = "internacional";
+SEED.microLabels["ar-mendoza"] = "Argentina — Mendoza";
+SEED.microMacro["ar-mendoza"] = "internacional";
+SEED.microLabels["ar-cordoba"] = "Argentina — Córdoba";
+SEED.microMacro["ar-cordoba"] = "internacional";
+SEED.microLabels["ar-salta"] = "Argentina — Salta";
+SEED.microMacro["ar-salta"] = "internacional";
+SEED.microLabels["ar-puerto-iguazu"] = "Argentina — Puerto Iguazú";
+SEED.microMacro["ar-puerto-iguazu"] = "internacional";
+SEED.microLabels["ar-el-chalten"] = "Argentina — El Chaltén";
+SEED.microMacro["ar-el-chalten"] = "internacional";
+SEED.microLabels["ar-puerto-madryn"] = "Argentina — Puerto Madryn";
+SEED.microMacro["ar-puerto-madryn"] = "internacional";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
