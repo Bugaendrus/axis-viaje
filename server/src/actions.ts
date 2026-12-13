@@ -9766,13 +9766,23 @@ export const Actions = {
 
   nearbyChargingStations: defineAction({
     description:
-      "EV charging stations around the person's CURRENT position, for the 'Ir agora' tool (owner request, 13/12/2026): the client sends the GPS coordinates it already obtained for 'Ir agora' and the server queries Google Places Nearby for electric_vehicle_charging_station within ~10 km with the owner's server-side key (the key never reaches the client), dedupes by place id, sorts by straight-line distance from the person and caps at 10 stations. Connector types/counts/power appear only when Places publishes evChargeOptions for that station — never invented. Fully fail-soft: no key returns an honest 'being prepared' notice; any API failure or empty area returns an empty list and 'Ir agora' is never affected.",
+      "EV charging stations around a reference point, for the 'Ir agora' tool (owner request, 13/12/2026): the client sends either the GPS coordinates it already obtained for 'Ir agora' (lat/lon) or a typed place/address (originText — owner request, 13/12/2026: the person may be in Touros and want the stations of Natal), which the server geocodes with the same nominatimSearch used by the trip-search origins. The response echoes the resolved center (coordinates + short label) so the client can name the reference the distances are measured from. The server queries Google Places Nearby for electric_vehicle_charging_station within ~10 km of the center with the owner's server-side key (the key never reaches the client), dedupes by place id, sorts by straight-line distance from the center and caps at 10 stations. Connector types/counts/power appear only when Places publishes evChargeOptions for that station — never invented. Fully fail-soft: no key returns an honest 'being prepared' notice; an ungeocodable address returns an honest 'not found' notice with an empty list; any API failure or empty area returns an empty list and 'Ir agora' is never affected.",
     request: z.object({
-      lat: z.number().min(-90).max(90),
-      lon: z.number().min(-180).max(180),
+      lat: z.number().min(-90).max(90).nullable(),
+      lon: z.number().min(-180).max(180).nullable(),
+      // Origem digitada ("Av. Hermes da Fonseca, Natal"): quando vem
+      // preenchida (e não é expressão de "onde eu estou"), ela manda —
+      // a busca gira em torno do endereço, não do GPS.
+      originText: z.string().trim().max(160).nullable().optional(),
     }),
     response: z.object({
       aviso: z.string().nullable(),
+      // O ponto em torno do qual a busca girou: coordenadas usadas e o
+      // rótulo resolvido (endereço encontrado, curto) — nulo no caminho
+      // do GPS, em que a referência é a própria pessoa.
+      center: z
+        .object({ lat: z.number(), lon: z.number(), label: z.string() })
+        .nullable(),
       stations: z.array(
         z.object({
           name: z.string(),
@@ -9792,22 +9802,56 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      // Resolve o centro da busca: endereço digitado (geocodificado pelo
+      // MESMO nominatimSearch das origens da pesquisa) ou o GPS enviado.
+      let center: { lat: number; lon: number } | null = null;
+      let centerLabel: string | null = null;
+      const typed = args.originText?.trim() ?? "";
+      if (typed && !isHereExpression(typed)) {
+        const found = await nominatimSearch(typed).catch(() => null);
+        if (!found) {
+          return {
+            aviso: `Não encontrei o endereço “${typed}”. Confira o nome da rua, do bairro ou da cidade — ou toque em “Usar minha localização” para buscar perto de você.`,
+            center: null,
+            stations: [],
+          };
+        }
+        center = { lat: found.lat, lon: found.lon };
+        // Rótulo curto, como o originUsed da pesquisa: os dois primeiros
+        // trechos do nome resolvido ("Av. Hermes da Fonseca, Tirol").
+        centerLabel = found.label.split(",").slice(0, 2).join(",");
+      } else if (args.lat !== null && args.lon !== null) {
+        center = { lat: args.lat, lon: args.lon };
+      } else {
+        return {
+          aviso:
+            "Para mostrar os eletropostos, preciso da sua localização ou de um endereço no campo “Perto de onde?”: permita o acesso à localização quando o aparelho perguntar, ou digite o endereço, o bairro ou a cidade.",
+          center: null,
+          stations: [],
+        };
+      }
       const key = await getSetting(db, "apikey_google_places");
       if (!key) {
         return {
           aviso:
             "A busca de eletropostos por perto está sendo preparada pela equipe Axis Viaje e ainda não está ativa. Por enquanto, procure os postos de recarga num aplicativo de rede de recarga.",
+          center: centerLabel ? { ...center, label: centerLabel } : null,
           stations: [],
         };
       }
       try {
-        const { stations } = await collectNearbyChargingStationsCached(key, {
-          lat: args.lat,
-          lon: args.lon,
-        });
-        return { aviso: null, stations };
+        const { stations } = await collectNearbyChargingStationsCached(key, center);
+        return {
+          aviso: null,
+          center: centerLabel ? { ...center, label: centerLabel } : null,
+          stations,
+        };
       } catch {
-        return { aviso: null, stations: [] };
+        return {
+          aviso: null,
+          center: centerLabel ? { ...center, label: centerLabel } : null,
+          stations: [],
+        };
       }
     },
   }),
