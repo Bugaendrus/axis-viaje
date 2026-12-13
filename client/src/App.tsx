@@ -10,7 +10,6 @@ Field,
 GhostButton,
 GoldButton,
 IMAGES,
-MACROS,
 MediaGallery,
 mediaSrc,
 PlacePhotoCover,
@@ -535,6 +534,31 @@ function destinationGroup(result: TripResult): string {
 // sufixo "(UF)" do nome, senão o começo do rótulo do micro — o estado,
 // em "Pernambuco — Recife"); no Internacional o grupo é o país (o
 // começo do rótulo do micro, em "Argentina — Bariloche").
+// Macrorregião derivada da ORIGEM (decisão de Adelci, 13/12/2026): a
+// caixa "Macrorregião" saiu do formulário. Quem manda na pesquisa é o
+// texto digitado (estado/destino/casa); a macrorregião só serve de
+// fallback quando a caixa de destino fica VAZIA — e aí ela passa a ser a
+// região da própria origem do viajante, não mais uma escolha à parte.
+// Origem da lista: deriva aqui mesmo, da UF do nome ("Fortaleza (CE)").
+// Origem por GPS ou texto livre (ou origem da lista sem UF brasileira,
+// ex.: "Buenos Aires (Argentina)"): o cliente manda o sentinela "origem"
+// e o SERVIDOR deriva das coordenadas resolvidas (cidade de origem
+// listada mais próxima → UF → este mesmo mapa).
+const UF_MACRO: Record<string, string> = {
+  RN: "nordeste", PB: "nordeste", PE: "nordeste", MA: "nordeste", PI: "nordeste",
+  CE: "nordeste", AL: "nordeste", SE: "nordeste", BA: "nordeste",
+  AC: "norte", AM: "norte", AP: "norte", PA: "norte", RO: "norte", RR: "norte", TO: "norte",
+  DF: "centro-oeste", GO: "centro-oeste", MT: "centro-oeste", MS: "centro-oeste",
+  ES: "sudeste", MG: "sudeste", RJ: "sudeste", SP: "sudeste",
+  PR: "sul", RS: "sul", SC: "sul",
+};
+
+function macroFromOriginName(nome: string | null | undefined): string | null {
+  if (!nome) return null;
+  const uf = nome.match(/\(([A-Z]{2})\)\s*$/)?.[1];
+  return uf ? (UF_MACRO[uf] ?? null) : null;
+}
+
 function catalogGroupLabel(name: string, micro: string, microLabel: string, isIntl: boolean): string {
   if (isIntl) return microLabel.split(" — ")[0] ?? microLabel;
   const byMicro = stateGroupFromMicro(micro);
@@ -571,7 +595,6 @@ function SearchSection({
   const [originText, setOriginText] = useState("");
   const [gps, setGps] = useState<GpsState | null>(null);
   const [gpsMsg, setGpsMsg] = useState<string | null>(null);
-  const [macro, setMacro] = useState("nordeste");
   // One destination box, two modes: "regiao" (only knows the state/region)
   // or "destino" (already knows the destination or the hotel/pousada). The
   // toggle only guides the examples — the same box understands both ways.
@@ -788,6 +811,13 @@ function SearchSection({
   const search = useMutation({
     mutationFn: (gpsOverride?: { lat: number; lon: number; label: string | null }) => {
       const listed = origins.find((o) => o.id === originId);
+      // Sem caixa "Macrorregião": a macro enviada é DERIVADA da origem —
+      // da lista, pela UF do nome; GPS/texto, o sentinela "origem" para o
+      // servidor derivar das coordenadas (ver macroFromOriginName).
+      const macro =
+        !gpsOverride && originMode === "listed"
+          ? (macroFromOriginName(listed?.nome) ?? "origem")
+          : "origem";
       return api.searchTrip({
         token,
         originId: !gpsOverride && originMode === "listed" ? originId : null,
@@ -1200,9 +1230,10 @@ function SearchSection({
                 // aparelho do proprietário): FIELDS traz required:true
                 // para microText, e a validação do navegador bloqueava
                 // "Pesquisar" com a caixa VAZIA ("Preencha este campo")
-                // — embora a interface diga que a Macrorregião "só vale
-                // se a caixa acima ficar vazia" e o servidor trate a
-                // caixa vazia como fallback de macrorregião. A caixa é
+                // — embora a caixa vazia tenha destino definido no
+                // servidor (fallback: a macrorregião da própria origem,
+                // derivada desde 13/12/2026, quando a caixa
+                // "Macrorregião" saiu do formulário). A caixa é
                 // OPCIONAL: sobrescrevemos a obrigatoriedade AQUI, depois
                 // do spread (sem editar a definição gerada em fields.ts).
                 // Conferido: nenhum outro campo bloqueia esse cenário —
@@ -1262,13 +1293,6 @@ function SearchSection({
             ))}
           </div>
         </div>
-        <Field label="Macrorregião" hint="Só vale se a caixa acima ficar vazia: estado, destino ou casa digitados mandam na pesquisa.">
-          <select className={inputCls} value={macro} onChange={(e) => setMacro(e.target.value)} aria-label="Macrorregião">
-            {MACROS.map((m) => (
-              <option key={m.id} value={m.id}>{m.label}</option>
-            ))}
-          </select>
-        </Field>
         {budgetMode === "orcamento" && (
           <Field
             label={`Teto da viagem (R$, para ${Number(people) || 2} ${(Number(people) || 2) === 1 ? "pessoa" : "pessoas"})`}
