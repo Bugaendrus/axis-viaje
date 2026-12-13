@@ -43,6 +43,7 @@ import { AC_PENDENCIAS } from "./seed-ac";
 import { RR_PENDENCIAS } from "./seed-rr";
 import { PA_PENDENCIAS } from "./seed-pa";
 import { AP_PENDENCIAS } from "./seed-ap";
+import { AM_PENDENCIAS } from "./seed-am";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2237,6 +2238,7 @@ const AC_DEST_IDS = ["rbr", "xap", "brl", "czs", "asb"] as const;
 const RR_DEST_IDS = ["bvb", "pac", "tpq", "uir"] as const;
 const PA_DEST_IDS = ["bel", "mrj", "cmb", "stm", "alt", "sal", "alg", "bra"] as const;
 const AP_DEST_IDS = ["mcp", "maz", "oia", "sdn"] as const;
+const AM_DEST_IDS = ["man", "pfg", "nai", "pin", "ita", "tef", "sgc"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -5015,6 +5017,94 @@ async function loadAmapa(db: Db): Promise<{
   return { loaded: true, destinations: AP_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// Amazonas (AM) — a última carga do Brasil (seed-am.ts). INSERT-ONLY com
+// dedupe por nome normalizado, como as demais cargas. Manaus ("man") já
+// existe como destino legado: a linha do destino NÃO é tocada (só entra
+// se faltar) e as fichas da base são ADICIONADAS às dele — as 3
+// hospedagens legadas são puladas pelo dedupe de nome.
+async function loadAmazonas(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "amazonas_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of AM_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "amazonas_v1", new Date().toISOString());
+  return { loaded: true, destinations: AM_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -5991,6 +6081,7 @@ export const Actions = {
         await loadRoraima(db);
         await loadPara(db);
         await loadAmapa(db);
+        await loadAmazonas(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -6929,6 +7020,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadAmapa(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadAmazonasBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Amazonas catalog of 12/12/2026 (Norte, macroregion 'norte' — the LAST Brazil load, closing the 27 UFs): 6 NEW destinations (Presidente Figueiredo, Novo Airão/Anavilhanas, Parintins, Itacoatiara, Tefé/Mamirauá and São Gabriel da Cachoeira) PLUS fichas added to the PRE-EXISTING legacy destination Manaus ('man'), which is NOT recreated or overwritten — its 3 legacy lodgings (Juma Amazon Lodge, Hotel Villa Amazônia, Iberostar Heritage Grand Amazon) stay untouched and the base's Manaus fichas are appended with name dedupe. Totals entering: 82 lodgings (17 new in Manaus + 11 Presidente Figueiredo + 11 Novo Airão + 10 Parintins + 14 Itacoatiara + 7 Tefé + 12 São Gabriel), 49 establishments (9 Manaus + 7 + 11 + 4 + 8 + 7 + 3) and 32 tours (6 + 6 + 6 + 3 + 1 + 6 + 4), collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_amazonas_capital_regiao.md and base_amazonas_interior.md. Count readings decided by the base's own text and declared: (1) Manaus — the base lists 20 lodgings but only 17 NEW fichas enter: Juma Amazon Lodge and Hotel Villa Amazônia are already legacy (their base divergences — Villa Amazônia Booking 9.3 × Dicas de Viagem 9.5 and R$ 2,000 rate vs the legacy 9.0/R$ 520; Juma Lodge R$ 4,900/day and Pisa 6d/5n package from R$ 12,870 vs the legacy R$ 1,450 — live in AM_PENDENCIAS, never overwritten) and Mirante do Gavião enters ONCE, in Novo Airão where it physically is; after the load Manaus totals 20 lodgings, 9 establishments and 6 tours. (2) Novo Airão restaurants are 11, not the base table's 7: the table itself counts 7 '(+4 registros adicionais)' and the 4 additional records carry name+address+coordinates (+phone in 3) from 12/12/2026 Places records — a minimum ficha stronger than counted houses elsewhere in this same load — so they enter, flagged as additional records in their fichas. (3) São Gabriel restaurants are 3, not 2: the base's 2 verified (La Cave du Conde and Restaurante Dina, both Wikivoyage 2016, fragile) plus Restaurante Elite, whose existence is confirmed by the Elite Flat Hotel's own official video (AP precedent: a hotel's internal restaurant confirmed by the house itself enters). (4) São Gabriel lodgings are the 12 NUMBERED fichas only: HTO SGC and Área de Lazer do Alto Rio Negro have no numbering of their own in the base and stay OUT (AM_PENDENCIAS; the latter seems to be the same enterprise as Hotel Alarne). LOCKED FACTS from the base: Teatro Amazonas guided visit R$ 20 full / R$ 10 half / free for Amazonas-born with proof, PCD and children 0–10, closed Mondays, and the theatre is UNESCO World Heritage since 27/07/2026 ('Theatres of the Amazon', with Belém's Theatro da Paz); MUSA R$ 50/R$ 25 with a broad half-price and a R$ 10 Bolsa Família promotional, closed Wednesdays; the Parintins Festival is in JUNE (60th edition 25–27 June 2027, Bumbódromo, tickets ONLY via BaladAPP, on sale since 28/11/2026) — in December there is NO festival and off-season rehearsals were NOT confirmed by any source, never promised; Mamirauá is visited ONLY via Uakari Lodge packages of 3, 4 or 7 nights with advance booking and an accredited local guide (official per-person low-season prices from R$ 5,490/5,226/4,960 for 3 nights up to R$ 8,850/8,425/8,000 for 7 nights, full board and transfers included — the lodge ficha carries diaria null because the price is a PACKAGE, never a nightly rate; Pisa Trekking's divergent prices are recorded side by side); Anavilhanas entry is FREE with NO prior authorization (ICMBio) and the park offers no guides of its own, while Jaú has NO entry fee but MANDATORY prior authorization (ngi.novoairao.usopublico@icmbio.gov.br) and no regular transport; Ponta Negra beach is INTERDICTED for bathing since 20/11/2026 (Decreto 6.946/2026 + TAC MP-AM) — the promenade stays open, entering the water is prohibited, never promise bathing; there is NO tourism tax in Manaus (Lei 409/1952 revoked by Lei 2.416/2019) and NO destination visitor fee was confirmed in an official source for ANY of the 7 destinations — all fee fields are zero, never invented; Presidente Figueiredo's Iracema/Araras entry is R$ 30/person (two Nov/2026 sources converge; the R$ 10 of an older guide is a declared divergence), Cachoeira do Santuário is EXCLUDED (closed Nov/2026, no confirmed reopening) and the APA Caverna do Maroaga visitation rules are NOT verified, never promised; Pico da Neblina is a RESTRICTED 11-day expedition, only with an ICMBio-accredited operator together with the Yanomami associations (AYRCA/AMYK), groups of at most 10 — it enters as an informative ficha with preco null, the R$ 24,150/person market reference cited in text only, never as a sellable price; São Gabriel has NO road access from Manaus (plane ~2h or boat 3–4 days up) and most of its surroundings are indigenous land requiring Funai/FOIRN authorization plus community consent. Ratings: hotel ratings enter on the 0–10 scale — guide 0–10 ratings WITHOUT a published count enter with aval null (PA convention, divergences in fonteNota); Google/Places 0–5 WITH count converted ×2 with the conversion declared; exceptions dictated by the base: EGA Hotel's 4.6 is SELF-DECLARED without a count and is NOT entered, and Pousada Nazaré Cirino's 4.0/2 has NO explicit scale and is NOT converted nor entered (both registered in fonteNota). Restaurant rExt stays on the original 0–5 scale, only with a count — only 2 establishments in the whole load qualify (Churrascaria do Cebolinha 4.6/57 and Soparia e Lanche da Sol 4.9/11, both Itacoatiara); all establishment tickets are null (no current published meal price). Parintins has NO current nightly rate anywhere (the source's values are from Feb/2023 research and enter only as history in the fichas) and Itacoatiara has only the city aggregate range R$ 142–327/night (Mabtour, 10/12/2026), recorded in the destination's snapNote. Two Parintins phones were published INCOMPLETE by the source and are recorded exactly as published, with alerts. Foreign currency is NEVER converted (Ney's Place US$ 50 from 2020 stays 'sob consulta'). WhatsApp ONLY where the source labels it — in this whole load only 3: MUSA +55 92 99280-4205 (official site), Ita Rio's Pousada +55 92 99173-5618 (the house's own Facebook posts) and Soparia e Lanche da Sol +55 92 99249-3496 (labeled by the house itself). No photos (AM_DEST_MEDIA empty) and no priced menus (AM_MENUS empty) were collected. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits and the legacy Manaus rows survive. Guarded by the 'amazonas_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadAmazonas(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -9421,6 +9542,7 @@ export const Actions = {
         ...RR_PENDENCIAS,
         ...PA_PENDENCIAS,
         ...AP_PENDENCIAS,
+        ...AM_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
