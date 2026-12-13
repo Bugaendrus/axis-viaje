@@ -1754,6 +1754,95 @@ async function fixRecantoFarolColeta(db: Db): Promise<{ fixed: boolean; ids: num
   return { fixed: ids.length > 0, ids };
 }
 
+// ---------------------------------------------------------------------------
+// Correção ÚNICA de dado — passeios da região de Touros vendidos direto
+// pela Pousada Bugaendrus (decisão do proprietário, 13/12/2026). As quatro
+// fichas abaixo apontavam para AGÊNCIAS intermediárias como canal de
+// venda: o buggy e o mergulho de Perobas para a Touros Transfer (Júlio
+// César) e os dois passeios de Maracajaú para o Parrachos Praia Clube.
+// O proprietário decidiu que quem vende é a POUSADA BUGAENDRUS — ficha,
+// voucher (AXIS-BUGAENDRUS) e contato (WhatsApp (84) 98804-6596) no nome
+// dela; nos bastidores, a pousada trata direto com quem opera (bugueiro,
+// dono da lancha, pessoal do transfer), sem agência no meio.
+//
+// Guardada pelo marcador "buga_tours_contact_v1" em settings: roda uma
+// vez, localiza cada linha pela chave natural (destId + nome ATUAL no
+// banco) e copia da ficha do SEED já corrigida todos os campos de venda
+// e de texto (nome, tipo, descrição, preço, duração, saída, inclui,
+// operadora, site, whats, tel, voucher, pq, fonte/fonteUrl) — os fatos
+// do passeio e a mídia da linha NÃO são tocados. A ficha do buggy muda
+// também de nome: sai o roteiro único da agência e entra a oferta
+// genérica "Passeios de buggy pela região de Touros" (destaque para o
+// pôr do sol em Tourinhos; outros roteiros a consultar; preço sob
+// consulta). O seed já nasce com as fichas novas, então num banco fresco
+// a passagem só registra o marcador (o nome antigo do buggy nem existe
+// para casar, e as demais fichas recebem os mesmos valores que já têm).
+const BUGA_TOURS_CONTACT_KEY = "buga_tours_contact_v1";
+
+const BUGA_TOURS_FIXES: { destId: string; matchName: string; seedName: string }[] = [
+  {
+    destId: "tou",
+    matchName: "Passeio de buggy pelo litoral norte (Farol do Calcanhar a Tourinhos)",
+    seedName: "Passeios de buggy pela região de Touros",
+  },
+  {
+    destId: "tou",
+    matchName: "Mergulho nos parrachos de Perobas (saída de Touros)",
+    seedName: "Mergulho nos parrachos de Perobas (saída de Touros)",
+  },
+  {
+    destId: "mar",
+    matchName: "Catamarã + mergulho livre nos Parrachos de Maracajaú",
+    seedName: "Catamarã + mergulho livre nos Parrachos de Maracajaú",
+  },
+  {
+    destId: "nat",
+    matchName: "Bate-volta aos Parrachos de Maracajaú (com transfer de Natal)",
+    seedName: "Bate-volta aos Parrachos de Maracajaú (com transfer de Natal)",
+  },
+];
+
+async function fixBugaendrusToursContact(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, BUGA_TOURS_CONTACT_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const ids: number[] = [];
+  for (const fix of BUGA_TOURS_FIXES) {
+    const seedTour = (SEED.tours[fix.destId] ?? []).find((t) => t.nome === fix.seedName);
+    if (!seedTour) continue;
+    const rows = await db
+      .select()
+      .from(schema.tours)
+      .where(and(eq(schema.tours.destId, fix.destId), eq(schema.tours.name, fix.matchName)));
+    const patch = seedTourRow(fix.destId, seedTour);
+    for (const row of rows) {
+      await db
+        .update(schema.tours)
+        .set({
+          name: patch.name,
+          tipo: patch.tipo,
+          descricao: patch.descricao,
+          preco: patch.preco,
+          precoTipo: patch.precoTipo,
+          duracao: patch.duracao,
+          horarioSaida: patch.horarioSaida,
+          inclui: patch.inclui,
+          operadora: patch.operadora,
+          site: patch.site,
+          whats: patch.whats,
+          tel: patch.tel,
+          voucher: patch.voucher,
+          pq: patch.pq,
+          fonte: patch.fonte,
+          fonteUrl: patch.fonteUrl,
+        })
+        .where(eq(schema.tours.id, row.id));
+      ids.push(row.id);
+    }
+  }
+  await setSetting(db, BUGA_TOURS_CONTACT_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
+}
+
 // Cover repair (11/12/2026): the cover img/alt of a destination are
 // seed-owned fields — the owner edits galleries through media, never the
 // cover — so a cover recorded wrong by an older seed is repaired to the
@@ -6092,6 +6181,12 @@ export const Actions = {
         // recollection had recorded the Itapoá/SC homonym's reputation
         // and place id on its row. Guarded by its own settings marker.
         await fixRecantoFarolColeta(db);
+        // One-time data correction (owner decision, 13/12/2026): the four
+        // Touros-region tour fichas (buggy, Perobas, Maracajaú catamaran
+        // and day trip) stop pointing at agency intermediaries and are
+        // sold directly by Pousada Bugaendrus — her name, voucher and
+        // contact on the ficha. Guarded by its own settings marker.
+        await fixBugaendrusToursContact(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -6217,6 +6312,10 @@ export const Actions = {
       // branch: on a fresh seed the ficha is already clean, so this
       // only records its marker.
       await fixRecantoFarolColeta(db);
+      // Same one-time Bugaendrus tours correction as the existing-db
+      // branch: on a fresh seed the fichas already carry the pousada as
+      // seller, so this only records its marker.
+      await fixBugaendrusToursContact(db);
       const loaded = await seedToursMenus(db);
       ctx.invalidateQueries();
       return {
