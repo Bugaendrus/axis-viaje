@@ -5039,6 +5039,56 @@ async function placesPlacePhotos(key: string, placeId: string): Promise<PlacesPh
   }
 }
 
+const PHOTO_NEARBY_FIELD_MASK = "places.id,places.displayName,places.location,places.photos";
+
+/** Raio da resolução por localização do piloto de fotos: a coordenada da
+ * ficha é o ponto confirmado da casa (geocodificado do endereço
+ * publicado), então o lugar certo está a poucos metros dela — 300 m
+ * absorve o erro de geocodificação sem abrir margem para a casa vizinha
+ * (que ainda precisaria casar pelo nome, e sozinha). */
+const PHOTO_NEARBY_RADIUS_M = 300;
+
+/** Nearby Search (New) ao redor da coordenada da ficha, pedindo id, nome,
+ * localização e fotos. Mesmo formato de chamada da placeHere (tipos
+ * concretos + rankPreference DISTANCE, já provado em produção), com o
+ * campo de fotos a mais. Retorna null quando a API recusa a chamada —
+ * diferente de "sem resultados". */
+async function placesNearbyPhotos(
+  key: string,
+  center: { lat: number; lon: number },
+  radiusM: number,
+): Promise<PlacesPlace[] | null> {
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": PHOTO_NEARBY_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        includedTypes: PLACES_NEARBY_TYPES,
+        maxResultCount: 20,
+        rankPreference: "DISTANCE",
+        languageCode: "pt-BR",
+        regionCode: "BR",
+        locationRestriction: {
+          circle: {
+            center: { latitude: center.lat, longitude: center.lon },
+            radius: radiusM,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { places?: PlacesPlace[] };
+    return data.places ?? [];
+  } catch {
+    return null;
+  }
+}
+
 /** Text Search (New) pedindo id, nome e fotos: resolve a casa e já traz
  * as fotos dela numa chamada só. Retorna null quando a API recusa. */
 async function placesTextSearchPhotos(key: string, query: string): Promise<PlacesPlace[] | null> {
@@ -5101,9 +5151,15 @@ async function placesPhotoDataUri(key: string, photoName: string): Promise<strin
 
 /** Resolve a primeira foto do Places de uma hospedagem/estabelecimento
  * do piloto, com a atribuição do autor. A resolução segue a MESMA regra
- * conservadora da recoleta de notas: o place id gravado na ficha quando
- * ele existe; senão, busca textual aceita só com exatamente UM resultado
- * casando pelo nome (zero ou ambíguo = sem foto, sem chute). */
+ * conservadora da recoleta de notas, em três degraus — em todos eles,
+ * casamento só vale se for ÚNICO (zero ou ambíguo = sem foto, sem chute):
+ * 1. o place id gravado na ficha, quando ele existe;
+ * 2. a LOCALIZAÇÃO da ficha (quando ela tem coordenada): Nearby Search
+ *    num raio curto (300 m) ao redor do ponto + casamento de nome pela
+ *    mesma função da recoleta — é o degrau que alcança as casas cujo
+ *    nome da ficha difere do nome no Google (nome descritivo, troca de
+ *    nome fantasia), justamente as que o degrau 3 não resolve;
+ * 3. a busca textual por nome + destino, como na recoleta. */
 async function resolvePlacePhoto(db: Db, kind: "hotel" | "estab", id: number): Promise<PlacePhotoResult> {
   const none: PlacePhotoResult = { photo: null, author: null };
   const row =
@@ -5116,6 +5172,22 @@ async function resolvePlacePhoto(db: Db, kind: "hotel" | "estab", id: number): P
 
   let photos: PlacesPhoto[] | null = null;
   if (row.placesId) photos = await placesPlacePhotos(key, row.placesId);
+  if (photos === null && typeof row.lat === "number" && typeof row.lon === "number") {
+    const center = { lat: row.lat, lon: row.lon };
+    const nearby = await placesNearbyPhotos(key, center, PHOTO_NEARBY_RADIUS_M);
+    if (nearby !== null) {
+      const matches = nearby.filter((p) => {
+        if (!placesNameMatch(row.name, p.displayName?.text ?? "")) return false;
+        const loc = p.location;
+        if (typeof loc?.latitude !== "number" || typeof loc?.longitude !== "number") return false;
+        return haversineKm(center, { lat: loc.latitude, lon: loc.longitude }) * 1000 <= PHOTO_NEARBY_RADIUS_M;
+      });
+      // Casamento único e próximo resolve a casa — mesmo que ela não
+      // tenha foto (photos vazio encerra a resolução, sem cair para a
+      // busca textual, que poderia casar outra casa pelo nome).
+      if (matches.length === 1) photos = matches[0]!.photos ?? [];
+    }
+  }
   if (photos === null) {
     const dests = await db.select().from(schema.destinations);
     const destName = dests.find((d) => d.id === row.destId)?.name ?? "";
