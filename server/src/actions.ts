@@ -6748,6 +6748,18 @@ async function placePhotoCached(db: Db, kind: "hotel" | "estab", id: number): Pr
 // publica para aquela estação — sem o campo, a estação aparece sem
 // conectores, nunca inventados.
 //
+// SELEÇÃO COM ESPAÇAMENTO (correção aprovada pelo proprietário em
+// 13/12/2026): o teto puro de 12 ordenado por distância enchia a lista
+// com o aglomerado da cidade de origem — na verificação pública de
+// Natal→João Pessoa, as 12 estações estavam TODAS nos primeiros ~7 km
+// e o corredor da BR-101 ficava sem nenhuma. A seleção final passou a
+// ser GULOSA com distância mínima entre estações consecutivas ao longo
+// da rota: mantém a primeira e só mantém a seguinte se ela estiver pelo
+// menos GAP km além da última mantida, com GAP adaptativo ao tamanho
+// da rota — GAP = clamp(round(routeKm / 10), 12, 50) km (186 km → 19 km;
+// 520 km → 50 km; 90 km → 12 km) — para não esvaziar rotas curtas nem
+// concentrar nas longas. A exibição continua ordenada por km da rota.
+//
 // FAIL-SOFT: qualquer falha (OSRM, Places, rede) degrada para lista
 // vazia — a pesquisa e o cartão nunca dependem desta coleta. Cache em
 // memória: acertos 6h, vazios 30 min (mesma disciplina do placePhoto).
@@ -6836,6 +6848,38 @@ const EV_SAMPLE_SPACING_KM = 40;
 const EV_MAX_SAMPLES = 28;
 const EV_SEARCH_RADIUS_M = 15000;
 const EV_MAX_STATIONS = 12;
+
+/** Limites do GAP da seleção com espaçamento (ver "SELEÇÃO COM
+ * ESPAÇAMENTO" no cabeçalho da seção): o vão mínimo entre estações
+ * consecutivas mantidas é routeKm/10 arredondado, preso entre estes
+ * dois extremos. */
+const EV_SPACING_GAP_MIN_KM = 12;
+const EV_SPACING_GAP_MAX_KM = 50;
+
+/** O GAP da seleção com espaçamento para uma rota de `routeKm` km:
+ * clamp(round(routeKm / 10), 12, 50). */
+function evRouteSpacingGapKm(routeKm: number): number {
+  return Math.min(
+    EV_SPACING_GAP_MAX_KM,
+    Math.max(EV_SPACING_GAP_MIN_KM, Math.round(routeKm / 10)),
+  );
+}
+
+/** Seleção gulosa com espaçamento: percorre as estações já ordenadas
+ * por km da rota, mantém a primeira e só mantém a seguinte se ela
+ * estiver pelo menos GAP km além da última mantida; teto de
+ * EV_MAX_STATIONS. É o que impede o aglomerado da cidade de origem de
+ * ocupar a lista inteira e deixar o corredor descoberto. */
+function selectSpacedEvStations(sorted: EvStation[], routeKm: number): EvStation[] {
+  const gap = evRouteSpacingGapKm(routeKm);
+  const kept: EvStation[] = [];
+  for (const s of sorted) {
+    if (kept.length >= EV_MAX_STATIONS) break;
+    const last = kept[kept.length - 1];
+    if (!last || s.kmFromOrigin - last.kmFromOrigin >= gap) kept.push(s);
+  }
+  return kept;
+}
 
 /** Coleta os eletropostos do corredor origem→destino. Nunca lança:
  * qualquer etapa que falhe devolve o que houver (ou a lista vazia). */
@@ -6930,9 +6974,8 @@ async function collectRouteChargingStations(
       });
     }
   }
-  const stations = [...byKey.values()]
-    .sort((a, b) => a.kmFromOrigin - b.kmFromOrigin)
-    .slice(0, EV_MAX_STATIONS);
+  const sorted = [...byKey.values()].sort((a, b) => a.kmFromOrigin - b.kmFromOrigin);
+  const stations = selectSpacedEvStations(sorted, totalKm);
   return { routeKm: Math.round(totalKm * 10) / 10, stations };
 }
 
@@ -6941,6 +6984,14 @@ const EV_STATIONS_MISS_TTL_MS = 30 * 60 * 1000;
 const evStationsCache = new Map<string, { result: EvStationsResult; expiresAt: number }>();
 const evStationsInflight = new Map<string, Promise<EvStationsResult>>();
 
+/** Versão da régua de seleção embutida na chave do cache da rota:
+ * quando a seleção muda (v2 = seleção com espaçamento, 13/12/2026), a
+ * chave muda junto e nenhum resultado coletado sob a régua antiga é
+ * servido para a mesma rota — mesmo se um processo sobrevivesse ao
+ * deploy com o cache populado, as chaves antigas simplesmente não são
+ * mais encontradas. */
+const EV_STATIONS_CACHE_RULE = "v2-gap";
+
 /** A coleta com o cache em memória: corredores repetidos (o mesmo par
  * origem→destino pesquisado de novo) não pagam a API outra vez. */
 function collectRouteChargingStationsCached(
@@ -6948,7 +6999,7 @@ function collectRouteChargingStationsCached(
   origin: { lat: number; lon: number },
   dest: { lat: number; lon: number },
 ): Promise<EvStationsResult> {
-  const cacheKey = `${origin.lat.toFixed(3)},${origin.lon.toFixed(3)}>${dest.lat.toFixed(3)},${dest.lon.toFixed(3)}`;
+  const cacheKey = `${EV_STATIONS_CACHE_RULE}|${origin.lat.toFixed(3)},${origin.lon.toFixed(3)}>${dest.lat.toFixed(3)},${dest.lon.toFixed(3)}`;
   const hit = evStationsCache.get(cacheKey);
   if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.result);
   const inflight = evStationsInflight.get(cacheKey);
@@ -9544,7 +9595,7 @@ export const Actions = {
 
   routeChargingStations: defineAction({
     description:
-      "EV charging stations along the corridor of an electric-car trip (owner request, 12/12/2026): the client calls this lazily when it renders the trip section of a result whose mode is 'carro-eletrico', re-sending the same origin fields it sent to searchTrip plus the result's coordinates. The server resolves the origin exactly like searchTrip (listed city, GPS or server-side geocode), samples the OSRM road geometry (straight line as fallback) every ~40 km, queries Google Places Nearby for electric_vehicle_charging_station within ~15 km of each sample with the owner's server-side key (the key never reaches the client), dedupes by place id, sorts by route km from the origin and caps at 12 stations. Connector types/counts/power appear only when Places publishes evChargeOptions for that station — never invented. Fully fail-soft: no key returns an honest 'being prepared' notice; any API failure or empty corridor returns an empty list and the search/card are never affected.",
+      "EV charging stations along the corridor of an electric-car trip (owner request, 12/12/2026): the client calls this lazily when it renders the trip section of a result whose mode is 'carro-eletrico', re-sending the same origin fields it sent to searchTrip plus the result's coordinates. The server resolves the origin exactly like searchTrip (listed city, GPS or server-side geocode), samples the OSRM road geometry (straight line as fallback) every ~40 km, queries Google Places Nearby for electric_vehicle_charging_station within ~15 km of each sample with the owner's server-side key (the key never reaches the client), dedupes by place id, sorts by route km from the origin, then selects greedily with a minimum spacing along the route (gap = clamp(round(routeKm/10), 12, 50) km, so an origin-city cluster cannot crowd out the corridor) and caps at 12 stations. Connector types/counts/power appear only when Places publishes evChargeOptions for that station — never invented. Fully fail-soft: no key returns an honest 'being prepared' notice; any API failure or empty corridor returns an empty list and the search/card are never affected.",
     request: z.object({
       originId: z.string().max(20).nullable(),
       originLabel: z.string().trim().min(2).max(120),
