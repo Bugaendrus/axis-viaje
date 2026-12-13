@@ -481,30 +481,64 @@ function AccountSection({
 // screen: the searched state is the first tab, the other states follow in
 // the order of their best Nota AXIS, and only the active tab is on screen.
 const STATE_GROUP_LABELS: Record<string, string> = {
-  RN: "Rio Grande do Norte (RN)",
-  PE: "Pernambuco (PE)",
-  PB: "Paraíba (PB)",
-  MA: "Maranhão (MA)",
+  AC: "Acre (AC)",
+  AL: "Alagoas (AL)",
+  AP: "Amapá (AP)",
   AM: "Amazonas (AM)",
+  BA: "Bahia (BA)",
+  CE: "Ceará (CE)",
+  DF: "Distrito Federal (DF)",
+  ES: "Espírito Santo (ES)",
   GO: "Goiás (GO)",
+  MA: "Maranhão (MA)",
+  MT: "Mato Grosso (MT)",
+  MS: "Mato Grosso do Sul (MS)",
+  MG: "Minas Gerais (MG)",
+  PA: "Pará (PA)",
+  PB: "Paraíba (PB)",
+  PR: "Paraná (PR)",
+  PE: "Pernambuco (PE)",
+  PI: "Piauí (PI)",
   RJ: "Rio de Janeiro (RJ)",
+  RN: "Rio Grande do Norte (RN)",
   RS: "Rio Grande do Sul (RS)",
+  RO: "Rondônia (RO)",
+  RR: "Roraima (RR)",
+  SC: "Santa Catarina (SC)",
+  SP: "São Paulo (SP)",
+  SE: "Sergipe (SE)",
+  TO: "Tocantins (TO)",
   AR: "Argentina",
 };
 
+// Fonte confiável do estado: o prefixo do micro (todo micro brasileiro
+// começa com a UF em minúsculas — "go-cavalcante", "pa-...", "rn-natal").
+// Agrupar pelo sufixo "(UF)" do NOME quebrava fora do Nordeste (a maioria
+// dos nomes não tem sufixo) e caía para o microLabel, gerando grupos
+// duplicados ("Goiás · 9" + "Goiás (GO) · 1") e abas de microrregião com
+// 1 destino ("Pará — Ilha do Combu · 1") em vez de ~27 abas de estado.
+function stateGroupFromMicro(micro: string): string | null {
+  const uf = micro.split("-")[0]?.toUpperCase() ?? "";
+  return STATE_GROUP_LABELS[uf] ?? null;
+}
+
 function destinationGroup(result: TripResult): string {
+  const byMicro = stateGroupFromMicro(result.micro);
+  if (byMicro) return byMicro;
   const uf = result.name.match(/\(([A-Z]{2})\)\s*$/)?.[1];
   return uf ? (STATE_GROUP_LABELS[uf] ?? uf) : result.microLabel;
 }
 
 // Agrupamento do catálogo cru (tela inicial, sem busca — painel "Explore
-// outros destinos" antes da pesquisa): o mesmo critério de
-// destinationGroup para o Brasil (UF do nome via STATE_GROUP_LABELS,
-// senão o começo do rótulo do micro — o estado, em "Pernambuco —
-// Recife"); no Internacional o grupo é o país (o começo do rótulo do
-// micro, em "Argentina — Bariloche").
-function catalogGroupLabel(name: string, microLabel: string, isIntl: boolean): string {
+// outros destinos" antes da pesquisa): a MESMA regra de destinationGroup
+// para o Brasil (prefixo do micro via STATE_GROUP_LABELS; fallbacks:
+// sufixo "(UF)" do nome, senão o começo do rótulo do micro — o estado,
+// em "Pernambuco — Recife"); no Internacional o grupo é o país (o
+// começo do rótulo do micro, em "Argentina — Bariloche").
+function catalogGroupLabel(name: string, micro: string, microLabel: string, isIntl: boolean): string {
   if (isIntl) return microLabel.split(" — ")[0] ?? microLabel;
+  const byMicro = stateGroupFromMicro(micro);
+  if (byMicro) return byMicro;
   const uf = name.match(/\(([A-Z]{2})\)\s*$/)?.[1];
   return uf ? (STATE_GROUP_LABELS[uf] ?? uf) : (microLabel.split(" — ")[0] ?? microLabel);
 }
@@ -954,7 +988,7 @@ function SearchSection({
   const groupedCatalogHome: [string, typeof catalogDestinations][] = [];
   for (const d of catalogDestinations.filter((d) => catalogAreaOf(d) === catalogAreaTab)) {
     const microLabel = catalogMicroById.get(d.micro)?.label ?? d.micro;
-    const label = catalogGroupLabel(d.name, microLabel, catalogAreaTab === "internacional");
+    const label = catalogGroupLabel(d.name, d.micro, microLabel, catalogAreaTab === "internacional");
     const group = groupedCatalogHome.find(([l]) => l === label);
     if (group) group[1].push(d);
     else groupedCatalogHome.push([label, [d]]);
