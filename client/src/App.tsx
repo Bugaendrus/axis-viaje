@@ -1178,9 +1178,9 @@ function SearchSection({
             </div>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
-            Passeios entram pela média dos preços publicados do destino, um a cada 2 diárias; onde nenhum preço
-            foi publicado, eles ficam “sob consulta”, fora do total. Lanches e padaria são estimados em 40% do
-            custo de restaurantes.
+            Entra um passeio: o passeio-destaque do destino com preço publicado (atração gratuita entra como
+            grátis); onde nenhum preço foi publicado, ele fica “sob consulta”, fora do total. Lanches e padaria
+            são estimados em 40% do custo de restaurantes.
           </p>
         </div>
         <Field label="Diárias">
@@ -1188,7 +1188,7 @@ function SearchSection({
         </Field>
         <Field
           label="Quantas pessoas?"
-          hint="Vale para os custos: a hospedagem é cobrada por quarto (um quarto para cada 2 pessoas) e passeio com preço por veículo é dividido pelo grupo. As notas não mudam com o nº de pessoas."
+          hint="Vale para os custos: a hospedagem é calculada na base de 2 pessoas (1 quarto), a alimentação é por pessoa e passeio com preço por veículo entra uma vez para o grupo. As notas não mudam com o nº de pessoas."
         >
           <select className={inputCls} value={people} onChange={(e) => setPeople(e.target.value)} aria-label="Quantas pessoas viajam">
             {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
@@ -1604,9 +1604,13 @@ function BudgetChip({ result }: { result: TripResult }) {
   );
 }
 
-// Total discriminado da viagem: deslocamento, hospedagem, refeições,
-// passeios e taxas — refletindo as escolhas do "monte sua viagem"
-// (alimentação rotulada; passeios incluídos, desligados ou sob consulta).
+// Total discriminado da viagem (modelo definitivo de totais,
+// 13/12/2026): as parcelas são a fatia por pessoa de cada item do grupo
+// — deslocamento (o carro entra uma vez no grupo; o voo, por pessoa),
+// hospedagem (mediana da categoria escolhida × diárias × 1 quarto, base
+// de 2 pessoas), alimentação por pessoa, UM passeio (o destaque do
+// destino, nomeado na linha) e taxas. Parcela sem preço publicado fica
+// "sob consulta — fora do total", nunca inventada.
 function CostBreakdown({
   result,
   foodMode,
@@ -1625,15 +1629,22 @@ function CostBreakdown({
   return (
     <div className={`space-y-1.5 text-sm ${className ?? ""}`}>
       {line("Deslocamento", fmtBRL(result.transp))}
-      {line("Hospedagem", fmtBRL(result.hosp))}
+      {line(
+        "Hospedagem",
+        result.hospInfo === "sob-consulta" ? "sob consulta — fora do total" : fmtBRL(result.hosp),
+      )}
       {line(
         foodMode === "lanches" ? "Alimentação: lanches e padaria (estimativa)" : "Alimentação (restaurantes)",
         fmtBRL(result.alim),
       )}
       {line(
-        "Passeios",
+        result.passeiosInfo === "incluidos" && result.passeiosNome
+          ? `Passeio incluído: ${result.passeiosNome}`
+          : "Passeios",
         result.passeiosInfo === "incluidos"
-          ? fmtBRL(result.passeios)
+          ? result.passeios === 0
+            ? "grátis"
+            : fmtBRL(result.passeios)
           : result.passeiosInfo === "nao-incluidos"
             ? "não incluídos"
             : "sob consulta — fora do total",
@@ -1644,6 +1655,13 @@ function CostBreakdown({
       </div>
       {result.people > 1 &&
         line(`Total para ${result.people} pessoas`, fmtBRL(result.custoGrupo), true)}
+      {result.hospGrupoAviso && (
+        <p className="pt-1 text-xs leading-relaxed text-[var(--dim)]">
+          A hospedagem foi calculada para 2 pessoas (1 quarto). Viajando em {result.people} pessoas, confirme o
+          valor da hospedagem de todo o grupo direto com o hotel: quartos triplos ou quádruplos podem sair mais
+          baratos do que dois quartos duplos.
+        </p>
+      )}
     </div>
   );
 }
