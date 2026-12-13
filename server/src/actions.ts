@@ -172,6 +172,14 @@ interface RegionScope {
 
 // States/regions the curated base covers, mapped to their microregions.
 // Sub-regions (Litoral Norte/Sul do RN) are narrower scopes of the same state.
+// Since 13/12/2026 this hand-maintained list serves ONLY the "other
+// options" grouping of a chosen destination (regionLabelForMicro /
+// regionMicrosForMicro below), whose semantics are unchanged. The
+// destination box resolves state/region names against SEARCH_SCOPES
+// (derived state + macroregion scopes + the manual non-state scopes),
+// built right after this list — the hand list had stopped at the
+// first-loaded states and bare state names typed later fell through
+// to the lodging search.
 const REGION_SCOPES: RegionScope[] = [
   {
     label: "Rio Grande do Norte",
@@ -209,6 +217,125 @@ const REGION_SCOPES: RegionScope[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Derived search scopes (13/12/2026). REGION_SCOPES above stopped at the
+// first-loaded states (RN, PB, PE, MA, AM, GO, RS, Argentina), so a bare
+// state/region name typed for any later-loaded state — "Bahia",
+// "Ceará", "Tocantins", "Amapá" — and the macroregion names — "Norte",
+// "Nordeste" — matched NO scope, fell through to the lodging search and
+// some establishment whose name or address contains the word won as the
+// "known place" ("Norte" -> a hotel in Barrio Norte, Buenos Aires;
+// "Tocantins" -> a pousada in Palmas; "Amapá" -> an address in
+// Barreirinhas; "Mato Grosso" -> the Hotel Pantanal Mato Grosso). The
+// scopes below are DERIVED from the catalog itself, so every future
+// state load extends them automatically:
+//   - one STATE scope per UF, grouping the microregions registered in
+//     SEED.microLabels by their UF prefix ("ba-*" -> Bahia). The
+//     grouping is what microLabels provides — the label heads cannot
+//     name the scope ("RN — Litoral Norte" is headed by the
+//     abbreviation, "Serra Gaúcha — Gramado" and "Amazônia — Manaus"
+//     by nicknames), so the display name and the query terms (state
+//     name + UF abbreviation) come from the canonical UF table;
+//   - one MACROREGION scope per SEED.microMacro value ("norte",
+//     "nordeste", "sudeste", "sul", "centro-oeste", "internacional"),
+//     grouping the same microregions the macroregion select groups.
+// The manual scopes that are NOT states stay hand-kept below (the RN
+// coastal sub-regions, the Serra Gaúcha and Argentina), and the search
+// box resolves against SEARCH_SCOPES = derived states + manual
+// non-state scopes + macroregions. Selection inside the search is by
+// alias specificity, so a narrower scope still beats a broader one
+// that merely contains the typed words ("litoral norte" resolves to
+// the RN coast, never to the Norte macroregion).
+const UF_NAMES: Record<string, string> = {
+  ac: "Acre", al: "Alagoas", am: "Amazonas", ap: "Amapá", ba: "Bahia",
+  ce: "Ceará", df: "Distrito Federal", es: "Espírito Santo", go: "Goiás",
+  ma: "Maranhão", mg: "Minas Gerais", ms: "Mato Grosso do Sul",
+  mt: "Mato Grosso", pa: "Pará", pb: "Paraíba", pe: "Pernambuco",
+  pi: "Piauí", pr: "Paraná", rj: "Rio de Janeiro", rn: "Rio Grande do Norte",
+  ro: "Rondônia", rr: "Roraima", rs: "Rio Grande do Sul",
+  sc: "Santa Catarina", se: "Sergipe", sp: "São Paulo", to: "Tocantins",
+};
+
+function deriveStateScopes(): RegionScope[] {
+  const byUf = new Map<string, string[]>();
+  for (const micro of Object.keys(SEED.microLabels)) {
+    const uf = micro.split("-")[0] ?? "";
+    if (!(uf in UF_NAMES)) continue;
+    const micros = byUf.get(uf) ?? [];
+    micros.push(micro);
+    byUf.set(uf, micros);
+  }
+  return [...byUf.entries()].map(([uf, micros]) => ({
+    label: UF_NAMES[uf]!,
+    micros,
+    aliases: [UF_NAMES[uf]!, uf],
+  }));
+}
+
+const MACRO_LABELS: Record<string, string> = {
+  norte: "Norte",
+  nordeste: "Nordeste",
+  sudeste: "Sudeste",
+  sul: "Sul",
+  "centro-oeste": "Centro-Oeste",
+  internacional: "Internacional",
+};
+
+function deriveMacroregionScopes(): RegionScope[] {
+  const byMacro = new Map<string, string[]>();
+  for (const micro of Object.keys(SEED.microLabels)) {
+    // Same default as the rest of the code: a microregion without an
+    // explicit macro counts as Nordeste.
+    const macro = SEED.microMacro[micro] ?? "nordeste";
+    const micros = byMacro.get(macro) ?? [];
+    micros.push(micro);
+    byMacro.set(macro, micros);
+  }
+  return [...byMacro.entries()].map(([macro, micros]) => ({
+    label: MACRO_LABELS[macro] ?? macro,
+    micros,
+    aliases: [macro],
+  }));
+}
+
+// Manual scopes that are NOT states, kept by hand for the search box:
+// the RN coastal sub-regions, the Serra Gaúcha (Gramado + Canela — the
+// old hand list folded "serra gaucha" into the RS entry covering only
+// the Gramado microregion, written before Canela had its own) and
+// Argentina.
+const MANUAL_QUERY_SCOPES: RegionScope[] = [
+  {
+    label: "Litoral Norte do Rio Grande do Norte",
+    micros: ["rn-litoral-norte"],
+    aliases: ["litoral norte do rio grande do norte", "litoral norte do rn", "litoral norte"],
+  },
+  {
+    label: "Litoral Sul do Rio Grande do Norte",
+    micros: ["rn-litoral-sul"],
+    aliases: ["litoral sul do rio grande do norte", "litoral sul do rn", "litoral sul"],
+  },
+  { label: "Serra Gaúcha", micros: ["rs-gramado", "rs-canela"], aliases: ["serra gaucha"] },
+  {
+    label: "Argentina",
+    micros: [
+      "ar-buenos", "ar-bariloche", "ar-villa-la-angostura", "ar-ushuaia",
+      "ar-el-calafate", "ar-mendoza", "ar-cordoba", "ar-salta",
+      "ar-puerto-iguazu", "ar-el-chalten", "ar-puerto-madryn",
+    ],
+    aliases: ["argentina"],
+  },
+];
+
+const DERIVED_STATE_SCOPES: RegionScope[] = deriveStateScopes();
+const MACROREGION_SCOPES: RegionScope[] = deriveMacroregionScopes();
+
+/** What the destination box resolves state/region names against. */
+const SEARCH_SCOPES: RegionScope[] = [
+  ...DERIVED_STATE_SCOPES,
+  ...MANUAL_QUERY_SCOPES,
+  ...MACROREGION_SCOPES,
+];
+
 // How clients name each destination (beyond the catalog name/search term).
 const DEST_ALIASES: Record<string, string[]> = {
   jpa: ["joao pessoa", "jampa"],
@@ -223,6 +350,8 @@ const DEST_ALIASES: Record<string, string[]> = {
   mar: ["maracajau"],
   nor: ["fernando de noronha", "noronha"],
   gra: ["gramado"],
+  can: ["caninde", "xingo", "caninde de sao francisco", "canions do xingo"],
+  cnl: ["canela"],
   bue: ["buenos aires"],
   brc: ["bariloche", "san carlos de bariloche"],
   vla: ["villa la angostura", "angostura"],
@@ -2113,6 +2242,106 @@ async function fixArgentinaIds(db: Db): Promise<{
   };
 }
 
+// Correção ÚNICA de dado — ID duplicado "can" (13/12/2026). A carga do
+// Rio Grande do Sul (riograndedosul_v1) usou o id "can" para CANELA,
+// que JÁ era de Canindé de São Francisco/Xingó (SE, carga sergipe_v1,
+// anterior). Como os loaders são INSERT-only, o destino Canela nunca
+// foi criado e as 27 fichas dele (12 hospedagens, 8 restaurantes,
+// 7 passeios de seed-rs.ts) foram inseridas DENTRO de Canindé — a
+// página de Canindé/Xingó passou a exibir 23/17/14 fichas, sendo
+// 11/9/7 as suas próprias. O seed já nasce com o id corrigido ("cnl",
+// conferido livre em todos os seeds e no cliente); esta passagem,
+// guardada pelo marcador "canela_ids_fix_v1":
+//   (a) APAGA, de Canindé ("can"), só as fichas cujos nomes batem
+//       EXATAMENTE (pela normalização dos loaders) com as fichas que
+//       seed-rs.ts atribui a Canela ("cnl") — as listas de nomes são
+//       DERIVADAS dos dados do seed em tempo de execução, nunca
+//       digitadas à mão; as fichas próprias de Canindé não são
+//       tocadas (não há nenhuma sobreposição de nomes entre os dois
+//       conjuntos — conferido na construção da correção);
+//   (b) cria Canela sob "cnl", com o conjunto completo de fichas,
+//       pelo mesmo caminho de inserção da carga RS
+//       (insertRsDestinations).
+// Idempotente: numa base já corrigida (ou fresca, sem poluição) nada é
+// apagado e a inserção é integralmente pulada pelo dedupe.
+const CANELA_IDS_FIX_KEY = "canela_ids_fix_v1";
+
+async function fixCanelaIds(db: Db): Promise<{
+  fixed: boolean;
+  deletedHotels: number;
+  deletedEstablishments: number;
+  deletedTours: number;
+  deletedMenuItems: number;
+  inserted: { hotels: number; establishments: number; tours: number; menuItems: number };
+}> {
+  const empty = {
+    fixed: false,
+    deletedHotels: 0,
+    deletedEstablishments: 0,
+    deletedTours: 0,
+    deletedMenuItems: 0,
+    inserted: { hotels: 0, establishments: 0, tours: 0, menuItems: 0 },
+  };
+  const done = await getSetting(db, CANELA_IDS_FIX_KEY);
+  if (done) return empty;
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let deletedHotels = 0;
+  let deletedEstablishments = 0;
+  let deletedTours = 0;
+  let deletedMenuItems = 0;
+  const hotelNames = new Set((SEED.hotels["cnl"] ?? []).map((h) => normalizeName(h.nome)));
+  const estabNames = new Set((SEED.establishments["cnl"] ?? []).map((e) => normalizeName(e.nome)));
+  const tourNames = new Set((SEED.tours["cnl"] ?? []).map((t) => normalizeName(t.nome)));
+  // Estabelecimentos primeiro: os itens de cardápio pendem deles.
+  const estabRows = await db
+    .select()
+    .from(schema.establishments)
+    .where(eq(schema.establishments.destId, "can"));
+  for (const row of estabRows) {
+    if (!estabNames.has(normalizeName(row.name))) continue;
+    const removedItems = await db
+      .delete(schema.menuItems)
+      .where(eq(schema.menuItems.establishmentId, row.id))
+      .returning();
+    deletedMenuItems += removedItems.length;
+    await db.delete(schema.establishments).where(eq(schema.establishments.id, row.id));
+    deletedEstablishments += 1;
+  }
+  const hotelRows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, "can"));
+  for (const row of hotelRows) {
+    if (!hotelNames.has(normalizeName(row.name))) continue;
+    await db.delete(schema.hotels).where(eq(schema.hotels.id, row.id));
+    deletedHotels += 1;
+  }
+  const tourRows = await db.select().from(schema.tours).where(eq(schema.tours.destId, "can"));
+  for (const row of tourRows) {
+    if (!tourNames.has(normalizeName(row.name))) continue;
+    await db.delete(schema.tours).where(eq(schema.tours.id, row.id));
+    deletedTours += 1;
+  }
+  const inserted = await insertRsDestinations(db, ["cnl"]);
+  await setSetting(
+    db,
+    CANELA_IDS_FIX_KEY,
+    `${new Date().toISOString()}|del:${deletedHotels}/${deletedEstablishments}/${deletedTours}/${deletedMenuItems}` +
+      `|ins:${inserted.hotels}/${inserted.establishments}/${inserted.tours}/${inserted.menuItems}`,
+  );
+  return {
+    fixed: deletedHotels + deletedEstablishments + deletedTours + deletedMenuItems > 0,
+    deletedHotels,
+    deletedEstablishments,
+    deletedTours,
+    deletedMenuItems,
+    inserted,
+  };
+}
+
 // Cover repair (11/12/2026): the cover img/alt of a destination are
 // seed-owned fields — the owner edits galleries through media, never the
 // cover — so a cover recorded wrong by an older seed is repaired to the
@@ -2593,7 +2822,7 @@ const MG_DEST_IDS = ["bhz", "oup", "mna", "dia", "inh", "tir", "sjd", "poc", "ar
 const ES_DEST_IDS = ["vix", "vve", "gpi", "anc", "sra", "dma", "ste", "vni", "itn", "cdb", "smt"] as const;
 const PR_DEST_IDS = ["ctb", "foz", "mel", "mrt", "ant", "gtb", "mat", "ppr", "ptg", "tib", "pru", "lon", "mga"] as const;
 const SC_DEST_IDS = ["fln", "bcb", "itj", "pnh", "ipb", "bom", "blu", "pom", "joi", "sfs", "uru", "sjo", "gar", "imb", "lag"] as const;
-const RS_DEST_IDS = ["poa", "gra", "can", "npt", "ben", "gba", "cbs", "tor", "pel", "sma", "smm", "sja"] as const;
+const RS_DEST_IDS = ["poa", "gra", "cnl", "npt", "ben", "gba", "cbs", "tor", "pel", "sma", "smm", "sja"] as const;
 const GODF_DEST_IDS = ["gyn", "anp", "pre", "cgo", "alp", "vsj", "cav", "cnv", "rqt", "bsb"] as const;
 const MT_DEST_IDS = ["cgb", "lev", "cdg", "nob", "pcn", "cac", "bdg", "afl"] as const;
 const MS_DEST_IDS = ["cgr", "ptp", "cor", "aqd", "mir", "bon", "jar", "bod"] as const;
@@ -4029,18 +4258,14 @@ async function loadSantaCatarina(db: Db): Promise<{
  * fresh seed the catalog is already in the SEED (see seed.ts) and the
  * marker stays unset, exactly like the PR/SC state loads.
  */
-async function loadRioGrandeDoSul(db: Db): Promise<{
-  loaded: boolean;
-  destinations: number;
-  hotels: number;
-  establishments: number;
-  tours: number;
-  menuItems: number;
-}> {
-  const marker = await getSetting(db, "riograndedosul_v1");
-  if (marker) {
-    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
-  }
+// Insere destinos do Rio Grande do Sul (a linha do destino, se
+// ausente, + as fichas com dedupe por nome normalizado): é o caminho
+// de inserção da carga RS, usado por loadRioGrandeDoSul (os 12
+// destinos) e pela correção fixCanelaIds (Canela sob o id "cnl").
+async function insertRsDestinations(
+  db: Db,
+  destIds: readonly string[],
+): Promise<{ hotels: number; establishments: number; tours: number; menuItems: number }> {
   const normalizeName = (s: string): string =>
     s
       .toLowerCase()
@@ -4052,7 +4277,7 @@ async function loadRioGrandeDoSul(db: Db): Promise<{
   let establishments = 0;
   let tours = 0;
   let menuItems = 0;
-  for (const destId of RS_DEST_IDS) {
+  for (const destId of destIds) {
     const seedDest = SEED.destinations.find((d) => d.id === destId);
     if (seedDest) {
       const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
@@ -4108,8 +4333,24 @@ async function loadRioGrandeDoSul(db: Db): Promise<{
     if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
     tours += tourRows.length;
   }
+  return { hotels, establishments, tours, menuItems };
+}
+
+async function loadRioGrandeDoSul(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "riograndedosul_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const counts = await insertRsDestinations(db, RS_DEST_IDS);
   await setSetting(db, "riograndedosul_v1", new Date().toISOString());
-  return { loaded: true, destinations: RS_DEST_IDS.length, hotels, establishments, tours, menuItems };
+  return { loaded: true, destinations: RS_DEST_IDS.length, ...counts };
 }
 
 /**
@@ -6684,6 +6925,14 @@ export const Actions = {
         // table is empty — running the correction first would suppress
         // that seed on a fresh/rebuilt database.
         await fixArgentinaIds(db);
+        // One-time data correction (13/12/2026): the Rio Grande do Sul
+        // load reused Sergipe's destination id "can" for Canela — the
+        // destination was never created and its 27 fichas landed inside
+        // Canindé de São Francisco/Xingó. Removes exactly Canela's
+        // fichas from Canindé and creates Canela under "cnl". Guarded
+        // by its own settings marker; runs after seedToursMenus for
+        // the same reason as the Argentina correction above.
+        await fixCanelaIds(db);
         await applySeedMedia(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
@@ -6833,6 +7082,11 @@ export const Actions = {
       // are already correct (brc/cba/sla) and no Brazilian destination
       // carries Argentine fichas, so this only records its marker.
       await fixArgentinaIds(db);
+      // Same one-time Canela-ids correction as the existing-db branch,
+      // also after seedToursMenus. On a fresh seed Canela is already
+      // "cnl" and Canindé carries only its own fichas, so this only
+      // records its marker.
+      await fixCanelaIds(db);
       ctx.invalidateQueries();
       return {
         seeded: true,
@@ -8118,10 +8372,13 @@ export const Actions = {
 
       // State/region candidate: narrowest scope whose alias is fully present
       // ("Rio Grande do Norte – Litoral Norte" -> Litoral Norte; plain
-      // "Rio Grande do Norte" -> the whole state, every option).
+      // "Rio Grande do Norte" -> the whole state, every option). Resolved
+      // against SEARCH_SCOPES (derived states + manual non-state scopes +
+      // macroregions), so a bare state/region name from ANY loaded state
+      // resolves here instead of falling through to the lodging search.
       let regionMatch: { scope: RegionScope; aliasTokens: string[]; specificity: number; exact: boolean } | null = null;
       if (typed.length > 0) {
-        for (const scope of REGION_SCOPES) {
+        for (const scope of SEARCH_SCOPES) {
           for (const alias of scope.aliases) {
             if (!aliasPresent(alias, typed)) continue;
             const aliasTokens = queryTokens(alias);
@@ -8163,8 +8420,25 @@ export const Actions = {
           !GENERIC_LODGING_WORDS.has(t) &&
           ![...consumed].some((c) => tokenMatches(t, c)),
       );
+      // Exact-destination precedence (13/12/2026): when the whole box IS
+      // the exact name/alias of a destination (an exact destination
+      // candidate whose alias covers every typed word), the destination
+      // itself wins — a lodging whose name merely CONTAINS that word
+      // must not hijack it (the reported case: "Canela", even picked
+      // from the "Canela · RS" suggestion, resolved to the lodging
+      // "Pousada Cravo e Canela SJ" in São Joaquim/SC). The hotel-first
+      // rule is untouched whenever the box names the house itself
+      // ("Pousada Cravo e Canela", "Pousada Bugaendrus em Touros"):
+      // those are not exact destination matches (tier-1 at most), so
+      // the hotel search below still runs for them.
+      const destExactBox = Boolean(
+        destMatch &&
+          destMatch.exact &&
+          typed.length > 0 &&
+          typed.every((t) => destMatch!.aliasTokens.some((at) => tokenMatches(t, at))),
+      );
       let hotelMatch: { hotel: HotelRow; score: number } | null = null;
-      if (hotelTokens.length > 0 && hotelTokens.some((t) => t.length >= 3)) {
+      if (!destExactBox && hotelTokens.length > 0 && hotelTokens.some((t) => t.length >= 3)) {
         const hotelRows = await db.select().from(schema.hotels);
         const q = hotelTokens.join(" ");
         const ranked = hotelRows
