@@ -12,6 +12,9 @@ Field,
 GhostButton,
 GoldButton,
 MediaGallery,
+PHOTO_PILOT_DEST_IDS,
+PlacePhotoCover,
+mediaSrc,
 NavButtons,
 PlaceSwitcher,
 placeHereLabel,
@@ -422,8 +425,25 @@ function RestaurantCard({
 
   const categories = [...new Set(estab.menu.map((m) => m.categoria ?? "Cardápio"))];
 
+  // Capa do cartão — só nos destinos do piloto de fotos (Touros e Natal):
+  // a foto verificada da própria casa quando ela existe; senão, a foto do
+  // Google Places com o crédito do autor (PlacePhotoCover). Fora do
+  // piloto, o cartão segue sem capa, exatamente como sempre foi.
+  const ownCoverFoto = estab.media.find((m) => m.kind === "foto" && mediaSrc(m));
+  const ownCoverSrc = ownCoverFoto ? mediaSrc(ownCoverFoto) : null;
+  const showOwnCover = PHOTO_PILOT_DEST_IDS.has(estab.destId) && ownCoverSrc !== null;
+
   return (
     <article className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      {showOwnCover && ownCoverFoto && ownCoverSrc && (
+        <img
+          src={ownCoverSrc}
+          alt={ownCoverFoto.alt ?? `Foto real de ${estab.name}`}
+          className="mb-3 h-40 w-full rounded-[10px] object-cover"
+          loading="lazy"
+        />
+      )}
+      {!showOwnCover && <PlacePhotoCover kind="estab" id={estab.id} destId={estab.destId} name={estab.name} />}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-xl font-semibold">
