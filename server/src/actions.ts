@@ -42,6 +42,7 @@ import { TO_PENDENCIAS } from "./seed-to";
 import { AC_PENDENCIAS } from "./seed-ac";
 import { RR_PENDENCIAS } from "./seed-rr";
 import { PA_PENDENCIAS } from "./seed-pa";
+import { AP_PENDENCIAS } from "./seed-ap";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2235,6 +2236,7 @@ const TO_DEST_IDS = ["pmw", "taq", "ntv", "mtr", "sfx", "pta"] as const;
 const AC_DEST_IDS = ["rbr", "xap", "brl", "czs", "asb"] as const;
 const RR_DEST_IDS = ["bvb", "pac", "tpq", "uir"] as const;
 const PA_DEST_IDS = ["bel", "mrj", "cmb", "stm", "alt", "sal", "alg", "bra"] as const;
+const AP_DEST_IDS = ["mcp", "maz", "oia", "sdn"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -4835,6 +4837,184 @@ async function loadPara(db: Db): Promise<{
   return { loaded: true, destinations: PA_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time INSERT-ONLY load of the Amapá catalog of 12/12/2026
+ * (Norte, macroregion "norte" — the sixth Norte load): 4 NEW
+ * destinations (Macapá, Mazagão/Mazagão Velho, Oiapoque and
+ * Serra do Navio) with 39 lodgings, 13 establishments and 18
+ * tours collected with source and date in
+ * ~/workspace/axis-travel/dados_reais_2027-02-12/base_amapa.md
+ * (main collection + complementary round of the same date —
+ * the main collection was interrupted by the HTTP 429 rate
+ * limit and the complementary round closed Oiapoque, Serra do
+ * Navio and Macapá's rates). One count reading against the
+ * base's summary table, decided by the base's own text:
+ * lodgings are 39, the table's own sum (13 Macapá + 4 Mazagão
+ * + 21 Oiapoque + 1 VERIFIED Serra do Navio) — the 2 Serra do
+ * Navio houses recorded only in a 2010 source (Hotel Serra do
+ * Navio and Pousada Borboleta, with January/2010 rates that
+ * are NOT current) stay OUT of the load and live only in
+ * AP_PENDENCIAS, the same precedent as the Pará load for what
+ * the base marks as unconfirmed; if confirmed, they enter as
+ * new lodgings and the total closes at 41. Establishments
+ * (13) and tours (18) match the base's table exactly.
+ * LOCKED FACTS from the base: the Oiapoque Binational Bridge
+ * has been OPEN to traffic since 20/03/2017; per the French
+ * Embassy in Brazil, since 31/07/2026 Brazilians do NOT need
+ * a short-stay visa for French Guiana — a 6-MONTH TEST
+ * suspension (expires ~31/01/2027; renewal unpublished as of
+ * 28/11/2026; REVALIDATE before trips from Feb/2027 on), up
+ * to 30 days per 6-month period, with a passport valid 3+
+ * months beyond departure, travel insurance with ≥ €30,000
+ * medical coverage, proof of lodging, proof of funds and the
+ * international yellow-fever certificate (vaccine ≥ 10 days
+ * before); the exemption does NOT cover work; French Guiana
+ * is a French overseas department (DROM), NOT Schengen. The
+ * border enters as an ACCESS FACT with that caveat and those
+ * dates — no crossing is ever promised; pre-31/07/2026
+ * guides still listing a mandatory consular visa are
+ * OUTDATED. NO municipal/state tourism fee in force was
+ * located for ANY of the 4 destinations — all fee fields are
+ * zero, never invented; confirmed admissions: Fortaleza de
+ * São José FREE (Ibram), Museu Kuahí FREE (Instituto Iepé),
+ * Tumucumaque no entry fee but prior ICMBio authorization
+ * and a mandatory authorized guide; Museu Sacaca's free
+ * entry is affirmed by guides but NOT confirmed by Ibram, so
+ * the ficha never promises it. Macapá has NO road link to
+ * the rest of Brazil (arrival by air or river — the road
+ * parameters are model parameters via the Belém corridor).
+ * Fortaleza de São José is under staged restoration but OPEN
+ * (entry only via the south side; hours diverge between
+ * sources — 8h–17h30 × 8h–17h × 9h–17h — recorded, no
+ * choice). The Marco Zero monument is under a 2026
+ * restoration (access may be restricted) and the equinox
+ * phenomenon does NOT happen in December. The Trapiche
+ * Eliezer Levy REOPENED on 27/12/2024 after more than a
+ * decade closed. The Festa de São Tiago (Mazagão Velho) runs
+ * 16–28 JULY — out of season in December, never sold as
+ * available. Mazagão's real offer is officially weak
+ * (Fecomércio/Setur-AP diagnostic: only 6 lodging businesses
+ * in the whole municipality); 3 of its 4 lodgings come from
+ * a single old guide and enter flagged UNVERIFIED — the
+ * destination works today as a Macapá day trip. Serra do
+ * Navio is a MINIMUM base (1 verified hotel, 0 restaurants
+ * collected — a niche destination); the Santana ↔ Serra do
+ * Navio passenger train's 2026 operation is NOT confirmed
+ * and is never cited as a current option. Ratings: hotel
+ * ratings enter on the 0–10 scale — a 0–5 rating WITH count
+ * is converted ×2 with the conversion declared in fonteNota;
+ * a "mais de X" count enters as the floor X with the
+ * declaration; the Hotel Verde Mares 8.0/10 WITHOUT a count
+ * is NOT entered (the base expressly rules it unusable —
+ * cited in fonteNota with nota: null); restaurant rExt
+ * stays on the original 0–5 scale, only with a count (only
+ * 1 restaurant in the whole load has a usable rating:
+ * Rodeios, Oiapoque, 5.0 in just 4 evaluations — minimum
+ * sample, with the base's express caution). WhatsApp ONLY
+ * where the source labels it — in this whole load, only the
+ * Hotel do Forte's +55 96 99148-0386, labeled "(Somente
+ * Whatsapp)" in the house's own description; every other
+ * phone enters as tel. The Restaurante Sabor Brasileiro
+ * phone carries area code 68 (Acre) on an Amapá ficha (96):
+ * recorded EXACTLY as in the source, with the alert in the
+ * ficha. Foreign currency is NEVER converted (the Top3Hotels
+ * EUR prices for Macapá were ignored by the base). No photos
+ * (AP_DEST_MEDIA empty) and no priced menus (AP_MENUS empty)
+ * were collected; the base stays partial where marked
+ * (Oiapoque ratings/rates, Serra do Navio restaurants,
+ * Macapá restaurant ratings/prices are pendencies, never
+ * estimated). Nothing is deleted or overwritten: a
+ * destination row is created only when absent and each ficha
+ * is inserted only when its normalized name is not already
+ * present in the destination, so owner edits survive.
+ * Guarded by the "amapa_v1" settings marker; on a fresh seed
+ * the catalog is already in the SEED (see seed.ts) and the
+ * marker stays unset, exactly like the
+ * PR/SC/RS/GO+DF/MT/MS/RO/TO/AC/RR/PA state loads.
+ */
+async function loadAmapa(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "amapa_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of AP_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "amapa_v1", new Date().toISOString());
+  return { loaded: true, destinations: AP_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -5810,6 +5990,7 @@ export const Actions = {
         await loadAcre(db);
         await loadRoraima(db);
         await loadPara(db);
+        await loadAmapa(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -6718,6 +6899,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadPara(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadAmapaBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Amapá catalog of 12/12/2026 (Norte, macroregion 'norte' — the sixth Norte load): 4 NEW destinations (Macapá, Mazagão/Mazagão Velho, Oiapoque and Serra do Navio) with 39 lodgings, 13 establishments and 18 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_amapa.md (main collection + complementary round of the same date; the main collection was interrupted by the HTTP 429 rate limit). One count reading against the base's summary table, decided by the base's own text: lodgings are 39, the table's own sum (13 Macapá + 4 Mazagão + 21 Oiapoque + 1 VERIFIED Serra do Navio) — the 2 Serra do Navio houses recorded only in a 2010 source (Hotel Serra do Navio and Pousada Borboleta, with January/2010 rates that are NOT current) stay OUT of the load and live only in AP_PENDENCIAS; if confirmed, they enter as new lodgings and the total closes at 41. Establishments (13) and tours (18) match the base's table exactly. LOCKED FACTS from the base: the Oiapoque Binational Bridge has been OPEN since 20/03/2017; per the French Embassy in Brazil, since 31/07/2026 Brazilians do NOT need a short-stay visa for French Guiana — a 6-MONTH TEST suspension (expires ~31/01/2027; renewal unpublished as of 28/11/2026; REVALIDATE before trips from Feb/2027 on), up to 30 days per 6-month period, with passport valid 3+ months beyond departure, travel insurance ≥ €30,000 medical, proof of lodging, proof of funds and the international yellow-fever certificate (vaccine ≥ 10 days before); the exemption does NOT cover work; French Guiana is a DROM, NOT Schengen. The border enters as an ACCESS FACT with that caveat — no crossing is promised; pre-31/07/2026 guides listing a mandatory consular visa are OUTDATED. NO municipal/state tourism fee in force was located for ANY of the 4 destinations — all fee fields are zero, never invented; confirmed admissions: Fortaleza de São José FREE (Ibram, under staged restoration but OPEN, entry via the south side only; hours diverge 8h–17h30 × 8h–17h × 9h–17h, recorded without a choice), Museu Kuahí FREE (Instituto Iepé; reopened 19/07/2025), Tumucumaque no entry fee but prior ICMBio authorization and mandatory authorized guide, December being the BAD window (rainy season Dec–Jun); Museu Sacaca's free entry is guide-affirmed but NOT Ibram-confirmed, so it is never promised. Macapá has NO road link to the rest of Brazil (air/river arrival). The Marco Zero monument is under a 2026 restoration (access may be restricted) and the equinox phenomenon does NOT occur in December; the Trapiche Eliezer Levy REOPENED on 27/12/2024. The Festa de São Tiago (Mazagão Velho) runs 16–28 JULY — out of season in December. Mazagão's offer is officially weak (Fecomércio/Setur-AP: only 6 lodging businesses municipality-wide); 3 of its 4 lodgings come from a single old guide (TripSardou) and enter flagged UNVERIFIED. Serra do Navio is a minimum base (1 verified hotel, 0 restaurants collected); the Santana ↔ Serra do Navio passenger train's 2026 operation is NOT confirmed and is never cited as current. Ratings: hotel ratings enter on the 0–10 scale — a 0–5 rating WITH count is converted ×2 with the conversion declared in fonteNota; a 'mais de X' count enters as the floor X; the Hotel Verde Mares 8.0/10 WITHOUT a count is NOT entered (the base expressly rules it unusable); restaurant rExt stays on the original 0–5 scale, only with a count — only 1 restaurant in the whole load has a usable rating (Rodeios, Oiapoque: 5.0 in just 4 evaluations, minimum sample with the base's express caution). WhatsApp ONLY where the source labels it — in this whole load, only the Hotel do Forte's +55 96 99148-0386, labeled '(Somente Whatsapp)' in the house's own description. The Restaurante Sabor Brasileiro phone carries area code 68 (Acre) on an Amapá ficha (96) — recorded EXACTLY as in the source, with the alert. Foreign currency is NEVER converted (Top3Hotels EUR prices ignored). No photos (AP_DEST_MEDIA empty) and no priced menus (AP_MENUS empty) were collected; the base stays partial where marked. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. Guarded by the 'amapa_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadAmapa(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -9209,6 +9420,7 @@ export const Actions = {
         ...AC_PENDENCIAS,
         ...RR_PENDENCIAS,
         ...PA_PENDENCIAS,
+        ...AP_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
