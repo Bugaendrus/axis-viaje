@@ -28,6 +28,7 @@ import { GODF_DEST_MEDIA, GODF_DESTINATIONS, GODF_ESTABLISHMENTS, GODF_ESTABLISH
 import { MT_DEST_MEDIA, MT_DESTINATIONS, MT_ESTABLISHMENTS, MT_ESTABLISHMENTS_2, MT_ESTABLISHMENTS_3, MT_ESTABLISHMENTS_4, MT_HOTELS, MT_HOTELS_2, MT_HOTELS_3, MT_HOTELS_4, MT_HOTELS_5, MT_HOTELS_6, MT_HOTELS_7, MT_MENUS, MT_TOURS, MT_TOURS_2, MT_TOURS_3, MT_TOURS_4 } from "./seed-mt";
 import { MS_DEST_MEDIA, MS_DESTINATIONS, MS_ESTABLISHMENTS, MS_ESTABLISHMENTS_2, MS_ESTABLISHMENTS_3, MS_ESTABLISHMENTS_4, MS_HOTELS, MS_HOTELS_2, MS_HOTELS_3, MS_HOTELS_4, MS_HOTELS_5, MS_HOTELS_6, MS_MENUS, MS_TOURS, MS_TOURS_2, MS_TOURS_3, MS_TOURS_4 } from "./seed-ms";
 import { RO_DEST_MEDIA, RO_DESTINATIONS, RO_ESTABLISHMENTS, RO_ESTABLISHMENTS_2, RO_HOTELS, RO_HOTELS_2, RO_HOTELS_3, RO_MENUS, RO_TOURS, RO_TOURS_2 } from "./seed-ro";
+import { TO_DEST_MEDIA, TO_DESTINATIONS, TO_ESTABLISHMENTS, TO_ESTABLISHMENTS_2, TO_HOTELS, TO_HOTELS_2, TO_HOTELS_3, TO_MENUS, TO_TOURS, TO_TOURS_2 } from "./seed-to";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4425,6 +4426,44 @@ SEED.microMacro["ro-guajara-mirim"] = "norte";
 SEED.microMacro["ro-ji-parana"] = "norte";
 SEED.microMacro["ro-cacoal"] = "norte";
 SEED.microMacro["ro-vilhena"] = "norte";
+
+// ── TOCANTINS (seed-to.ts) ──────────────────────────────────────
+// Carga real de 12/12/2026 (base_tocantins.md): 6 destinos, 51
+// hospedagens, 32 restaurantes e 37 passeios. A SEGUNDA carga do
+// Norte (macro "norte"). FATOS TRAVADOS: Dunas e Serra do
+// Espírito Santo (PEJ) exigem agendamento + VOUCHER +
+// guia/condutor credenciado (Naturatins, IN 02/2024); tarifa de
+// entrada do PEJ NÃO confirmada em fonte oficial; TTS de Mateiros
+// SUSPENSA por liminar do TJ-TO (2026) — não cobrar. Parque
+// Nacional do Araguaia/Ilha do Bananal FECHADO (ICMBio) — NÃO
+// cadastrado como destino nem passeio. Formiga Ecolodge e
+// Fazenda Ecológica NÃO confirmados — fora das listas. Jalapão
+// exige 4×4. Nenhuma taxa municipal de visita localizada nos 6
+// destinos. Sem fotos coletadas para TO.
+for (const dest of TO_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, TO_HOTELS, TO_HOTELS_2, TO_HOTELS_3);
+Object.assign(SEED.establishments, TO_ESTABLISHMENTS, TO_ESTABLISHMENTS_2);
+Object.assign(SEED.tours, TO_TOURS, TO_TOURS_2);
+for (const [destId, groups] of Object.entries(TO_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, TO_DEST_MEDIA);
+SEED.microLabels["to-palmas"] = "Tocantins — Palmas";
+SEED.microLabels["to-taquarucu"] = "Tocantins — Taquaruçu";
+SEED.microLabels["to-natividade"] = "Tocantins — Natividade";
+SEED.microLabels["to-mateiros"] = "Tocantins — Mateiros (Jalapão)";
+SEED.microLabels["to-sao-felix"] = "Tocantins — São Félix do Tocantins";
+SEED.microLabels["to-ponte-alta"] = "Tocantins — Ponte Alta do Tocantins";
+SEED.microMacro["to-palmas"] = "norte";
+SEED.microMacro["to-taquarucu"] = "norte";
+SEED.microMacro["to-natividade"] = "norte";
+SEED.microMacro["to-mateiros"] = "norte";
+SEED.microMacro["to-sao-felix"] = "norte";
+SEED.microMacro["to-ponte-alta"] = "norte";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
