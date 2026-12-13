@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { api, type ApiResponse } from "./api";
 
 import heroImg from "./assets/hero.jpg";
@@ -485,6 +486,87 @@ export interface MediaItem {
 export function mediaSrc(m: MediaItem): string | null {
   if (m.asset && IMAGES[m.asset]) return IMAGES[m.asset] ?? null;
   return m.url;
+}
+
+/** Destinos do piloto de fotos do Google Places (decisão do proprietário,
+ * 13/12/2026): Touros e Natal. Fora deles, os cartões não mudam — o
+ * servidor também recusa fora do piloto, então isto é só a primeira
+ * trava, no cliente. */
+export const PHOTO_PILOT_DEST_IDS: ReadonlySet<string> = new Set(["tou", "nat"]);
+
+/**
+ * A foto do Google Places de uma casa (hospedagem ou restaurante) dos
+ * destinos do piloto, no topo do cartão, com o crédito do autor sob a
+ * imagem — "Foto: {autor} · via Google". Pelos termos do Google, a foto
+ * é EXIBIDA via API com atribuição, nunca baixada para o nosso acervo:
+ * quem busca é o servidor, com a chave dele, e devolve a imagem pronta.
+ *
+ * Carregamento preguiçoso: a chamada só acontece quando o cartão se
+ * aproxima da tela (IntersectionObserver) e o resultado fica em cache
+ * (cliente e servidor) — a lista nunca espera pelas fotos. Sem foto,
+ * fora do piloto ou com qualquer falha, não renderiza NADA: o cartão
+ * fica exatamente como é hoje, sem placeholder nem imagem quebrada.
+ * A mídia verificada da própria casa, quando existe, tem prioridade —
+ * os cartões só chamam este componente quando não há foto própria.
+ */
+export function PlacePhotoCover({
+  kind,
+  id,
+  destId,
+  name,
+}: {
+  kind: "hotel" | "estab";
+  id: number;
+  destId: string;
+  name: string;
+}) {
+  const inPilot = PHOTO_PILOT_DEST_IDS.has(destId);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(false);
+
+  useEffect(() => {
+    if (!inPilot || near) return;
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setNear(true);
+      },
+      { rootMargin: "300px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [inPilot, near]);
+
+  const query = useQuery({
+    queryKey: ["placePhoto", kind, id],
+    queryFn: () => api.placePhoto({ kind, id }),
+    enabled: inPilot && near,
+    staleTime: 6 * 60 * 60 * 1000,
+    gcTime: 6 * 60 * 60 * 1000,
+    retry: false,
+  });
+
+  if (!inPilot) return null;
+  const photo = query.data?.photo ?? null;
+  if (!photo) return <div ref={ref} aria-hidden="true" />;
+  return (
+    <figure className="mb-3">
+      <img
+        src={photo}
+        alt={`Foto de ${name} (via Google)`}
+        className="h-40 w-full rounded-[10px] object-cover"
+        loading="lazy"
+      />
+      <figcaption className="mt-1 text-[11px] leading-tight text-[var(--dim)]">
+        Foto: {query.data?.author ?? "autor"} · via Google
+      </figcaption>
+    </figure>
+  );
 }
 
 /**
