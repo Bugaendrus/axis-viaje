@@ -29,6 +29,7 @@ import { MT_DEST_MEDIA, MT_DESTINATIONS, MT_ESTABLISHMENTS, MT_ESTABLISHMENTS_2,
 import { MS_DEST_MEDIA, MS_DESTINATIONS, MS_ESTABLISHMENTS, MS_ESTABLISHMENTS_2, MS_ESTABLISHMENTS_3, MS_ESTABLISHMENTS_4, MS_HOTELS, MS_HOTELS_2, MS_HOTELS_3, MS_HOTELS_4, MS_HOTELS_5, MS_HOTELS_6, MS_MENUS, MS_TOURS, MS_TOURS_2, MS_TOURS_3, MS_TOURS_4 } from "./seed-ms";
 import { RO_DEST_MEDIA, RO_DESTINATIONS, RO_ESTABLISHMENTS, RO_ESTABLISHMENTS_2, RO_HOTELS, RO_HOTELS_2, RO_HOTELS_3, RO_MENUS, RO_TOURS, RO_TOURS_2 } from "./seed-ro";
 import { TO_DEST_MEDIA, TO_DESTINATIONS, TO_ESTABLISHMENTS, TO_ESTABLISHMENTS_2, TO_HOTELS, TO_HOTELS_2, TO_HOTELS_3, TO_MENUS, TO_TOURS, TO_TOURS_2 } from "./seed-to";
+import { AC_DEST_MEDIA, AC_DESTINATIONS, AC_ESTABLISHMENTS, AC_ESTABLISHMENTS_2, AC_HOTELS, AC_HOTELS_2, AC_HOTELS_3, AC_MENUS, AC_TOURS, AC_TOURS_2 } from "./seed-ac";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4464,6 +4465,42 @@ SEED.microMacro["to-natividade"] = "norte";
 SEED.microMacro["to-mateiros"] = "norte";
 SEED.microMacro["to-sao-felix"] = "norte";
 SEED.microMacro["to-ponte-alta"] = "norte";
+
+// ── ACRE (seed-ac.ts) ───────────────────────────────────────────
+// Carga real de 12/12/2026 (base_acre.md): 5 destinos, 40
+// hospedagens, 26 restaurantes e 29 passeios. A TERCEIRA carga
+// do Norte (macro "norte"). FATOS TRAVADOS: Parque Nacional da
+// Serra do Divisor exige AUTORIZAÇÃO PRÉVIA do ICMBio de
+// Cruzeiro do Sul + barco de ~8h via Mâncio Lima — NÃO é
+// bate-volta nem visita livre; taxa de ingresso não localizada.
+// Fronteiras (Brasiléia–Cobija, Assis Brasil–Iñapari) só como
+// fato físico de acesso — sem promessa de travessia nem detalhe
+// migratório. Resex Chico Mendes NÃO é passeio livre (só com
+// ICMBio e anfitriões). Nenhuma taxa de turismo vigente
+// localizada nos 5 destinos. Xapuri exige pernoite (não é
+// bate-volta de Rio Branco). Sem fotos coletadas para AC.
+for (const dest of AC_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, AC_HOTELS, AC_HOTELS_2, AC_HOTELS_3);
+Object.assign(SEED.establishments, AC_ESTABLISHMENTS, AC_ESTABLISHMENTS_2);
+Object.assign(SEED.tours, AC_TOURS, AC_TOURS_2);
+for (const [destId, groups] of Object.entries(AC_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, AC_DEST_MEDIA);
+SEED.microLabels["ac-riobranco"] = "Acre — Rio Branco";
+SEED.microLabels["ac-xapuri"] = "Acre — Xapuri";
+SEED.microLabels["ac-brasileia"] = "Acre — Brasiléia";
+SEED.microLabels["ac-cruzeiro"] = "Acre — Cruzeiro do Sul";
+SEED.microLabels["ac-assis"] = "Acre — Assis Brasil";
+SEED.microMacro["ac-riobranco"] = "norte";
+SEED.microMacro["ac-xapuri"] = "norte";
+SEED.microMacro["ac-brasileia"] = "norte";
+SEED.microMacro["ac-cruzeiro"] = "norte";
+SEED.microMacro["ac-assis"] = "norte";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
