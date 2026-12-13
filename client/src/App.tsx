@@ -497,6 +497,18 @@ function destinationGroup(result: TripResult): string {
   return uf ? (STATE_GROUP_LABELS[uf] ?? uf) : result.microLabel;
 }
 
+// Agrupamento do catálogo cru (tela inicial, sem busca — painel "Explore
+// outros destinos" antes da pesquisa): o mesmo critério de
+// destinationGroup para o Brasil (UF do nome via STATE_GROUP_LABELS,
+// senão o começo do rótulo do micro — o estado, em "Pernambuco —
+// Recife"); no Internacional o grupo é o país (o começo do rótulo do
+// micro, em "Argentina — Bariloche").
+function catalogGroupLabel(name: string, microLabel: string, isIntl: boolean): string {
+  if (isIntl) return microLabel.split(" — ")[0] ?? microLabel;
+  const uf = name.match(/\(([A-Z]{2})\)\s*$/)?.[1];
+  return uf ? (STATE_GROUP_LABELS[uf] ?? uf) : (microLabel.split(" — ")[0] ?? microLabel);
+}
+
 type CityTab = "geral" | "hospedagem" | "restaurantes" | "passeios" | "roteiro";
 
 interface GpsState {
@@ -597,6 +609,18 @@ function SearchSection({
   // as duas áreas: se o destino encontrado for internacional, a área
   // abre já na Internacional.
   const [areaTab, setAreaTab] = useState<"brasil" | "internacional">("brasil");
+  // Painel inicial "Explore outros destinos" (correção de 13/12/2026):
+  // estados PRÓPRIOS, distintos dos do painel dos resultados — na tela
+  // inicial (antes de qualquer busca) não existia NENHUMA área "Ver
+  // todas as opções" para escolher Nacional x Internacional (verificado
+  // no aparelho do proprietário: 0 ocorrências de "Ver todas as opções",
+  // "Brasil" e "Nacional" na tela limpa). Este painel nasce do catálogo
+  // (catalog.destinations + catalog.micros), sem notas — nota só existe
+  // depois da pesquisa.
+  const [showCatalogHome, setShowCatalogHome] = useState(false);
+  const [catalogAreaTab, setCatalogAreaTab] = useState<"brasil" | "internacional">("brasil");
+  const [catalogGroup, setCatalogGroup] = useState<string | null>(null);
+  const searchFormRef = useRef<HTMLFormElement>(null);
   // Autocomplete while typing in the destination box: embedded Brazilian
   // localities immediately, merged with Google Places suggestions when the
   // owner's key is configured (suggestLocalities). Typing is never blocked.
@@ -903,6 +927,56 @@ function SearchSection({
     activeGroup && groupedResults.some(([label]) => label === activeGroup)
       ? activeGroup
       : (groupedResults[0]?.[0] ?? null);
+  // Primeira aba DA ÁREA ABERTA (groupedResults é da areaTab corrente) e
+  // se ela é de fato o grupo do veredito NESTA área — correção de
+  // 13/12/2026: o parágrafo explicativo citava mainGroup (o grupo do
+  // veredito) como "a primeira" aba das DUAS áreas, e numa busca
+  // brasileira a área Internacional dizia que a primeira aba de país era
+  // "Rio Grande do Norte (RN)", um estado. Cada área cita a primeira aba
+  // DELA; a cláusula "onde fica..." só entra quando ela é o grupo do
+  // veredito naquela área.
+  const firstGroupOfArea = groupedResults[0]?.[0] ?? null;
+  const firstGroupIsVerdictGroup =
+    firstGroupOfArea !== null &&
+    verdict !== null &&
+    areaOf(verdict) === areaTab &&
+    firstGroupOfArea === mainGroup;
+  // Painel inicial (sem busca): contagens e agrupamento vindos SÓ do
+  // catálogo — macro "internacional" no micro ⇒ Internacional; qualquer
+  // outra ⇒ Brasil/Nacional. Grupos em ordem alfabética (não há nota de
+  // viagem antes da pesquisa para ordenar).
+  const catalogDestinations = catalog?.destinations ?? [];
+  const catalogMicroById = new Map((catalog?.micros ?? []).map((m) => [m.id, m]));
+  const catalogAreaOf = (d: (typeof catalogDestinations)[number]): "brasil" | "internacional" =>
+    catalogMicroById.get(d.micro)?.macro === "internacional" ? "internacional" : "brasil";
+  const catalogBrasilCount = catalogDestinations.filter((d) => catalogAreaOf(d) === "brasil").length;
+  const catalogIntlCount = catalogDestinations.filter((d) => catalogAreaOf(d) === "internacional").length;
+  const groupedCatalogHome: [string, typeof catalogDestinations][] = [];
+  for (const d of catalogDestinations.filter((d) => catalogAreaOf(d) === catalogAreaTab)) {
+    const microLabel = catalogMicroById.get(d.micro)?.label ?? d.micro;
+    const label = catalogGroupLabel(d.name, microLabel, catalogAreaTab === "internacional");
+    const group = groupedCatalogHome.find(([l]) => l === label);
+    if (group) group[1].push(d);
+    else groupedCatalogHome.push([label, [d]]);
+  }
+  groupedCatalogHome.sort(([a], [b]) => a.localeCompare(b, "pt-BR"));
+  const activeCatalogGroupLabel =
+    catalogGroup && groupedCatalogHome.some(([label]) => label === catalogGroup)
+      ? catalogGroup
+      : (groupedCatalogHome[0]?.[0] ?? null);
+  // Tocar num destino do painel inicial: ele entra na caixa de destino
+  // como destino escolhido (pick explícito), o painel recolhe e a tela
+  // volta ao formulário para a pessoa pesquisar e ver as três notas.
+  const pickCatalogDestination = (name: string) => {
+    setMicroText(name);
+    setPickedDestText(name);
+    setDestMode("destino");
+    setShowCatalogHome(false);
+    window.setTimeout(
+      () => searchFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      80,
+    );
+  };
   const cityResult = cityPage ? (results?.find((r) => r.destId === cityPage.destId) ?? null) : null;
   const openCity = (destId: string, tab: CityTab = "geral") => {
     setSelectedDest(destId);
@@ -995,7 +1069,8 @@ function SearchSection({
       </div>
 
       <form
-        className="grid gap-4 sm:grid-cols-2"
+        ref={searchFormRef}
+        className="grid gap-4 sm:grid-cols-2 scroll-mt-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (budgetMode === "orcamento" && !(Number(teto) >= 300)) {
@@ -1087,6 +1162,19 @@ function SearchSection({
             <span className="relative block">
               <input
                 {...FIELDS.searchTrip.microText}
+                // ITEM SEPARADO (correção de 13/12/2026, verificado no
+                // aparelho do proprietário): FIELDS traz required:true
+                // para microText, e a validação do navegador bloqueava
+                // "Pesquisar" com a caixa VAZIA ("Preencha este campo")
+                // — embora a interface diga que a Macrorregião "só vale
+                // se a caixa acima ficar vazia" e o servidor trate a
+                // caixa vazia como fallback de macrorregião. A caixa é
+                // OPCIONAL: sobrescrevemos a obrigatoriedade AQUI, depois
+                // do spread (sem editar a definição gerada em fields.ts).
+                // Conferido: nenhum outro campo bloqueia esse cenário —
+                // teto (só no modo orçamento) e diárias têm valor padrão,
+                // e os demais são selects com valor.
+                required={false}
                 className={inputCls}
                 value={microText}
                 onChange={(e) => {
@@ -1255,6 +1343,125 @@ function SearchSection({
       </form>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
 
+      {/* Painel inicial "Explore outros destinos" (correção de
+          13/12/2026): visível ANTES de qualquer pesquisa, logo abaixo do
+          formulário — é o acesso direto à escolha Nacional x
+          Internacional que não existia na tela inicial. Com resultados na
+          tela, some: quem assume é o painel dos resultados. Sem notas
+          aqui (nota é da pesquisa); tocar num destino só o coloca na
+          caixa de destino, para a pessoa pesquisar e ver as três notas. */}
+      {!results && catalogDestinations.length > 0 && (
+        <div className="mt-6 rounded-[var(--radius)] border border-[var(--accent)] bg-[#0B1D33] p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-display text-xl font-semibold text-[var(--accent-2)]">Explore outros destinos</h3>
+            {showCatalogHome && (
+              <GhostButton onClick={() => setShowCatalogHome(false)} aria-expanded={true}>
+                Recolher
+              </GhostButton>
+            )}
+          </div>
+          <p className="mb-3 text-sm text-[var(--dim)]">
+            Todos os destinos da base, sem precisar pesquisar antes: no <strong className="text-[var(--text)]">Nacional (Brasil)</strong>, em abas por estado; no{" "}
+            <strong className="text-[var(--text)]">Internacional</strong>, em abas por país. Toque num destino e ele entra na pesquisa acima — aí você vê as três notas dele para a sua viagem.
+          </p>
+          {!showCatalogHome ? (
+            <GhostButton onClick={() => setShowCatalogHome(true)} aria-expanded={false}>
+              Ver todas as opções ({catalogDestinations.length} destinos — Nacional em abas por estado, Internacional por país)
+            </GhostButton>
+          ) : (
+            <>
+              <div className="mb-4 flex gap-2" role="group" aria-label="Área do catálogo">
+                {(
+                  [
+                    ["brasil", "Nacional (Brasil)"],
+                    ["internacional", "Internacional"],
+                  ] as const
+                ).map(([id, label]) => {
+                  const count = id === "brasil" ? catalogBrasilCount : catalogIntlCount;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={catalogAreaTab === id}
+                      onClick={() => setCatalogAreaTab(id)}
+                      className={`rounded-full px-4 py-2 text-sm font-semibold ${catalogAreaTab === id ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"}`}
+                    >
+                      {label} · {count} {count === 1 ? "destino" : "destinos"}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mb-4 text-sm text-[var(--dim)]">
+                {catalogAreaTab === "brasil" ? (
+                  <>
+                    Uma aba por estado: a primeira é {groupedCatalogHome[0]?.[0] ?? "—"}; as seguintes são os outros estados, em ordem alfabética. Toque numa aba para ver só os destinos daquele estado e toque num destino para colocá-lo na pesquisa e ver as três notas dele.
+                  </>
+                ) : (
+                  <>
+                    Uma aba por país: a primeira é {groupedCatalogHome[0]?.[0] ?? "—"}; as seguintes são os outros países, em ordem alfabética. Toque numa aba para ver só os destinos daquele país e toque num destino para colocá-lo na pesquisa e ver as três notas dele.
+                  </>
+                )}
+              </p>
+              <div role="tablist" aria-label={catalogAreaTab === "brasil" ? "Destinos por estado ou região" : "Destinos por país"} className="flex flex-wrap gap-2">
+                {groupedCatalogHome.map(([label, items]) => {
+                  const active = label === activeCatalogGroupLabel;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-label={`Ver os destinos de ${label}`}
+                      onClick={() => setCatalogGroup(label)}
+                      className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"}`}
+                    >
+                      {label} · {items.length} {items.length === 1 ? "destino" : "destinos"}
+                    </button>
+                  );
+                })}
+              </div>
+              {groupedCatalogHome
+                .filter(([label]) => label === activeCatalogGroupLabel)
+                .map(([label, items]) => (
+                  <section
+                    key={label}
+                    role="tabpanel"
+                    aria-label={`Destinos de ${label}`}
+                    className="mt-4 rounded-[var(--radius)] border border-[var(--border)] p-3"
+                  >
+                    <h4 className="font-display text-lg font-semibold text-[var(--accent-2)]">{label}</h4>
+                    <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
+                      {items.length} {items.length === 1 ? "destino" : "destinos"}. Toque num destino para colocá-lo na caixa de destino da pesquisa — as três notas aparecem quando você pesquisar.
+                    </p>
+                    <div className="space-y-3">
+                      {items.map((d) => {
+                        const src = d.img ? IMAGES[d.img] : undefined;
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => pickCatalogDestination(d.name)}
+                            aria-label={`Colocar ${d.name} na pesquisa`}
+                            className="flex w-full items-center gap-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 text-left"
+                          >
+                            {src && <img src={src} alt={d.alt ?? ""} className="h-16 w-20 shrink-0 rounded-[8px] object-cover" />}
+                            <span className="min-w-0 flex-1">
+                              <strong className="underline decoration-[var(--accent)] decoration-2 underline-offset-4">{d.name}</strong>
+                              <span className="mt-0.5 block text-xs font-medium text-[var(--accent-2)]">
+                                Toque para colocar na pesquisa e ver as três notas
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+            </>
+          )}
+        </div>
+      )}
+
       {results && cityPage && cityResult ? (
         <div ref={cityPageRef} className="mt-8 scroll-mt-4">
           <CityPage
@@ -1383,7 +1590,11 @@ function SearchSection({
                     Ver todas as opções ({orderedResults?.length ?? 0} destinos — Brasil em abas por estado, Internacional por país)
                   </GhostButton>
                   <p className="mt-3 text-sm text-[var(--dim)]">
-                    Cada grupo vira uma aba: {mainGroup} vem primeiro; os outros vêm na sequência, na ordem da melhor Nota AXIS deles. Você abre uma aba de cada vez — nada de uma fila única com tudo.
+                    Nas duas áreas, cada grupo vira uma aba, na ordem da melhor Nota AXIS dele nesta pesquisa
+                    {mainGroup
+                      ? `; o grupo do destino em destaque — ${mainGroup} — vem primeiro na área dele`
+                      : ""}
+                    . Você abre uma aba de cada vez — nada de uma fila única com tudo.
                   </p>
                 </div>
               )}
@@ -1424,18 +1635,22 @@ function SearchSection({
               <p className="mb-4 text-sm text-[var(--dim)]">
                 {areaTab === "brasil" ? (
                   <>
-                    Uma aba por estado: a primeira é {mainGroup}
-                    {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
-                      ? ", onde fica o que você procurou"
-                      : ", onde fica o destino mais viável"}
+                    Uma aba por estado: a primeira é {firstGroupOfArea}
+                    {firstGroupIsVerdictGroup
+                      ? searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
+                        ? ", onde fica o que você procurou"
+                        : ", onde fica o destino mais viável"
+                      : ""}
                     ; as seguintes são os outros estados, na ordem da melhor Nota AXIS de cada um nesta pesquisa. Toque numa aba para ver só os destinos daquele estado — e, dentro dela, toque no nome de um destino para ver as fotos dele, ou em “Ver hospedagens” para consultar as pousadas e hotéis dele.
                   </>
                 ) : (
                   <>
-                    Uma aba por país: a primeira é {mainGroup}
-                    {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
-                      ? ", onde fica o que você procurou"
-                      : ", onde fica o destino mais viável"}
+                    Uma aba por país: a primeira é {firstGroupOfArea}
+                    {firstGroupIsVerdictGroup
+                      ? searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
+                        ? ", onde fica o que você procurou"
+                        : ", onde fica o destino mais viável"
+                      : ""}
                     ; os preços das fichas internacionais aparecem na moeda publicada (US$, ARS), sem conversão. Toque numa aba para ver só os destinos daquele país.
                   </>
                 )}
