@@ -553,11 +553,11 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
         <h3 className="font-display mb-3 text-xl font-semibold">Como as notas são calculadas (restrito)</h3>
         <div className="space-y-4 text-sm leading-relaxed">
           <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
-            <p className="font-semibold text-[var(--accent-2)]">Score AXIS da viagem (IAM-X), com k = 7</p>
+            <p className="font-semibold text-[var(--accent-2)]">Score AXIS da viagem (IAM-X), com k = 6 — orçamento fora da nota desde 13/12/2026</p>
             <p className="mt-1">
-              V1 deslocamento porta a porta · V2 orçamento (IP = custo/teto) · V3 densidade urbana · V4 nota da hospedagem ÷ 10 · V5 retorno (FR 1–5) · V6 recuperação em 12h · V7 motivação (média dos encaixes do destino).
-              FN = média de V1–V7 · PD = 1 − Dreal/√7 · CR = (V1·V5·V2)^⅓ · <strong>IAM-X = 0,40·FN + 0,30·PD + 0,30·CR</strong>.
-              Faixas: ≥ 0,80 APROVADO · 0,60–0,80 ALERTA · &lt; 0,60 REJEITADO. O deslocamento considera avião e terra e usa a melhor opção; com snapshot (origem Fortaleza), tempo, fricção de retorno (FR) e recuperação vêm do voo real consultado.
+              V1 deslocamento porta a porta · V3 densidade urbana · V4 nota da hospedagem ÷ 10 · V5 retorno (FR 1–5) · V6 recuperação em 12h · V7 motivação (média dos encaixes do destino).
+              FN = média dos 6 fatores · PD = 1 − Dreal/√6 · CR = √(V1·V5) · <strong>IAM-X = 0,40·FN + 0,30·PD + 0,30·CR</strong>.
+              Faixas: ≥ 0,72 APROVADO · 0,50–0,72 ALERTA · &lt; 0,50 REJEITADO. O V2 (orçamento, IP = custo/teto) continua calculado e visível aqui, mas <strong>não entra mais na nota</strong>: ele virou o sinal ao lado do selo no modo orçamento (“cabe com folga / no limite / acima do teto em R$ X”); no modo destino não há teto e a resposta é o total discriminado. O “monte sua viagem” (passeios sim/não; alimentação em restaurantes ou lanches a 40% do ticket) muda só o custo, nunca a nota. O deslocamento considera avião e terra e usa a melhor opção; com snapshot (origem Fortaleza), tempo, fricção de retorno (FR) e recuperação vêm do voo real consultado.
             </p>
           </div>
           <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
