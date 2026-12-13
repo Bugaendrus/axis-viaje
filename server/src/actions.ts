@@ -15,7 +15,7 @@ z,
 type ActionsModule,
 type Ctx,
 } from "./runtime";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { ESTAB_COORDS, SEED, type SeedDest, type SeedEstab, type SeedHotel, type SeedTour } from "./seed";
 import { PE_PENDENCIAS } from "./seed-pe";
@@ -1633,6 +1633,56 @@ export async function syncDestInputs(db: Db): Promise<{ synced: boolean; updated
   }
   await setSetting(db, DEST_INPUTS_SYNC_KEY, new Date().toISOString());
   return { synced: true, updated };
+}
+
+// ---------------------------------------------------------------------------
+// Correção ÚNICA de dado — Restaurante Recanto do Farol (Touros) "em
+// coleta" (decisão do proprietário, 13/12/2026). A recoleta de notas do
+// Places de 12/12/2026 casou essa ficha com o homônimo de Itapoá/SC e
+// gravou na linha dela a reputação DE OUTRA CASA: rExt 4,7/5, 1.304
+// avaliações, a fonte do Places e o placesId catarinense — e foi esse
+// placesId que fez o piloto de fotos exibir a foto da casa errada. A
+// casa NÃO foi localizada em Touros no Google (a própria ficha já trazia
+// a ressalva desde 11/12/2026) e o proprietário decidiu MANTER a ficha,
+// mas SEM nota e SEM foto, até ele indicar onde ela fica.
+//
+// Guardada pelo marcador "recanto_farol_coleta_v1" em settings: roda uma
+// vez, localiza a linha pela chave natural (destId + nome — o padrão de
+// todas as correções pontuais deste arquivo; o id serial de produção
+// não é derivável do seed), limpa TODO o pacote gravado pela recoleta
+// (rExt, nAval, fonteNota, placesId e o priceLevel, que veio do mesmo
+// casamento errado e alimenta o sinal de perfil) e grava o marcador com
+// o id numérico resolvido, para rastreabilidade. Com rExt nulo, a nota
+// pública da casa passa a ser "em coleta" — o comportamento já
+// existente para casa sem reputação — e ela sai do topo da lista de
+// Touros. A ficha e os demais dados NÃO são tocados; o seed também foi
+// limpo (rExt/nAval nulos na ficha) para um banco novo já nascer certo.
+// O bloqueio de foto é permanente e vive em PHOTO_BLOCKED_ESTAB_KEYS
+// (ver resolvePlacePhoto): sem ele, a busca textual por nome poderia
+// recasar o homônimo de Itapoá e a foto errada voltaria.
+const RECANTO_FAROL_COLETA_KEY = "recanto_farol_coleta_v1";
+
+async function fixRecantoFarolColeta(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, RECANTO_FAROL_COLETA_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const rows = await db
+    .select()
+    .from(schema.establishments)
+    .where(
+      and(
+        eq(schema.establishments.destId, "tou"),
+        eq(schema.establishments.name, "Restaurante Recanto do Farol"),
+      ),
+    );
+  for (const row of rows) {
+    await db
+      .update(schema.establishments)
+      .set({ rExt: null, nAval: null, fonteNota: null, placesId: null, priceLevel: null })
+      .where(eq(schema.establishments.id, row.id));
+  }
+  const ids = rows.map((r) => r.id);
+  await setSetting(db, RECANTO_FAROL_COLETA_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
 }
 
 // Cover repair (11/12/2026): the cover img/alt of a destination are
@@ -5009,6 +5059,18 @@ async function placesDetails(key: string, placeId: string): Promise<PlacesPlace 
  * null e os cartões ficam exatamente como são hoje. */
 const PHOTO_PILOT_DEST_IDS = new Set(["tou", "nat"]);
 
+/** Estabelecimentos que NUNCA resolvem foto no piloto, identificados
+ * pela chave natural "destId|nome" (o id serial de produção não é
+ * derivável do seed). Motivo registrado: decisão do proprietário em
+ * 13/12/2026 — o Restaurante Recanto do Farol (Touros) não foi
+ * localizado em Touros no Google; a recoleta de 12/12/2026 casou a
+ * ficha com o homônimo de Itapoá/SC e a foto exibida era da casa
+ * errada. Sem este bloqueio, a busca textual por nome poderia recasar
+ * o homônimo e a foto de Itapoá voltaria. A ficha fica "em coleta"
+ * (sem nota e sem foto) até o proprietário indicar onde a casa fica —
+ * ver fixRecantoFarolColeta. */
+const PHOTO_BLOCKED_ESTAB_KEYS = new Set(["tou|Restaurante Recanto do Farol"]);
+
 interface PlacePhotoResult {
   photo: string | null;
   author: string | null;
@@ -5167,6 +5229,9 @@ async function resolvePlacePhoto(db: Db, kind: "hotel" | "estab", id: number): P
       ? (await db.select().from(schema.hotels).where(eq(schema.hotels.id, id)))[0]
       : (await db.select().from(schema.establishments).where(eq(schema.establishments.id, id)))[0];
   if (!row || !PHOTO_PILOT_DEST_IDS.has(row.destId)) return none;
+  // Bloqueio explícito (13/12/2026): casa sem foto por decisão do
+  // proprietário — nenhum dos três degraus de resolução roda para ela.
+  if (kind === "estab" && PHOTO_BLOCKED_ESTAB_KEYS.has(`${row.destId}|${row.name}`)) return none;
   const key = await getSetting(db, "apikey_google_places");
   if (!key) return none;
 
@@ -5537,6 +5602,11 @@ export const Actions = {
         // are insert-only and never repaired stale inputs on legacy rows
         // (Gramado, Maceió). Guarded by the dest_inputs_sync_v2 marker.
         await syncDestInputs(db);
+        // One-time data correction (owner decision, 13/12/2026): the
+        // Recanto do Farol ficha (Touros) goes "em coleta" — the Places
+        // recollection had recorded the Itapoá/SC homonym's reputation
+        // and place id on its row. Guarded by its own settings marker.
+        await fixRecantoFarolColeta(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -5658,6 +5728,10 @@ export const Actions = {
       // so this only records the dest_inputs_sync_v2 marker — the one-time
       // sync then never has to run on this database.
       await syncDestInputs(db);
+      // Same one-time Recanto do Farol correction as the existing-db
+      // branch: on a fresh seed the ficha is already clean, so this
+      // only records its marker.
+      await fixRecantoFarolColeta(db);
       const loaded = await seedToursMenus(db);
       ctx.invalidateQueries();
       return {
