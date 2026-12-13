@@ -36,6 +36,7 @@ import { AP_DEST_MEDIA, AP_DESTINATIONS, AP_ESTABLISHMENTS, AP_HOTELS, AP_MENUS,
 import { AM_DEST_MEDIA, AM_DESTINATIONS, AM_ESTABLISHMENTS, AM_HOTELS, AM_HOTELS_MANAUS, AM_MENUS, AM_TOURS } from "./seed-am";
 import { RNSUL_DEST_MEDIA, RNSUL_DESTINATIONS, RNSUL_ESTABLISHMENTS, RNSUL_HOTELS, RNSUL_MENUS, RNSUL_TOURS } from "./seed-rn-sul";
 import { AR_DEST_MEDIA, AR_DESTINATIONS, AR_ESTABLISHMENTS, AR_HOTELS, AR_MENUS, AR_TOURS } from "./seed-ar";
+import { UY_DEST_MEDIA, UY_DESTINATIONS, UY_ESTABLISHMENTS, UY_HOTELS, UY_MENUS, UY_TOURS } from "./seed-uy";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4724,6 +4725,48 @@ SEED.microLabels["ar-el-chalten"] = "Argentina — El Chaltén";
 SEED.microMacro["ar-el-chalten"] = "internacional";
 SEED.microLabels["ar-puerto-madryn"] = "Argentina — Puerto Madryn";
 SEED.microMacro["ar-puerto-madryn"] = "internacional";
+
+// ── URUGUAI — CARGA INTERNACIONAL (seed-uy.ts) ───────────────────
+// 10 destinos NOVOS (Montevidéu, Carmelo, Punta del Este, José
+// Ignacio, Colonia del Sacramento, Piriápolis, Cabo Polonio, Punta
+// del Diablo, La Paloma e Termas del Daymán), cada um no seu micro
+// "uy-*", todos na macro "internacional" — a área Internacional do
+// catálogo agrupa por país a partir do rótulo do micro ("Uruguai —
+// X"). 251 fichas (116 hospedagens, 73 restaurantes, 62 passeios),
+// coletadas em 13/12/2026; preços na moeda publicada (UYU/US$/R$),
+// nunca convertidos. IDs conferidos contra todo o catálogo antes da
+// carga (carm ≠ car/Caraíva-BA; pira ≠ pir/Piranhas-AL).
+for (const dest of UY_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest; else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, UY_HOTELS);
+Object.assign(SEED.establishments, UY_ESTABLISHMENTS);
+Object.assign(SEED.tours, UY_TOURS);
+for (const [destId, groups] of Object.entries(UY_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, UY_DEST_MEDIA);
+SEED.microLabels["uy-montevideo"] = "Uruguai — Montevidéu";
+SEED.microMacro["uy-montevideo"] = "internacional";
+SEED.microLabels["uy-carmelo"] = "Uruguai — Carmelo";
+SEED.microMacro["uy-carmelo"] = "internacional";
+SEED.microLabels["uy-punta-del-este"] = "Uruguai — Punta del Este";
+SEED.microMacro["uy-punta-del-este"] = "internacional";
+SEED.microLabels["uy-jose-ignacio"] = "Uruguai — José Ignacio";
+SEED.microMacro["uy-jose-ignacio"] = "internacional";
+SEED.microLabels["uy-colonia"] = "Uruguai — Colonia del Sacramento";
+SEED.microMacro["uy-colonia"] = "internacional";
+SEED.microLabels["uy-piriapolis"] = "Uruguai — Piriápolis";
+SEED.microMacro["uy-piriapolis"] = "internacional";
+SEED.microLabels["uy-cabo-polonio"] = "Uruguai — Cabo Polonio";
+SEED.microMacro["uy-cabo-polonio"] = "internacional";
+SEED.microLabels["uy-punta-del-diablo"] = "Uruguai — Punta del Diablo";
+SEED.microMacro["uy-punta-del-diablo"] = "internacional";
+SEED.microLabels["uy-la-paloma"] = "Uruguai — La Paloma";
+SEED.microMacro["uy-la-paloma"] = "internacional";
+SEED.microLabels["uy-termas-dayman"] = "Uruguai — Termas del Daymán";
+SEED.microMacro["uy-termas-dayman"] = "internacional";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
