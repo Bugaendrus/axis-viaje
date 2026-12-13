@@ -77,6 +77,11 @@ export const hotels = pgTable("hotels", {
   name: text("name").notNull(),
   tipo: text("tipo"),
   diaria: doublePrecision("diaria"),
+  // Published rate in a FOREIGN currency, exactly as published (international
+  // catalog, 13/12/2026): "US$ 120 (tarifa de referência, data fechada)".
+  // Display-only — never converted, never feeds the R$ cost model; when it
+  // is set, diaria stays null.
+  diariaExt: text("diaria_ext"),
   nota: doublePrecision("nota"),
   aval: integer("aval"),
   fonteNota: text("fonte_nota"),
@@ -117,6 +122,9 @@ export const establishments = pgTable("establishments", {
   priceLevel: integer("price_level"),
   placesId: text("places_id"),
   ticket: doublePrecision("ticket"),
+  // Published average ticket in a FOREIGN currency, exactly as published
+  // (international catalog, 13/12/2026). Display-only; ticket stays null.
+  ticketExt: text("ticket_ext"),
   parceiro: integer("parceiro").notNull().default(0),
   voucher: text("voucher"),
   fluxo: doublePrecision("fluxo"),
@@ -144,6 +152,9 @@ export const tours = pgTable("tours", {
   tipo: text("tipo"),
   descricao: text("descricao"),
   preco: doublePrecision("preco"),
+  // Published price in a FOREIGN currency, exactly as published
+  // (international catalog, 13/12/2026). Display-only; preco stays null.
+  precoExt: text("preco_ext"),
   precoTipo: text("preco_tipo", { enum: ["pessoa", "veiculo", "entrada"] })
     .notNull()
     .default("pessoa"),
@@ -177,6 +188,9 @@ export const menuItems = pgTable("menu_items", {
   nome: text("nome").notNull(),
   descricao: text("descricao"),
   preco: doublePrecision("preco"),
+  // Published price in a FOREIGN currency, exactly as published
+  // (international catalog, 13/12/2026). Display-only; preco stays null.
+  precoExt: text("preco_ext"),
   categoria: text("categoria"),
   ordem: integer("ordem").notNull().default(0),
 });
