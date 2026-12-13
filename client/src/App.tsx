@@ -1185,7 +1185,6 @@ function SearchSection({
         <div ref={cityPageRef} className="mt-8 scroll-mt-4">
           <CityPage
             result={cityResult}
-            isFocus={cityResult.destId === searchInfo?.focusDestId}
             isBest={cityResult.destId === bestId}
             token={token}
             clientProfile={client?.profile ?? null}
@@ -1227,7 +1226,7 @@ function SearchSection({
               <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">O DESTINO QUE VOCÊ PEDIU</p>
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <h3 className="font-display text-xl font-semibold">Você pediu {searchInfo.focusPlace.label}</h3>
-                <StatusPill status="ALERTA" chosen />
+                <StatusPill status="ALERTA" />
               </div>
               <p className="mt-2 text-sm text-[var(--dim)]">
                 Seu destino é <strong className="text-[var(--text)]">{searchInfo.focusPlace.label}</strong> mesmo —
@@ -1556,6 +1555,25 @@ function CostBreakdown({
   );
 }
 
+// Linha de parcelas sob o total: "em 10x de R$ X, sem juros", com X =
+// total ÷ 10 COM centavos (o fmtBRL comum arredonda para reais inteiros).
+function InstallmentsLine({ custo }: { custo: number }) {
+  return (
+    <p className="mt-2 text-sm text-[var(--dim)]">
+      em 10x de{" "}
+      <strong className="text-[var(--text)]">
+        {(custo / 10).toLocaleString("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}
+      </strong>
+      , sem juros
+    </p>
+  );
+}
+
 function VerdictCard({
   result,
   kicker,
@@ -1601,7 +1619,7 @@ function VerdictCard({
           </h3>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <StatusPill status={result.status} chosen={chosen} />
+          <StatusPill status={result.status} />
           <BudgetChip result={result} />
           <span className="text-sm text-[var(--dim)]">{result.microLabel}</span>
           <span className="text-sm text-[var(--dim)]">
@@ -1617,11 +1635,13 @@ function VerdictCard({
               para esta viagem — é o total, discriminado:
             </p>
             <CostBreakdown result={result} foodMode={foodMode} className="mt-3" />
+            <InstallmentsLine custo={result.custo} />
           </div>
         ) : (
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
             <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">COMO O CUSTO SE DIVIDE</p>
             <CostBreakdown result={result} foodMode={foodMode} />
+            <InstallmentsLine custo={result.custo} />
           </div>
         )}
         {chosen && (
@@ -1631,11 +1651,18 @@ function VerdictCard({
                 Seu destino é <strong>{chosenLabel ?? result.name}</strong> mesmo — aprovado para esta viagem.
                 Toque em “Abrir a página” para ver as fotos da cidade e as abas de hospedagem, restaurantes e passeios dela.
               </p>
-            ) : (
+            ) : result.status === "ALERTA" ? (
               <p>
                 Seu destino é <strong>{chosenLabel ?? result.name}</strong> mesmo — aprovado com reservas. A
                 decisão é sua: não escondemos nem trocamos o seu destino. Toque em “Abrir a página” para ver as
                 fotos da cidade e as abas de hospedagem, restaurantes e passeios dele. As reservas são estas:
+              </p>
+            ) : (
+              <p>
+                Seu destino é <strong>{chosenLabel ?? result.name}</strong> mesmo — a decisão é sua: não
+                escondemos nem trocamos o seu destino. Mas, pela régua da Axis Viaje, para esta viagem ele fica{" "}
+                <strong>REJEITADO</strong>. Toque em “Abrir a página” para ver as fotos da cidade e as abas de
+                hospedagem, restaurantes e passeios dele. Os motivos são estes:
               </p>
             )}
           </div>
@@ -1722,7 +1749,7 @@ function DestinationRow({
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <StatusPill status={result.status} chosen={isFocus} />
+        <StatusPill status={result.status} />
         <BudgetChip result={result} />
       </div>
       <NotesLine result={result} className="mt-1.5 text-xs" />
@@ -1774,7 +1801,6 @@ function bandFromProfile(profile: string | null): number | null {
 
 function CityPage({
   result,
-  isFocus,
   isBest,
   token,
   clientProfile,
@@ -1786,7 +1812,6 @@ function CityPage({
   onGoNow,
 }: {
   result: TripResult;
-  isFocus: boolean;
   isBest: boolean;
   token: string | null;
   clientProfile: string | null;
@@ -1841,7 +1866,7 @@ function CityPage({
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <StatusPill status={result.status} chosen={isFocus} />
+            <StatusPill status={result.status} />
             <BudgetChip result={result} />
             {isBest && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
             <span className="text-sm text-[var(--dim)]">
