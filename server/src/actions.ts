@@ -46,6 +46,7 @@ import { AP_PENDENCIAS } from "./seed-ap";
 import { AM_PENDENCIAS } from "./seed-am";
 import { RNSUL_PENDENCIAS } from "./seed-rn-sul";
 import { AR_PENDENCIAS } from "./seed-ar";
+import { UY_PENDENCIAS } from "./seed-uy";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2919,6 +2920,7 @@ const AP_DEST_IDS = ["mcp", "maz", "oia", "sdn"] as const;
 const AM_DEST_IDS = ["man", "pfg", "nai", "pin", "ita", "tef", "sgc"] as const;
 const RNSUL_DEST_IDS = ["baia-formosa", "barra-do-cunhau"] as const;
 const AR_DEST_IDS = ["brc", "vla", "ush", "ecf", "mdz", "cba", "sla", "igr", "elc", "pmy"] as const;
+const UY_DEST_IDS = ["mvd", "pdp", "jin", "col", "carm", "cpo", "pdd", "lpa", "pira", "day"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -5995,6 +5997,28 @@ async function loadArgentina(db: Db): Promise<{
   return { loaded: true, destinations: AR_DEST_IDS.length, ...counts };
 }
 
+// Uruguay load (13/12/2026): same INSERT-ONLY mechanics as Argentina —
+// insertArgentinaDestinations is generic over SEED (it reads the merged
+// SEED.destinations/hotels/establishments/tours/menus by destination id),
+// so the Uruguay loader reuses it with UY_DEST_IDS. Guarded by the
+// "uruguay_v1" settings marker.
+async function loadUruguay(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "uruguay_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const counts = await insertArgentinaDestinations(db, UY_DEST_IDS);
+  await setSetting(db, "uruguay_v1", new Date().toISOString());
+  return { loaded: true, destinations: UY_DEST_IDS.length, ...counts };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -7427,6 +7451,7 @@ export const Actions = {
         await loadAmazonas(db);
         await loadRnLitoralSul(db);
         await loadArgentina(db);
+        await loadUruguay(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -8516,6 +8541,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadArgentina(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadUruguayBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the URUGUAY catalog of 13/12/2026 (seed-uy.ts) — the second international load: 10 NEW destinations, each in its own 'uy-*' micro under the 'internacional' macro (Montevidéu 'mvd', Punta del Este 'pdp', José Ignacio 'jin', Colonia del Sacramento 'col', Carmelo 'carm', Cabo Polonio 'cpo', Punta del Diablo 'pdd', La Paloma 'lpa', Piriápolis 'pira', Termas del Daymán 'day' — ids checked against the WHOLE catalog before the load: 'carm' NOT 'car' (Caraíva/BA) and 'pira' NOT 'pir' (Piranhas/AL), the Argentina-collision lesson), with 251 fichas (116 lodgings, 73 establishments, 62 tours) and NO menu items, collected with source and date in ~/workspace/axis-travel/dados_internacional/uruguai/ (10 base files + RESUMO.md), AS AMENDED by RODADA-COMPLEMENTAR.md (published rates rose from 32/116 to 57/116 lodgings; Réveillon windows for Punta del Este/José Ignacio still 0/19 — pending interactive booking-engine navigation, see UY_PENDENCIAS). PRICES: always in the currency as published (UYU/US$, a bare '$' exactly as published where the page shows only the symbol, or R$ where a Brazilian aggregator published in R$) in the display-only diariaExt/ticketExt/precoExt fields — the numeric R$ price fields stay null and NOTHING is ever converted. COST FIELDS follow the BUENOS AIRES/ARGENTINA precedent: each destination's hotelDia = the median of its published US$ diarias (or of its R$-published diarias where that is the pool, e.g. Montevidéu) converted at PTAX US$ 1 = R$ 5,7407 (BCB, 11/12/2026) and rounded to the nearest R$ 10 — Montevidéu 640, Carmelo 1.320, Punta del Este 790, José Ignacio 740, Colonia 1.210, Piriápolis 570, Cabo Polonio 250, Punta del Diablo 580; La Paloma (only published rate in EUR) and Termas del Daymán (rates only in UYU, and the base carries no UYU→R$ rate) take the DECLARED fallback = median of the eight price-derived hotelDia = 690, documented in the seed-uy.ts header. alimDia = R$ 230 uniform, a DECLARED model parameter (≈US$ 40/day) — only 1 of 73 establishments has a priced menu read. vooBase 380 / vooKm 0,42 (Buenos Aires precedent). Destination nota = mean of the rated lodging fichas: 9,3 / 9,3 / 9,2 / 9,2 / 9,5 / 9,6 / 9,3 / 9,4 / 9,0 / 9,6. Destination fees = null in all 10: the verified IVA facts (lodging IVA 0% for non-residents year-round; gastronomy full IVA reduction 15/11/2026–30/04/2027 with a foreign card, Decreto 271/026) are destination FACTS recorded in the fichas/snapNotes, not app fees. snap is ABSENT in all 10 destinations on purpose: the engine's snap slot only fires for the Fortaleza (FOR) origin and NO FOR fare was read in this collection — the GRU fares read (GRU–MVD GOL round trip from R$ 1.923, KAYAK 13/12/2026; GRU–PDP R$ 2.298,48, GOL official page, 24/12–07/01) live in the snapNotes, never in a snap the engine would read as FOR's. LOCKED ALERTS carried in the fichas/snapNotes: the official Colonia↔Buenos Aires ferry tables (Colonia Express 1h15, 5 departures/day, table 01/12/2026–31/05/2027, from ARS 65.781; Buquebus electric ferry China Zorrilla 1h30, from US$ 43,85; direct BA–Montevidéu ferry 2h45; boat+bus 3h30; Colonia Express opened Puerto Madero→Carmelo on 19/11/2026; Cacciola bankrupt since 2019 — never resurrect); GRU–PDP direct flights are SUMMER ONLY (GOL 17/12/2026–28/02/2027); Paranair Montevidéu–Salto SUSPENDED with sales prohibited by DINAC (Daymán is road access); Cabo Polonio has NO cars (4x4 truck UYU 470 round trip is the only vehicle access); Isla de Lobos landing PROHIBITED (national park since Aug/2024); Cipriani Ocean Resort NOT open (works, out/2027 — excluded); Piriápolis aerosilla operation UNCONFIRMED (never sell as active); Rocha seasonality is extreme (temporary-closure flags carried). Menus: NONE structured — the only priced menu read (This Time, Daymán, from the restaurant's own video) is recorded inside its establishment ficha exactly as the base collected it; Francis (Montevidéu) has an official digital menu whose pages did not open in the complementary round — manual recheck in UY_PENDENCIAS. WhatsApp only where the source labels it (Francis MVD, La Perla del Cabo, Apart Hotel Brisas del Río, Restaurante This Time, Castillo Pittamiglio, Isla Gorriti operator). No photos were collected (UY_DEST_MEDIA empty). Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination. Guarded by the 'uruguay_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadUruguay(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -11203,6 +11258,7 @@ export const Actions = {
         ...AM_PENDENCIAS,
         ...RNSUL_PENDENCIAS,
         ...AR_PENDENCIAS,
+        ...UY_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
