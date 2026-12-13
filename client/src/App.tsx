@@ -1197,24 +1197,31 @@ function SearchSection({
               </p>
               <div className="space-y-3">{highlightResults.map(renderDestinationRow)}</div>
               {hiddenCount > 0 && (
-                <div className="mt-4">
+                <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[#0B1D33] p-4">
+                  <h4 className="font-display text-lg font-semibold text-[var(--accent-2)]">Explore outros destinos</h4>
+                  <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
+                    Todos os destinos, agrupados por estado — toque num estado para abrir.
+                  </p>
                   <GhostButton onClick={() => setShowAllOptions(true)} aria-expanded={false}>
                     Ver todas as opções ({orderedResults?.length ?? 0} destinos, em abas por estado)
                   </GhostButton>
-                  <p className="mt-2 text-sm text-[var(--dim)]">
+                  <p className="mt-3 text-sm text-[var(--dim)]">
                     Cada estado vira uma aba: {mainGroup} vem primeiro; os outros estados vêm na sequência, na ordem da melhor Nota AXIS deles. Você abre uma aba de cada vez — nada de uma fila única com tudo.
                   </p>
                 </div>
               )}
             </div>
           ) : (
-            <div className="mt-6">
+            <div className="mt-6 rounded-[var(--radius)] border border-[var(--accent)] bg-[#0B1D33] p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <h3 className="font-display text-xl font-semibold">Todas as opções, em abas por estado</h3>
+                <h3 className="font-display text-xl font-semibold text-[var(--accent-2)]">Explore outros destinos</h3>
                 <GhostButton onClick={() => setShowAllOptions(false)} aria-expanded={true}>
                   Mostrar só os destaques
                 </GhostButton>
               </div>
+              <p className="mb-2 text-sm text-[var(--dim)]">
+                Todos os destinos, agrupados por estado — toque num estado para abrir.
+              </p>
               <p className="mb-4 text-sm text-[var(--dim)]">
                 Uma aba por estado: a primeira é {mainGroup}
                 {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
@@ -1233,7 +1240,7 @@ function SearchSection({
                       aria-selected={active}
                       aria-label={`Ver os destinos de ${label}`}
                       onClick={() => setActiveGroup(label)}
-                      className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+                      className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"}`}
                     >
                       {label} · {items.length} {items.length === 1 ? "destino" : "destinos"} · melhor nota de viagem {fmtNota10(groupBestScore(items) * 10)}
                     </button>
@@ -1247,9 +1254,9 @@ function SearchSection({
                     key={label}
                     role="tabpanel"
                     aria-label={`Destinos de ${label}`}
-                    className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+                    className="mt-4 rounded-[var(--radius)] border border-[var(--border)] p-3"
                   >
-                    <h4 className="font-display text-lg font-semibold">{label}</h4>
+                    <h4 className="font-display text-lg font-semibold text-[var(--accent-2)]">{label}</h4>
                     <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
                       {items.length} {items.length === 1 ? "destino" : "destinos"}, do melhor para o menos viável nesta viagem. Toque no nome ou na foto de um destino para abrir as fotos reais dele.
                     </p>
