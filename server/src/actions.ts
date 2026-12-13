@@ -510,7 +510,11 @@ async function isOwner(ctx: Ctx, token: string | null | undefined): Promise<bool
 
 // ---------------------------------------------------------------------------
 // Trip math: automatic displacement/cost estimate per destination, then the
-// IAM-X score (k = 7). Mirrors the owner's regulation (axis_viagens.py).
+// IAM-X score. Mirrors the owner's regulation (axis_viagens.py), with the
+// package approved by the owner on 13/12/2026: the budget factor (V2) left
+// the score aggregation — the note now measures only the experience
+// (6 factors, k = 6, anchors V1·V5) and the budget became a separate,
+// always-visible signal next to the seal (see budgetSignal in searchTrip).
 
 interface DestData {
   id: string;
@@ -579,6 +583,29 @@ function destFromRow(row: typeof schema.destinations.$inferSelect): DestData {
   };
 }
 
+// ---------------------------------------------------------------------------
+// "Monte sua viagem" (pacote aprovado pelo proprietário em 13/12/2026): o
+// viajante monta o que entra na conta — passeios sim/não e alimentação em
+// restaurantes ou em lanches/padaria. Estes parâmetros mudam SÓ O CUSTO,
+// nunca a nota: a nota mede a experiência e o orçamento virou sinal à parte.
+
+// Parâmetro declarado: alimentação em lanches/padaria estimada em 40% do
+// custo de alimentação em restaurantes (o ticket médio real do destino).
+const FOOD_SNACK_RATIO = 0.4;
+
+// Parâmetro declarado: 1 passeio a cada 2 diárias, ao preço médio dos
+// passeios com preço PUBLICADO do destino (sem preço publicado, o passeio
+// fica "sob consulta" e fora do total — nunca se inventa um preço).
+const TOUR_NIGHTS_PER_TOUR = 2;
+
+interface CostOptions {
+  includeTours: boolean;
+  foodMode: "restaurantes" | "lanches";
+  // Preço médio dos passeios publicados do destino; null = nenhum passeio
+  // com preço publicado (estimativa impossível sem inventar preço).
+  toursAvg: number | null;
+}
+
 interface AutoResult {
   mode: "voo" | "carro" | "carro-eletrico";
   carImpossible: boolean;
@@ -586,6 +613,10 @@ interface AutoResult {
   transp: number;
   hosp: number;
   alim: number;
+  passeios: number;
+  // Como a linha de passeios entrou no total: incluídos na estimativa,
+  // desligados pelo viajante, ou sob consulta (sem preço publicado).
+  passeiosInfo: "incluidos" | "nao-incluidos" | "sob-consulta";
   taxas: number;
   custo: number;
   fr: number;
@@ -603,6 +634,7 @@ function autoCalc(
   transport: string,
   evRange: number,
   evConsumption: number,
+  opts: CostOptions = { includeTours: true, foodMode: "restaurantes", toursAvg: null },
 ): AutoResult {
   const airKm = havKm(origin, d);
   const useSnap = d.snap !== null && origin.id === "for";
@@ -673,9 +705,24 @@ function autoCalc(
   const tempo = mode === "voo" ? vooTempo : (terraTempo ?? vooTempo);
   const transp = mode === "voo" ? vooTransp : (terraTransp ?? vooTransp);
   const hosp = (d.hotelDia ?? 300) * diarias;
-  const alim = (d.alimDia ?? 180) * diarias;
+  const alimBase = (d.alimDia ?? 180) * diarias;
+  const alim =
+    opts.foodMode === "lanches" ? Math.round(alimBase * FOOD_SNACK_RATIO) : alimBase;
+  let passeios = 0;
+  let passeiosInfo: AutoResult["passeiosInfo"];
+  if (!opts.includeTours) {
+    passeiosInfo = "nao-incluidos";
+  } else if (opts.toursAvg === null) {
+    // Sem nenhum preço de passeio publicado no destino: sob consulta,
+    // fora do total — a discriminação diz isso, sem inventar valor.
+    passeiosInfo = "sob-consulta";
+  } else {
+    const tourCount = Math.max(1, Math.round(diarias / TOUR_NIGHTS_PER_TOUR));
+    passeios = Math.round(opts.toursAvg * tourCount);
+    passeiosInfo = "incluidos";
+  }
   const taxas = d.taxaFixa + d.taxaDia * diarias + d.taxaUnica;
-  const custo = transp + hosp + alim + taxas;
+  const custo = transp + hosp + alim + passeios + taxas;
 
   let fr: number;
   if (useSnap && mode === "voo" && d.snapFr !== null) fr = d.snapFr;
@@ -695,6 +742,8 @@ function autoCalc(
     transp,
     hosp,
     alim,
+    passeios,
+    passeiosInfo,
     taxas: Math.round(taxas),
     custo: Math.round(custo),
     fr,
@@ -752,6 +801,21 @@ function v3Tranquilidade(pop: number, desloc: number): number {
   return 1 - Math.min(1, durb);
 }
 
+// ---------------------------------------------------------------------------
+// Nota da Viagem (IAM-X) — pacote aprovado pelo proprietário em 13/12/2026
+// (avaliação prévia em avaliacao_v2_fora_2026-12-13.md, sobre 31 casos com
+// o código real): o orçamento (V2) SAIU da agregação. A nota mede só a
+// experiência, sobre os 6 fatores restantes (k = 6):
+//   FN = média de V1, V3, V4, V5, V6, V7
+//   PD = max(0, 1 − Dreal/√6), Dreal = distância euclidiana ao ideal de uns
+//   CR = √(V1·V5) — as âncoras que restam são caminho e retorno
+//   IAM-X = 0,40·FN + 0,30·PD + 0,30·CR
+// O V2 continua CALCULADO e devolvido (ip/v em ScoreResult): ele alimenta
+// o sinal de orçamento ao lado do selo (searchTrip) e a Área do
+// Proprietário — só não entra mais na nota. Selos na régua nova, aprovada
+// junto: ≥ 0,72 APROVADO · ≥ 0,50 ALERTA · < 0,50 REJEITADO. Com CR = 0
+// (caminho ≥ 8h zera o V1), o teto estrutural é ≈ 0,511: nenhuma viagem
+// de pilar zerado aprova, como a avaliação demonstrou.
 function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: string): ScoreResult {
   const v1 = clamp01(1 - (auto.tempo - 1) / 7);
   const ip = teto > 0 ? auto.custo / teto : 99;
@@ -762,17 +826,22 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
   const v6 = Math.max(0, 1 - auto.hrec / 12);
   const v7 = clamp01(d.fit[motivation] ?? 0.6);
   const v = [v1, v2, v3, v4, v5, v6, v7];
-  const fn = v.reduce((a, b) => a + b, 0) / 7;
-  const dreal = Math.sqrt(v.reduce((a, x) => a + (1 - x) ** 2, 0));
-  const pd = 1 - dreal / Math.sqrt(7);
-  const cr = Math.cbrt(Math.max(0, v1 * v5 * v2));
+  // Agregação SEM o V2: o vetor da nota tem os outros seis fatores.
+  const w = [v1, v3, v4, v5, v6, v7];
+  const fn = w.reduce((a, b) => a + b, 0) / 6;
+  const dreal = Math.sqrt(w.reduce((a, x) => a + (1 - x) ** 2, 0));
+  const pd = Math.max(0, 1 - dreal / Math.sqrt(6));
+  const cr = Math.sqrt(Math.max(0, v1 * v5));
   const iamx = 0.4 * fn + 0.3 * pd + 0.3 * cr;
-  const status = iamx >= 0.8 ? "APROVADO" : iamx >= 0.6 ? "ALERTA" : "REJEITADO";
+  const status = iamx >= 0.72 ? "APROVADO" : iamx >= 0.5 ? "ALERTA" : "REJEITADO";
 
   // Plain-language explanation — the market never sees the equations, only
-  // what weighed for or against, including when the budget is NOT the problem.
-  // A chosen destination is never just "rejected": every reservation carries
-  // its concrete motive (hours of driving, budget vs. ceiling, recovery).
+  // what weighed for or against IN THE EXPERIENCE. Since 13/12/2026 the
+  // budget is NOT one of the note's motives: it never approves nor sinks a
+  // trip here — it lives in the budget signal chip beside the seal
+  // ("cabe com folga / no limite / acima do teto em R$ X"). A chosen
+  // destination is never just "rejected": every reservation carries its
+  // concrete motive (hours of driving, return friction, recovery).
   const reasons: ScoreResult["reasons"] = [];
   const tempoTxt = auto.tempo.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
   if (auto.mode !== "voo" && auto.tempo >= 3.5) {
@@ -784,22 +853,6 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
     reasons.push({
       kind: "negativo",
       text: `O deslocamento porta a porta é longo (cerca de ${tempoTxt}h), o que consome uma fatia grande de uma viagem curta.`,
-    });
-  }
-  if (ip > 1) {
-    reasons.push({
-      kind: "negativo",
-      text: `O orçamento informado não atende: o custo estimado é ${fmtBRL(auto.custo)} contra o seu teto de ${fmtBRL(teto)} (${Math.round((ip - 1) * 100)}% acima).`,
-    });
-  } else if (ip > 0.85) {
-    reasons.push({
-      kind: "neutro",
-      text: `O orçamento atende, mas com pouca folga: estimado ${fmtBRL(auto.custo)} contra teto de ${fmtBRL(teto)} — não é ele que reprova, mas qualquer extra aperta.`,
-    });
-  } else {
-    reasons.push({
-      kind: "positivo",
-      text: `O orçamento não é o problema aqui: o custo estimado (${fmtBRL(auto.custo)}) deixa cerca de ${fmtBRL(teto - auto.custo)} de folga no seu teto.`,
     });
   }
   if (auto.hrec >= 5) {
@@ -848,7 +901,6 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
   if (status !== "APROVADO" && !reasons.some((r) => r.kind === "negativo")) {
     const parts: [number, string][] = [
       [v1, `o deslocamento porta a porta de cerca de ${tempoTxt}h pesa para uma viagem deste tamanho`],
-      [v2, `o custo estimado de ${fmtBRL(auto.custo)} fica perto do seu teto de ${fmtBRL(teto)}`],
       [v3, "o destino é movimentado e pede deslocamentos todos os dias"],
       [v4, "a hospedagem da região tem avaliação mediana de quem já foi"],
       [v5, "o retorno é o trecho mais cansativo do roteiro"],
@@ -862,7 +914,7 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
   if (status === "APROVADO") {
     reasons.unshift({
       kind: "positivo",
-      text: "No conjunto, deslocamento, custo e retorno se equilibram bem para o seu perfil nesta viagem.",
+      text: "No conjunto, deslocamento, hospedagem e retorno se equilibram bem para o seu perfil nesta viagem.",
     });
   }
   return { v, fn, pd, cr, iamx, status, ip, reasons };
@@ -894,7 +946,8 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
 // Estrutura de pilares idêntica, sobre o conjunto reduzido (k = 3):
 // FN = média, PD = 1 − dispersão/√3, CR = ∛(V3·V4·V7) — as âncoras são as
 // variáveis do próprio conjunto, porque as âncoras do modelo completo
-// (V1·V5·V2) são todas fatores da viagem. Pesos 0,40/0,30/0,30.
+// (V1·V5, desde 13/12/2026) são todas fatores da viagem. Pesos 0,40/0,30/0,30.
+// A Nota do Destino NÃO mudou no pacote de 13/12/2026: ela nunca teve V2.
 //
 // A nota NÃO depende da origem. Insumo faltando (pop, desloc, nota ou
 // nenhum fit gravado) → null: o cliente vê "em coleta" e NENHUM insumo é
@@ -1338,7 +1391,20 @@ const tripResultSchema = z.object({
   transp: z.number(),
   hosp: z.number(),
   alim: z.number(),
+  // Linha de passeios do "monte sua viagem" (13/12/2026): o valor que
+  // entrou no total e como ele entrou — incluídos na estimativa (preço
+  // médio publicado × 1 a cada 2 diárias), desligados pelo viajante, ou
+  // sob consulta (destino sem preço de passeio publicado: fora do total).
+  passeios: z.number(),
+  passeiosInfo: z.enum(["incluidos", "nao-incluidos", "sob-consulta"]),
   taxas: z.number(),
+  // Sinal de orçamento (13/12/2026): inseparável do selo no modo
+  // orçamento — "folga" (custo ≤ 90% do teto), "limite" (90% < custo ≤
+  // teto) ou "acima" (custo > teto, com budgetOverBy em R$). Null no modo
+  // destino (sem teto, quem manda é o total discriminado) ou sem teto
+  // informado. O orçamento NÃO entra na nota desde o mesmo pacote.
+  budgetSignal: z.enum(["folga", "limite", "acima"]).nullable(),
+  budgetOverBy: z.number().nullable(),
   roadKm: z.number().nullable(),
   stops: z.number().nullable(),
   snapUsed: z.boolean(),
@@ -6672,7 +6738,7 @@ export const Actions = {
 
   searchTrip: defineAction({
     description:
-      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the chosen macroregion. Records the search on the server for the owner.",
+      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the chosen macroregion. Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. Records the search on the server for the owner.",
     request: z.object({
       token: z.string().max(200).nullable(),
       originId: z.string().max(20).nullable(),
@@ -6685,17 +6751,36 @@ export const Actions = {
       // sent only while the box still shows exactly that label: an explicit
       // pick, resolved by exact destination name — never by fuzzy matching.
       pickedText: z.string().trim().max(120).nullable().optional(),
-      teto: z.number().min(300).max(200000),
+      // Modo da busca (pacote de 13/12/2026): "orcamento" (o viajante tem
+      // um teto — ele vira o sinal ao lado do selo) ou "destino" ("quero ir
+      // para X, quanto preciso?" — sem teto; a resposta destaca o total
+      // discriminado). Como a nota não depende mais do teto, o cálculo é o
+      // mesmo nos dois modos; o que muda é o papel do teto e a apresentação.
+      mode: z.enum(["orcamento", "destino"]).optional(),
+      // Teto da viagem (R$). Obrigatório na prática no modo orçamento (a
+      // interface exige ≥ 300); no modo destino é ausente/0, sem erro e
+      // sem punir nada — não há sinal de orçamento sem teto.
+      teto: z.number().min(0).max(200000).nullable().optional(),
       diarias: z.number().int().min(1).max(30),
       motivation: z.string().min(1).max(40),
       profile: z.string().min(1).max(20),
       transport: z.string().min(1).max(20),
       evRange: z.number().min(100).max(800),
       evConsumption: z.number().min(8).max(30),
+      // "Monte sua viagem" (13/12/2026): o que entra na conta. Mudam só o
+      // custo/total — nunca a nota. Defaults: passeios incluídos e
+      // alimentação em restaurantes (o comportamento de sempre).
+      includeTours: z.boolean().optional(),
+      foodMode: z.enum(["restaurantes", "lanches"]).optional(),
     }),
     response: z.object({
       ok: z.boolean(),
       error: z.string().nullable(),
+      // O modo efetivamente usado nesta busca ("orcamento" | "destino"),
+      // ecoado para o cliente apresentar o resultado do jeito certo. Não
+      // confundir com o `mode` mais abaixo, que é como a caixa de destino
+      // foi entendida (regiao/destino/hotel/localidade/geral).
+      searchMode: z.enum(["orcamento", "destino"]),
       originUsed: z.string(),
       microMatched: z.boolean(),
       microNote: z.string().nullable(),
@@ -6726,6 +6811,13 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      // Modo da busca e "monte sua viagem" (13/12/2026): normalizados uma
+      // vez, valem para todos os destinos da resposta. O teto efetivo é 0
+      // quando ausente (modo destino) — sem erro e sem punir nada.
+      const searchMode = args.mode ?? "orcamento";
+      const tetoEff = args.teto ?? 0;
+      const includeTours = args.includeTours ?? true;
+      const foodMode = args.foodMode ?? "restaurantes";
       // Resolve the origin: listed city, GPS coordinates, or free text geocoded server-side.
       let origin: { id: string | null; lat: number; lon: number } | null = null;
       let originUsed = args.originLabel;
@@ -6751,6 +6843,7 @@ export const Actions = {
           originUsed: args.originLabel,
           microMatched: false,
           microNote: null,
+          searchMode,
           mode: "geral" as const,
           scopeLabel: null,
           focusPlace: null,
@@ -6764,6 +6857,41 @@ export const Actions = {
 
       const rows = await db.select().from(schema.destinations);
       const dests = rows.map(destFromRow);
+
+      // Preço médio dos passeios PUBLICADOS por destino (para o "monte
+      // sua viagem"): média dos preços publicados (preco não nulo) dos
+      // passeios da base. Destino sem nenhum preço publicado fica fora do
+      // mapa — a estimativa dele é "sob consulta", nunca um valor inventado.
+      const tourRows = await db.select().from(schema.tours);
+      const toursAvgByDest = new Map<string, number>();
+      {
+        const acc = new Map<string, { sum: number; n: number }>();
+        for (const t of tourRows) {
+          if (t.preco === null) continue;
+          const a = acc.get(t.destId) ?? { sum: 0, n: 0 };
+          a.sum += t.preco;
+          a.n += 1;
+          acc.set(t.destId, a);
+        }
+        for (const [destId, a] of acc) {
+          if (a.n > 0) toursAvgByDest.set(destId, a.sum / a.n);
+        }
+      }
+      const costOptsFor = (destId: string): CostOptions => ({
+        includeTours,
+        foodMode,
+        toursAvg: toursAvgByDest.get(destId) ?? null,
+      });
+      // Sinal de orçamento: só existe no modo orçamento e com teto
+      // informado — no modo destino não há chip, há o total discriminado.
+      const budgetFor = (
+        custo: number,
+      ): { budgetSignal: "folga" | "limite" | "acima" | null; budgetOverBy: number | null } => {
+        if (searchMode !== "orcamento" || tetoEff <= 0) return { budgetSignal: null, budgetOverBy: null };
+        if (custo > tetoEff) return { budgetSignal: "acima", budgetOverBy: Math.round(custo - tetoEff) };
+        if (custo > 0.9 * tetoEff) return { budgetSignal: "limite", budgetOverBy: null };
+        return { budgetSignal: "folga", budgetOverBy: null };
+      };
 
       // --- Resolve the single destination box -------------------------------
       // Typed tokens, stopwords removed ("quero ir para Pipa" -> ["pipa"]).
@@ -6970,8 +7098,8 @@ export const Actions = {
 
       const ranked = scopeDests
         .map((d) => {
-          const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption);
-          const score = calcScore(d, auto, args.teto, args.motivation);
+          const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption, costOptsFor(d.id));
+          const score = calcScore(d, auto, tetoEff, args.motivation);
           return { d, auto, score, inScope: true };
         })
         .sort((a, b) => b.score.iamx - a.score.iamx);
@@ -7003,8 +7131,8 @@ export const Actions = {
             (SEED.microMacro[d.micro] ?? "nordeste") === scopeMacro,
         )
         .map((d) => {
-          const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption);
-          const score = calcScore(d, auto, args.teto, args.motivation);
+          const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption, costOptsFor(d.id));
+          const score = calcScore(d, auto, tetoEff, args.motivation);
           return { d, auto, score, inScope: false };
         })
         .sort((a, b) => b.score.iamx - a.score.iamx);
@@ -7017,7 +7145,10 @@ export const Actions = {
         originLabel: originUsed,
         macro: args.macro,
         microText: args.microText || null,
-        teto: args.teto,
+        // No modo destino não há teto: registra 0 (a coluna é NOT NULL) —
+        // a ausência de teto fica legível justamente pelo 0 ao lado do
+        // modo, e nenhuma nota depende deste valor.
+        teto: tetoEff,
         diarias: args.diarias,
         motivation: args.motivation,
         profile: args.profile,
@@ -7038,6 +7169,7 @@ export const Actions = {
         originUsed,
         microMatched,
         microNote: null,
+        searchMode,
         mode,
         scopeLabel,
         focusPlace,
@@ -7063,6 +7195,9 @@ export const Actions = {
           transp: auto.transp,
           hosp: auto.hosp,
           alim: auto.alim,
+          passeios: auto.passeios,
+          passeiosInfo: auto.passeiosInfo,
+          ...budgetFor(auto.custo),
           taxas: auto.taxas,
           roadKm: auto.roadKm,
           stops: auto.stops,
