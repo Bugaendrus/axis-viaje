@@ -40,6 +40,7 @@ import { MS_PENDENCIAS } from "./seed-ms";
 import { RO_PENDENCIAS } from "./seed-ro";
 import { TO_PENDENCIAS } from "./seed-to";
 import { AC_PENDENCIAS } from "./seed-ac";
+import { RR_PENDENCIAS } from "./seed-rr";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2115,6 +2116,7 @@ const MS_DEST_IDS = ["cgr", "ptp", "cor", "aqd", "mir", "bon", "jar", "bod"] as 
 const RO_DEST_IDS = ["pvh", "gmi", "jip", "cco", "vha"] as const;
 const TO_DEST_IDS = ["pmw", "taq", "ntv", "mtr", "sfx", "pta"] as const;
 const AC_DEST_IDS = ["rbr", "xap", "brl", "czs", "asb"] as const;
+const RR_DEST_IDS = ["bvb", "pac", "tpq", "uir"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -4387,6 +4389,190 @@ async function loadAcre(db: Db): Promise<{
   return { loaded: true, destinations: AC_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time INSERT-ONLY load of the Roraima catalog collected
+ * 12/12/2026 (base_roraima.md): 4 NEW destinations (Boa Vista,
+ * Pacaraima, Tepequém/Amajari and Uiramutã/Monte Roraima) with
+ * 33 lodgings, 20 establishments and 25 tours/expeditions —
+ * the counts match the base's summary table exactly, with no
+ * count divergence in this load. LOCKED FACTS from the base:
+ * the ascent of MONTE RORAIMA is ONLY from the Venezuelan side
+ * (Paraitepuy), with a licensed Pemón guide MANDATORY
+ * (Inparques), prior authorization from PARNA/ICMBio (Brazil)
+ * and Inparques (Venezuela), and a VALID PASSPORT MANDATORY
+ * EVEN FOR BRAZILIANS (minimum 6-month validity per the
+ * operators) plus the international yellow-fever certificate;
+ * there is NO ascent trail from Brazil — the Brazilian side
+ * (5% of the massif per PlanetaEXO; under 10% per the ICMBio
+ * Management Plan) lies inside the Monte Roraima National Park
+ * + Raposa Serra do Sol Indigenous Land and would require
+ * technical climbing with prior ICMBio authorization;
+ * Brazilian visitation happens ON THE PLATEAU, AFTER ascending
+ * via Venezuela (plateau trails signed by ICMBio in 2019:
+ * Mirante do Nascer do Sol, Mirante do Cotingo). Every
+ * commercial expedition leaves Boa Vista → Pacaraima → Santa
+ * Elena de Uairén → 4×4 to Paraitepuy → trail; the standard
+ * format is a 10-day package from Boa Vista (7 trekking days,
+ * 3 nights on the plateau), with a 12-day long format (9
+ * trekking days, 5 plateau nights, Lago Gladys and the
+ * Brazilian side). Status Dec/2026: OPERATING, with published
+ * 2027 departures — border and operation must be reconfirmed
+ * with the operator and ICMBio at each sale. The R$ 50/person
+ * "PARNA entry fee" appears at ONE operator only (Clube
+ * Native), WITHOUT ICMBio confirmation — it is recorded in the
+ * expedition ficha as an operator charge, NEVER as an official
+ * fee; NO municipal visitor fee was located for Boa Vista or
+ * Pacaraima and Tepequém has NO unified fee, so all fee fields
+ * are zero, never invented. TEPEQUÉM: there is NO confirmed
+ * "APA Tepequém" — no APA decree was located; what is official
+ * is State Law 2.026/2024 (waterfalls, caves, water courses
+ * and the Vila do Tepequém as material, historical and
+ * cultural heritage of Roraima), the enforced APPs and the
+ * Sesc RPPN; NO ficha claims an APA. Access is paved (BR-174 +
+ * RR-203, ~210 km/~3h from Boa Vista) with no unified fee;
+ * the local conductor is paid separately, with no published
+ * price. "Lagoa Verde" was NOT located as an attraction — the
+ * real names are Cachoeira da Laje Verde and Lagoa do Paraíso,
+ * and no ficha uses the unconfirmed name. The PACARAIMA–SANTA
+ * ELENA border was OPEN in the most recent located sources
+ * (MigraSegura, field verification of 27/07/2026), the only
+ * regular road crossing between Brazil and Venezuela (BR-174),
+ * with a historical temporary closure on 03/01/2026 (3h–13h30,
+ * reversed the same day); it is registered ONLY as an access
+ * fact — NO ficha promises a crossing or details migration
+ * requirements, and NO official source with the document
+ * detail was captured in this round (pendency). UIRAMUTÃ has a
+ * REAL MINIMUM supply: 4 lodgings and only 2 confirmed
+ * restaurants — the 3–4 restaurant target was NOT filled
+ * because no more houses are confirmed in the sources; the
+ * expedition's logistics base is Boa Vista (agencies) and
+ * Santa Elena, NOT Uiramutã. The Uiramutam Palace Hotel of
+ * Uiramutã is a distinct ficha from the Boa Vista namesake,
+ * with its operational existence to confirm (pendency).
+ * Waterfalls Urinduk and Waronkarem are geotourism POTENTIAL
+ * (visitor social-media records only) — never sold as a
+ * structured tour. Indigenous communities (Kauwê, Raposa
+ * Serra do Sol): visits ONLY with authorization and local
+ * accompaniment — never a free tour. Published rates: only 11
+ * of 33 lodgings (Boa Vista 10 of 11, all "a partir de" from
+ * guides/aggregators with wide divergences recorded side by
+ * side without arbitration — Aipana R$ 140 × 387 × 483–486;
+ * Roka R$ 218 × 450 × 500; Pacaraima 0 of 8; Tepequém 1 of 10 —
+ * Pousada Tepequém, official site, from R$ 360; Uiramutã 0 of
+ * 4). Foreign-currency values were discarded WITHOUT
+ * conversion (US$ from aggregators and Venezuelan operators;
+ * the "££–£££"/"€€–€€€" portal bands are cadastral price
+ * ranges, not prices). External ratings always carry their
+ * review count; 0–5 ratings with a count are converted ×2
+ * with the conversion declared in fonteNota; 0–10 ratings
+ * published WITHOUT a count enter with aval: null and the
+ * warning in fonteNota; restaurant ratings enter rExt on the
+ * source's original 0–5 scale, and a rating without a count
+ * is NOT posted (the Pousada do Sossego category notes in
+ * Pacaraima are recorded in fonteNota only). WhatsApp is
+ * stored ONLY where the source labels the number as WhatsApp
+ * — in this whole load, only the Ferrari Palace Hotel (Boa
+ * Vista, UERR event lodging page), the Estância Sesc
+ * Tepequém reception (labeled in the disclosed contact list)
+ * and the Hotel e Pousada Urucá (Uiramutã, WhatsApp icon on
+ * the house's official posts). No establishment was confirmed
+ * CLOSED in this round; exclusions are recorded in
+ * RR_PENDENCIAS (Hotel Barruada of Buritis — possible
+ * duplicate of the Centro Barrudada Palace; the Nobres/MT
+ * Pousada Canto das Araras namesake; the old Sesc Tepequém
+ * tariff; Pacaraima's Restaurante do Seu Antônio — traveler
+ * video only; US$ packages from Santa Elena operators). The
+ * collection hit the search rate limit (HTTP 429) in the
+ * complementary rounds — the Places/Booking round in a closed
+ * date is mandatory before commercial use and is pendency
+ * nº 1. Guarded by the "roraima_v1" settings marker; on a
+ * fresh seed the catalog is already in the SEED (see seed.ts)
+ * and the marker stays unset, exactly like the
+ * PR/SC/RS/GO+DF/MT/MS/RO/TO/AC state loads.
+ */
+async function loadRoraima(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "roraima_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of RR_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "roraima_v1", new Date().toISOString());
+  return { loaded: true, destinations: RR_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -4470,6 +4656,16 @@ const PLACES_PRICE_LEVEL: Record<string, number> = {
   PRICE_LEVEL_VERY_EXPENSIVE: 4,
 };
 
+/** Uma foto de um lugar no Places (API New): a referência da mídia e a
+ * atribuição do autor — as fotos são conteúdo dos usuários do Google e a
+ * exibição exige o crédito (ver a ação placePhoto). */
+interface PlacesPhoto {
+  name?: string;
+  widthPx?: number;
+  heightPx?: number;
+  authorAttributions?: { displayName?: string; uri?: string; photoUri?: string }[];
+}
+
 interface PlacesPlace {
   id?: string;
   displayName?: { text?: string };
@@ -4481,6 +4677,7 @@ interface PlacesPlace {
   currentOpeningHours?: { openNow?: boolean };
   types?: string[];
   primaryType?: string;
+  photos?: PlacesPhoto[];
 }
 
 const PLACES_FIELD_MASK = "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel";
@@ -4795,6 +4992,171 @@ async function placesDetails(key: string, placeId: string): Promise<PlacesPlace 
   }
 }
 
+// ---------------------------------------------------------------------
+// PILOTO DE FOTOS DO PLACES (decisão do proprietário, 13/12/2026)
+//
+// As fotos do Google Places são conteúdo dos usuários do Google: pelos
+// termos do serviço, elas são EXIBIDAS através da API, com o crédito do
+// autor — nunca baixadas para um acervo próprio. Por isso a foto NÃO é
+// gravada em disco nem no banco: o servidor busca a mídia na hora com a
+// chave do proprietário (que nunca sai do servidor), devolve a imagem
+// embutida na resposta da ação (data URI) junto do nome do autor, e um
+// cache em memória com TTL evita repetir a chamada a cada exibição.
+// Escopo do piloto: só os destinos Touros ("tou") e Natal ("nat").
+// ---------------------------------------------------------------------
+
+/** Destinos do piloto de fotos — fora deles a ação placePhoto devolve
+ * null e os cartões ficam exatamente como são hoje. */
+const PHOTO_PILOT_DEST_IDS = new Set(["tou", "nat"]);
+
+interface PlacePhotoResult {
+  photo: string | null;
+  author: string | null;
+}
+
+const PLACE_PHOTO_TTL_MS = 6 * 60 * 60 * 1000; // foto encontrada: 6h
+const PLACE_PHOTO_MISS_TTL_MS = 30 * 60 * 1000; // sem foto/falha: 30 min
+const placePhotoCache = new Map<string, { result: PlacePhotoResult; expiresAt: number }>();
+const placePhotoInflight = new Map<string, Promise<PlacePhotoResult>>();
+
+/** Place Details (New) pedindo só as fotos do lugar. Retorna null quando
+ * a API recusa a chamada — a resolução então cai para a busca textual,
+ * como na recoleta de notas. */
+async function placesPlacePhotos(key: string, placeId: string): Promise<PlacesPhoto[] | null> {
+  try {
+    const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+      headers: {
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "photos",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { photos?: PlacesPhoto[] };
+    return data.photos ?? [];
+  } catch {
+    return null;
+  }
+}
+
+/** Text Search (New) pedindo id, nome e fotos: resolve a casa e já traz
+ * as fotos dela numa chamada só. Retorna null quando a API recusa. */
+async function placesTextSearchPhotos(key: string, query: string): Promise<PlacesPlace[] | null> {
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "places.id,places.displayName,places.photos",
+      },
+      body: JSON.stringify({
+        textQuery: query,
+        languageCode: "pt-BR",
+        regionCode: "BR",
+        maxResultCount: 5,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { places?: PlacesPlace[] };
+    return data.places ?? [];
+  } catch {
+    return null;
+  }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+const PLACE_PHOTO_MAX_WIDTH_PX = 800;
+const PLACE_PHOTO_MAX_BYTES = 2_000_000;
+
+/** Busca a mídia de uma foto do Places (servidor → Google) e a devolve
+ * como data URI: o cliente recebe a imagem pronta, sem URL do Google e
+ * sem a chave. A chave vai no parâmetro da chamada, como manda a
+ * documentação do Place Photos, e nunca sai do servidor. Retorna null em
+ * qualquer falha — ou se a imagem vier grande demais para trafegar na
+ * resposta de uma ação. */
+async function placesPhotoDataUri(key: string, photoName: string): Promise<string | null> {
+  try {
+    const url = `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=${PLACE_PHOTO_MAX_WIDTH_PX}&key=${encodeURIComponent(key)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > PLACE_PHOTO_MAX_BYTES) return null;
+    const contentType = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0]!.trim();
+    if (!contentType.startsWith("image/")) return null;
+    return `data:${contentType};base64,${bytesToBase64(bytes)}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve a primeira foto do Places de uma hospedagem/estabelecimento
+ * do piloto, com a atribuição do autor. A resolução segue a MESMA regra
+ * conservadora da recoleta de notas: o place id gravado na ficha quando
+ * ele existe; senão, busca textual aceita só com exatamente UM resultado
+ * casando pelo nome (zero ou ambíguo = sem foto, sem chute). */
+async function resolvePlacePhoto(db: Db, kind: "hotel" | "estab", id: number): Promise<PlacePhotoResult> {
+  const none: PlacePhotoResult = { photo: null, author: null };
+  const row =
+    kind === "hotel"
+      ? (await db.select().from(schema.hotels).where(eq(schema.hotels.id, id)))[0]
+      : (await db.select().from(schema.establishments).where(eq(schema.establishments.id, id)))[0];
+  if (!row || !PHOTO_PILOT_DEST_IDS.has(row.destId)) return none;
+  const key = await getSetting(db, "apikey_google_places");
+  if (!key) return none;
+
+  let photos: PlacesPhoto[] | null = null;
+  if (row.placesId) photos = await placesPlacePhotos(key, row.placesId);
+  if (photos === null) {
+    const dests = await db.select().from(schema.destinations);
+    const destName = dests.find((d) => d.id === row.destId)?.name ?? "";
+    const results = await placesTextSearchPhotos(key, `${row.name} ${destName}`.trim());
+    if (results === null) return none;
+    const matches = results.filter((p) => placesNameMatch(row.name, p.displayName?.text ?? ""));
+    if (matches.length !== 1) return none;
+    photos = matches[0]!.photos ?? [];
+  }
+  const first = photos.find((p) => typeof p.name === "string" && p.name.length > 0);
+  if (!first?.name) return none;
+  const photo = await placesPhotoDataUri(key, first.name);
+  if (!photo) return none;
+  const author = first.authorAttributions?.[0]?.displayName?.trim() || null;
+  return { photo, author };
+}
+
+/** A resolução com o cache em memória do piloto: acertos valem 6h,
+ * ausências/falhas 30 min (a casa pode ganhar foto — e uma falha de rede
+ * não pode condenar o cartão por 6h). Chamadas simultâneas para a mesma
+ * casa dividem a mesma promessa. Nada é persistido. */
+async function placePhotoCached(db: Db, kind: "hotel" | "estab", id: number): Promise<PlacePhotoResult> {
+  const cacheKey = `${kind}:${id}`;
+  const hit = placePhotoCache.get(cacheKey);
+  if (hit && hit.expiresAt > Date.now()) return hit.result;
+  const inflight = placePhotoInflight.get(cacheKey);
+  if (inflight) return inflight;
+  const promise = resolvePlacePhoto(db, kind, id)
+    .catch((): PlacePhotoResult => ({ photo: null, author: null }))
+    .then((result) => {
+      placePhotoCache.set(cacheKey, {
+        result,
+        expiresAt: Date.now() + (result.photo ? PLACE_PHOTO_TTL_MS : PLACE_PHOTO_MISS_TTL_MS),
+      });
+      placePhotoInflight.delete(cacheKey);
+      return result;
+    });
+  placePhotoInflight.set(cacheKey, promise);
+  return promise;
+}
+
 function normPlaceName(s: string): string {
   return s
     .toLowerCase()
@@ -5097,6 +5459,7 @@ export const Actions = {
         await loadRondonia(db);
         await loadTocantins(db);
         await loadAcre(db);
+        await loadRoraima(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -5936,6 +6299,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadAcre(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadRoraimaBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Roraima catalog of 12/12/2026 (Norte, macroregion 'norte' — the fourth Norte load): 4 NEW destinations (Boa Vista, Pacaraima, Tepequém/Amajari and Uiramutã/Monte Roraima) with 33 lodgings, 20 establishments and 25 tours/expeditions collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_roraima.md. The counts match the base's summary table exactly — no count divergence in this load. LOCKED FACTS from the base: the ascent of Monte Roraima is ONLY from the Venezuelan side (Paraitepuy), with a licensed Pemón guide mandatory (Inparques), prior authorization from PARNA/ICMBio and Inparques, and a VALID PASSPORT MANDATORY EVEN FOR BRAZILIANS (minimum 6-month validity per the operators) plus the international yellow-fever certificate; there is NO ascent trail from Brazil — the Brazilian side (5% of the massif per PlanetaEXO; under 10% per the ICMBio Management Plan) lies inside the National Park + Raposa Serra do Sol Indigenous Land, and Brazilian visitation happens ON THE PLATEAU after ascending via Venezuela (Mirante do Nascer do Sol, Mirante do Cotingo). Every expedition leaves Boa Vista → Pacaraima → Santa Elena de Uairén → 4×4 to Paraitepuy; standard format 10 days from Boa Vista (7 trekking days, 3 plateau nights), long format 12 days (9 trekking days, 5 plateau nights, Lago Gladys and the Brazilian side); status Dec/2026 OPERATING with published 2027 departures — reconfirm border and operation at each sale. The R$ 50/person 'PARNA fee' appears at ONE operator only (Clube Native) WITHOUT ICMBio confirmation and is recorded as an operator charge, never an official fee; no municipal visitor fee was located for Boa Vista or Pacaraima and Tepequém has no unified fee — all fee fields are zero, never invented. Tepequém is NOT a confirmed APA (no decree located; official: State Law 2.026/2024 heritage listing, enforced APPs and the Sesc RPPN) — no ficha claims an APA; 'Lagoa Verde' was not located as an attraction (real names: Cachoeira da Laje Verde and Lagoa do Paraíso). The Pacaraima–Santa Elena border was OPEN in the most recent sources (MigraSegura field check, 27/07/2026), the only regular Brazil–Venezuela road crossing, with a historical same-day closure on 03/01/2026 — registered ONLY as an access fact: no ficha promises a crossing or details migration requirements, and no official source with the document detail was captured (pendency). Uiramutã's supply is a real minimum (4 lodgings, only 2 confirmed restaurants — the 3–4 target was not filled for lack of confirmed houses); the Uiramutam Palace Hotel of Uiramutã is a distinct ficha from the Boa Vista namesake, existence to confirm; Urinduk and Waronkarem waterfalls are geotourism potential only, never a structured tour; indigenous-community visits (Kauwê) only with authorization and local accompaniment. Published rates: only 11 of 33 lodgings (Boa Vista 10 of 11 from guides/aggregators with wide side-by-side divergences — Aipana R$ 140 × 387 × 483–486, Roka R$ 218 × 450 × 500; Pacaraima 0 of 8; Tepequém 1 of 10, Pousada Tepequém from R$ 360 on the official site; Uiramutã 0 of 4). Foreign-currency values discarded WITHOUT conversion. Ratings always carry their review count (0–5 with count converted ×2 with the conversion declared; 0–10 without count enters with aval: null). WhatsApp ONLY where the source labels it — in this load: Ferrari Palace Hotel (Boa Vista), Estância Sesc Tepequém reception and Hotel e Pousada Urucá (Uiramutã). No establishment was confirmed CLOSED; no photos (RR_DEST_MEDIA empty) and no official priced menus (RR_MENUS empty) were collected; the collection hit the HTTP 429 rate limit in complementary rounds — the closed-date Places/Booking round is pendency nº 1. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. Guarded by the 'roraima_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadRoraima(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -6861,6 +7254,17 @@ export const Actions = {
         .slice(0, 10)
         .map(({ placesId: _placesId, lodging: _lodging, ...p }) => p);
       return { places };
+    },
+  }),
+
+  placePhoto: defineAction({
+    description:
+      "PILOT (owner decision, 13/12/2026): the first Google Places photo of one lodging or establishment in Touros or Natal, for the top of its card, with the photographer's name for the credit line ('Foto: {author} · via Google'). Places photos are Google users' content: under Google's terms they are DISPLAYED through the API with attribution — never downloaded into our own library — so the server fetches the photo media with the owner's server-side key (the key never reaches the client) and returns the image inline as a data URI; nothing is persisted (no image bytes on disk or in the database), and an in-memory TTL cache keeps repeat views from re-calling the API. Resolution mirrors the ratings recollection: the place id stored on the ficha when there is one (the 12/12/2026 recollection populated it), otherwise a text search accepted only with exactly one name-matching result. Outside the two pilot destinations, with no key configured, with no unique match or with no photos published, the answer is photo: null and the card renders exactly as before.",
+    request: z.object({ kind: z.enum(["hotel", "estab"]), id: z.number().int().positive() }),
+    response: z.object({ photo: z.string().nullable(), author: z.string().nullable() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      return placePhotoCached(db, args.kind, args.id);
     },
   }),
 
@@ -8345,6 +8749,7 @@ export const Actions = {
           ...RO_PENDENCIAS,
         ...TO_PENDENCIAS,
         ...AC_PENDENCIAS,
+        ...RR_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
