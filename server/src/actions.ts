@@ -39,6 +39,7 @@ import { MT_PENDENCIAS } from "./seed-mt";
 import { MS_PENDENCIAS } from "./seed-ms";
 import { RO_PENDENCIAS } from "./seed-ro";
 import { TO_PENDENCIAS } from "./seed-to";
+import { AC_PENDENCIAS } from "./seed-ac";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2113,6 +2114,7 @@ const MT_DEST_IDS = ["cgb", "lev", "cdg", "nob", "pcn", "cac", "bdg", "afl"] as 
 const MS_DEST_IDS = ["cgr", "ptp", "cor", "aqd", "mir", "bon", "jar", "bod"] as const;
 const RO_DEST_IDS = ["pvh", "gmi", "jip", "cco", "vha"] as const;
 const TO_DEST_IDS = ["pmw", "taq", "ntv", "mtr", "sfx", "pta"] as const;
+const AC_DEST_IDS = ["rbr", "xap", "brl", "czs", "asb"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -4227,6 +4229,164 @@ async function loadTocantins(db: Db): Promise<{
   return { loaded: true, destinations: TO_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+/**
+ * One-time INSERT-ONLY load of the Acre catalog collected
+ * 12/12/2026 (base_acre.md): 5 NEW destinations (Rio Branco,
+ * Xapuri, Brasiléia, Cruzeiro do Sul and Assis Brasil) with 40
+ * lodgings, 26 establishments and 29 tours. Two count
+ * divergences against the base's summary table are recorded in
+ * AC_PENDENCIAS: tours are 29, not 28, because the base itself
+ * orders the Museu dos Povos Acreanos (Rio Branco) into the
+ * load as a ready sellable ficha (it missed the count of 7 only
+ * by the target limit); establishments are 26, not 27, because
+ * Assis Brasil's 4th base ficha is the registry of houses in
+ * Iñapari (Peru) and Bolpebra (Bolivia) that the base expressly
+ * does NOT ficha (outside Brazil's perimeter; no crossing
+ * promised) — it enters as a pendency, not an establishment.
+ * LOCKED FACTS from the base: the Serra do Divisor National
+ * Park visitation is CONDITIONED — access via Mâncio Lima plus
+ * a ~8h boat ride on the Japiim/Moa rivers and PRIOR ICMBio
+ * (Cruzeiro do Sul) AUTHORIZATION; it is NOT a day trip nor a
+ * free visit, and the visitation runs through the packages of
+ * the 3 community lodges inside the park; the park entry fee
+ * was NOT found in this round, so no ficha states free entry or
+ * a value. The borders (Brasiléia–Cobija and Assis
+ * Brasil–Iñapari) are registered ONLY as physical access facts
+ * (the bridges exist and link the cities) — NO ficha promises a
+ * crossing or details migration/customs requirements, which
+ * this base deliberately did not verify in an official source.
+ * The Chico Mendes Extractive Reserve is NOT a free-access
+ * tour: visits only pre-arranged with ICMBio management and the
+ * local hosts (in Xapuri it enters only in the combined
+ * Seringal Cachoeira form; in Assis Brasil as a surroundings
+ * reference to validate, never a ready-to-sell tour). Xapuri is
+ * NOT a bus day trip from Rio Branco (~180–187 km / ~3h; the
+ * consulted bus arrived after museum hours) — the itinerary
+ * requires an overnight stay. The Acre timezone is UTC−5, 2h
+ * behind Brasília (Lei 12.876/2013). NO municipal/state visitor
+ * fee was located as in force for any of the 5 destinations —
+ * all fee fields are zero, never invented. Lodging rates: only
+ * 11 price citations in 40 lodgings, each with its caveat —
+ * Rio Branco 4 (3 Google Hotels snapshots of 18/11/2026 for
+ * 01–04/12/2026 plus Inácio via Expedia from a past date),
+ * Brasiléia 2 (Braz Hotel R$ 50 from the house's official
+ * Instagram; Palace R$ 150 from an aggregator-guide), Cruzeiro
+ * do Sul 5 (Swamy from a current aggregator search; Plinio, Spa
+ * Paraíso and Sesc ONLY from a JAN/2022 guide — old guide
+ * prices, NOT 2026 live rates, to revalidate), Xapuri 0 and
+ * Assis Brasil 0. Foreign-currency values were discarded
+ * WITHOUT conversion (the ibis Rio Branco € reference on
+ * Top3Hotels; the TripAdvisor € bands in Brasiléia). External
+ * ratings always carry their review count; 0–5 ratings with a
+ * count are converted ×2 with the conversion declared in
+ * fonteNota; 0–10 ratings published WITHOUT a count enter with
+ * aval: null and the warning in fonteNota; restaurant ratings
+ * whose VALUE the source did not display (Churrascaria do
+ * Gaúcho, 44 reviews; Naturalíssima, 21) enter rExt: null with
+ * the count recorded in fonteNota. WhatsApp is stored ONLY
+ * where the source labels the number as WhatsApp — in this
+ * whole load, only the Braz Hotel (Brasiléia), from the house's
+ * official post; the Serra do Divisor lodge phones published by
+ * Agência AC as contact/booking are NOT labeled WhatsApp and
+ * are not stored as such. Two Rio Branco restaurant fichas rest
+ * on a SINGLE WEAK SOURCE (AskLocals — Peixaria do Chef and
+ * Restaurante Sabor da Amazônia, the latter with an internal
+ * address divergence in the source itself) and enter as
+ * presence-to-verify with the caveat printed in the ficha. No
+ * establishment was confirmed CLOSED in this round (the
+ * Tardezinha closure is a social-media report, registered in
+ * AC_PENDENCIAS; Assis-SP results were discarded in block as a
+ * different city). The collection hit the search rate limit
+ * (HTTP 429) in the complementary rounds — the Places/Booking
+ * round in a closed date is mandatory before commercial use and
+ * is pendency nº 1. Guarded by the "acre_v1" settings marker;
+ * on a fresh seed the catalog is already in the SEED (see
+ * seed.ts) and the marker stays unset, exactly like the
+ * PR/SC/RS/GO+DF/MT/MS/RO/TO state loads.
+ */
+async function loadAcre(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "acre_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of AC_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "acre_v1", new Date().toISOString());
+  return { loaded: true, destinations: AC_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -4936,6 +5096,7 @@ export const Actions = {
         await loadMatoGrossoSul(db);
         await loadRondonia(db);
         await loadTocantins(db);
+        await loadAcre(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -5745,6 +5906,36 @@ export const Actions = {
     }> {
       const db = ctx.db<typeof schema>();
       const result = await loadTocantins(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
+  loadAcreBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the Acre catalog of 12/12/2026 (Norte, macroregion 'norte' — the third Norte load): 5 NEW destinations (Rio Branco, Xapuri, Brasiléia, Cruzeiro do Sul and Assis Brasil) with 40 lodgings, 26 establishments and 29 tours collected with source and date in ~/workspace/axis-travel/dados_reais_2027-02-12/base_acre.md. Two count divergences against the base's summary table are recorded in AC_PENDENCIAS: tours are 29, not 28, because the base itself orders the Museu dos Povos Acreanos (Rio Branco) into the load as a ready sellable ficha (it missed the count of 7 only by the target limit); establishments are 26, not 27, because Assis Brasil's 4th base ficha is the registry of houses in Iñapari (Peru) and Bolpebra (Bolivia) that the base expressly does NOT ficha (outside Brazil's perimeter; no crossing promised) — it enters as a pendency, not an establishment. LOCKED FACTS from the base: the Serra do Divisor National Park visitation is CONDITIONED — access via Mâncio Lima plus a ~8h boat ride on the Japiim/Moa rivers and PRIOR ICMBio (Cruzeiro do Sul) AUTHORIZATION; it is NOT a day trip nor a free visit, and visitation runs through the packages of the 3 community lodges inside the park (Pousada do Miro, Pousada do Edmilson, Pousada Canindé da Serra — phones published by Agência AC as contact/booking, NOT labeled WhatsApp); the park entry fee was NOT found in this round, so no ficha states free entry or a value. The borders (Brasiléia–Cobija via the Wilson Pinheiro bridge and Assis Brasil–Iñapari via the Ponte da Integração) are registered ONLY as physical access facts — NO ficha promises a crossing or details migration/customs requirements, which this base deliberately did not verify in an official source; the Wikipedia EN 'no formalities' claim was NOT adopted. The Chico Mendes Extractive Reserve is NOT a free-access tour: visits only pre-arranged with ICMBio management and the local hosts (in Xapuri only in the combined Seringal Cachoeira form; in Assis Brasil as a surroundings reference to validate, never a ready-to-sell tour). Xapuri is NOT a bus day trip from Rio Branco (~180–187 km / ~3h; the consulted bus arrived after museum hours) — the itinerary requires an overnight stay. The Acre timezone is UTC−5, 2h behind Brasília (Lei 12.876/2013); direct return flights leave at local dawn (02:05/02:10). The Rio Acre flood season (Jan–Mar; 14 m overflow level, exceeded in 2024, 2025 and Feb/2026) can close part of the Gameleira boardwalk and has closed the Casa de Chico Mendes before (Feb–Mar/2024). NO municipal/state visitor fee was located as in force for any of the 5 destinations — all fee fields are zero, never invented. Lodging rates: only 11 price citations in 40 lodgings, each with its caveat — Rio Branco 4 (Guapindaia R$ 217, Rede Andrade R$ 125 and Nobile R$ 354 from Google Hotels of 18/11/2026 for 01–04/12/2026, plus Inácio R$ 256 via Expedia from a PAST date, order-of-magnitude only), Brasiléia 2 (Braz Hotel R$ 50 from the house's official Instagram post of 08/12/2026 — the only house-channel rate of the city; Palace R$ 150 from an aggregator that warns its rates are a guide, not a live quote), Cruzeiro do Sul 5 (Swamy R$ 370 from a current Hoteis.com search, diverging from ~R$ 480 via ExploraAI/Booking, recorded side by side; Plinio R$ 90/160, Spa Paraíso R$ 179–229 and Sesc R$ 185–342 ONLY from a JAN/2022 guide — old guide prices, NOT 2026 live rates, to revalidate), Xapuri 0 of 5 and Assis Brasil 0 of 5 (the Além da Bagagem guide expressly found no verifiable current rate sample in Xapuri; 3 of Assis Brasil's 5 houses survive only on an old Mochileiros list and require existence revalidation before any sale). Foreign-currency values were discarded WITHOUT conversion (the ibis Rio Branco € reference on Top3Hotels; the TripAdvisor € bands in Brasiléia). External ratings always carry their review count; 0–5 ratings with a count are converted ×2 with the conversion declared in fonteNota; 0–10 ratings published WITHOUT a count enter with aval: null and the warning in fonteNota; restaurant ratings whose VALUE the source did not display (Churrascaria do Gaúcho, 44 reviews; Naturalíssima, 21) enter rExt: null with the count recorded in fonteNota. WhatsApp is stored ONLY where the source labels the number as WhatsApp — in this whole load, only the Braz Hotel (Brasiléia), from the house's official post. Two Rio Branco restaurant fichas rest on a SINGLE WEAK SOURCE (AskLocals — Peixaria do Chef and Restaurante Sabor da Amazônia, the latter with an internal address divergence in the source itself: Rua Marechal Deodoro, 320 × 'Rua Rio de Janeiro') and enter as presence-to-verify with the caveat printed in the ficha — their addresses/prices are NOT presented as confirmed. No establishment was confirmed CLOSED in this round (the Tardezinha closure is a social-media report; the Rio Branco geoglyphs of BR-317 are real UNESCO-indicative-list sites on private land with NO structured visitation and stay out of the sellable tours; Assis-SP results were discarded in block as a different city). The collection hit the search rate limit (HTTP 429) in the complementary rounds — no Places coordinates were captured for the Rio Branco/Xapuri front and most hotel phones/sites are missing; the complementary Places/Booking round in a closed date is mandatory before commercial use and is pendency nº 1. Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination, so owner edits survive. No photos were collected for AC (AC_DEST_MEDIA empty) and no official priced menus (AC_MENUS empty — the We Love Gastrobar kids dish price comes from a filmed visit report, not an official menu). Guarded by the 'acre_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadAcre(db);
       await applyEstabCoords(db);
       ctx.invalidateQueries();
       return { ok: true, ...result };
@@ -8153,6 +8344,7 @@ export const Actions = {
           ...MS_PENDENCIAS,
           ...RO_PENDENCIAS,
         ...TO_PENDENCIAS,
+        ...AC_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
