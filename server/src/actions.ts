@@ -45,6 +45,7 @@ import { PA_PENDENCIAS } from "./seed-pa";
 import { AP_PENDENCIAS } from "./seed-ap";
 import { AM_PENDENCIAS } from "./seed-am";
 import { RNSUL_PENDENCIAS } from "./seed-rn-sul";
+import { AR_PENDENCIAS } from "./seed-ar";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -197,7 +198,15 @@ const REGION_SCOPES: RegionScope[] = [
   { label: "Amazonas", micros: ["am-manaus"], aliases: ["amazonas", "am"] },
   { label: "Goiás", micros: ["go-chapada"], aliases: ["goias", "go"] },
   { label: "Rio Grande do Sul", micros: ["rs-gramado"], aliases: ["rio grande do sul", "rs", "serra gaucha"] },
-  { label: "Argentina", micros: ["ar-buenos"], aliases: ["argentina"] },
+  {
+    label: "Argentina",
+    micros: [
+      "ar-buenos", "ar-bariloche", "ar-villa-la-angostura", "ar-ushuaia",
+      "ar-el-calafate", "ar-mendoza", "ar-cordoba", "ar-salta",
+      "ar-puerto-iguazu", "ar-el-chalten", "ar-puerto-madryn",
+    ],
+    aliases: ["argentina"],
+  },
 ];
 
 // How clients name each destination (beyond the catalog name/search term).
@@ -215,6 +224,16 @@ const DEST_ALIASES: Record<string, string[]> = {
   nor: ["fernando de noronha", "noronha"],
   gra: ["gramado"],
   bue: ["buenos aires"],
+  bar: ["bariloche", "san carlos de bariloche"],
+  vla: ["villa la angostura", "angostura"],
+  ush: ["ushuaia"],
+  ecf: ["el calafate", "calafate", "perito moreno"],
+  mdz: ["mendoza"],
+  cor: ["cordoba"],
+  sal: ["salta"],
+  igr: ["puerto iguazu", "iguazu argentina", "cataratas do iguazu"],
+  elc: ["el chalten", "chalten", "fitz roy"],
+  pmy: ["puerto madryn", "madryn", "peninsula valdes", "valdes"],
   len: ["lencois maranhenses", "lencois", "barreirinhas"],
   rio: ["rio de janeiro", "rio"],
   cha: ["chapada dos veadeiros", "chapada", "alto paraiso de goias", "alto paraiso"],
@@ -605,9 +624,18 @@ const TOUR_NIGHTS_PER_TOUR = 2;
 interface CostOptions {
   includeTours: boolean;
   foodMode: "restaurantes" | "lanches";
-  // Preço médio dos passeios publicados do destino; null = nenhum passeio
-  // com preço publicado (estimativa impossível sem inventar preço).
+  // Preço médio POR PESSOA dos passeios publicados do destino; null =
+  // nenhum passeio com preço publicado (estimativa impossível sem
+  // inventar preço). Quem monta a média (searchTrip) já divide os
+  // preços "por veículo" pelo nº de pessoas — a base de preço da ficha
+  // (precoTipo) manda: veículo é um custo do grupo, não de cada um.
   toursAvg: number | null;
+  // Quantas pessoas viajam (1–8, padrão 2 — correção do proprietário,
+  // 13/12/2026). Afeta SÓ custos: a hospedagem é cobrada por QUARTO
+  // (hotelDia × diárias × ceil(pessoas/2) no total do grupo, dividido
+  // por pessoas no custo por pessoa) e o teto do modo orçamento é o
+  // total do grupo. NENHUMA nota lê este campo.
+  people: number;
 }
 
 interface AutoResult {
@@ -638,7 +666,7 @@ function autoCalc(
   transport: string,
   evRange: number,
   evConsumption: number,
-  opts: CostOptions = { includeTours: true, foodMode: "restaurantes", toursAvg: null },
+  opts: CostOptions = { includeTours: true, foodMode: "restaurantes", toursAvg: null, people: 2 },
 ): AutoResult {
   const airKm = havKm(origin, d);
   const useSnap = d.snap !== null && origin.id === "for";
@@ -708,7 +736,13 @@ function autoCalc(
 
   const tempo = mode === "voo" ? vooTempo : (terraTempo ?? vooTempo);
   const transp = mode === "voo" ? vooTransp : (terraTransp ?? vooTransp);
-  const hosp = (d.hotelDia ?? 300) * diarias;
+  // Hospedagem por QUARTO (correção do proprietário, 13/12/2026): o
+  // quarto dorme 2 — o total do grupo é hotelDia × diárias ×
+  // ceil(pessoas/2) e o custo por pessoa é esse total ÷ pessoas. Antes
+  // cada pessoa pagava a diária inteira (um casal pagava o quarto duas
+  // vezes). Com 1 pessoa, a diária cheia; com 2, metade para cada um.
+  const rooms = Math.ceil(opts.people / 2);
+  const hosp = Math.round(((d.hotelDia ?? 300) * diarias * rooms) / opts.people);
   const alimBase = (d.alimDia ?? 180) * diarias;
   const alim =
     opts.foodMode === "lanches" ? Math.round(alimBase * FOOD_SNACK_RATIO) : alimBase;
@@ -1392,6 +1426,12 @@ const tripResultSchema = z.object({
   carImpossible: z.boolean(),
   tempo: z.number(),
   custo: z.number(),
+  // Grupo (13/12/2026): quantas pessoas a pesquisa considerou e o custo
+  // TOTAL do grupo (custo por pessoa × pessoas). O teto do modo
+  // orçamento é o total do grupo; o sinal compara grupo × grupo. As
+  // NOTAS não dependem de `people` — só custos e sinal mudam.
+  people: z.number(),
+  custoGrupo: z.number(),
   transp: z.number(),
   hosp: z.number(),
   alim: z.number(),
@@ -1436,6 +1476,9 @@ const hotelSchema = z.object({
   name: z.string(),
   tipo: z.string().nullable(),
   diaria: z.number().nullable(),
+  // Published rate in a foreign currency, exactly as published
+  // (international catalog). Display-only; diaria stays null then.
+  diariaExt: z.string().nullable(),
   nota: z.number().nullable(),
   aval: z.number().nullable(),
   fonteNota: z.string().nullable(),
@@ -1466,6 +1509,9 @@ const tourSchema = z.object({
   tipo: z.string().nullable(),
   descricao: z.string().nullable(),
   preco: z.number().nullable(),
+  // Published price in a foreign currency, exactly as published
+  // (international catalog). Display-only; preco stays null then.
+  precoExt: z.string().nullable(),
   precoTipo: z.string(),
   duracao: z.string().nullable(),
   horarioSaida: z.string().nullable(),
@@ -1493,6 +1539,9 @@ const menuItemSchema = z.object({
   nome: z.string(),
   descricao: z.string().nullable(),
   preco: z.number().nullable(),
+  // Published price in a foreign currency, exactly as published
+  // (international catalog). Display-only; preco stays null then.
+  precoExt: z.string().nullable(),
   categoria: z.string().nullable(),
 });
 
@@ -1505,6 +1554,9 @@ const establishmentSchema = z.object({
   nAval: z.number().nullable(),
   fonteNota: z.string().nullable(),
   ticket: z.number().nullable(),
+  // Published average ticket in a foreign currency, exactly as published
+  // (international catalog). Display-only; ticket stays null then.
+  ticketExt: z.string().nullable(),
   site: z.string().nullable(),
   whats: z.string().nullable(),
   tel: z.string().nullable(),
@@ -1844,6 +1896,112 @@ async function fixBugaendrusToursContact(db: Db): Promise<{ fixed: boolean; ids:
   return { fixed: ids.length > 0, ids };
 }
 
+// ---------------------------------------------------------------------------
+// Correção ÚNICA de dado — remoção das menções a PARCELAMENTO dos textos
+// das fichas (correção do proprietário, 13/12/2026). A Axis Viaje não
+// vende nem financia nada: cada parte da viagem é paga direto a cada
+// estabelecimento, nas condições dele. Os textos de coleta de algumas
+// fichas citavam as condições de parcelamento PUBLICADAS pelas
+// operadoras ("ou 6× R$ 25", "10x de R$ 877,09 no cartão",
+// "parcelamento em até 6×") — verdade da fonte, mas lidos no cartão do
+// app viram promessa de pagamento da Axis. As cláusulas saem; os preços
+// à vista (PIX/dinheiro) ficam, intactos. Os seeds já nascem corrigidos;
+// esta passagem limpa as linhas que a produção já tinha (os loaders são
+// INSERT-only e nunca reescrevem texto de ficha existente).
+// Guardada pelo marcador "installment_texts_v1" em settings.
+const INSTALLMENT_TEXTS_KEY = "installment_texts_v1";
+
+const INSTALLMENT_FIXES: {
+  table: "tours" | "hotels";
+  name: string;
+  field: "fonte" | "inclui" | "pq";
+  from: string;
+  to: string;
+}[] = [
+  {
+    table: "tours",
+    name: "Circuito Canárias (lancha rápida privativa)",
+    field: "fonte",
+    from: "5 pessoas R$ 715 à vista (ou 6× R$ 137)",
+    to: "5 pessoas R$ 715 à vista",
+  },
+  {
+    table: "tours",
+    name: "Passeio dos Cavalos-Marinhos (charrete + canoa pelo mangue)",
+    field: "fonte",
+    from: "Compartilhado R$ 129/pessoa (ou 6× R$ 25); privativo R$ 200/veículo (ou 6× R$ 39)",
+    to: "Compartilhado R$ 129/pessoa; privativo R$ 200/veículo",
+  },
+  {
+    table: "tours",
+    name: "Revoada dos Guarás saindo de Barra Grande (com transfer ao Porto dos Tatus)",
+    field: "fonte",
+    from: "R$ 365/pessoa (ou 6× R$ 70)",
+    to: "R$ 365/pessoa",
+  },
+  {
+    table: "tours",
+    name: "Passeio Litoral Leste — Portinho, Atalaia, Coqueiro, Árvore Penteada, Maramar e Macapá",
+    field: "fonte",
+    from: "Compartilhado R$ 140/pessoa (ou 6× R$ 27)",
+    to: "Compartilhado R$ 140/pessoa",
+  },
+  {
+    table: "tours",
+    name: "Expedição Monte Roraima — 10 dias (formato padrão)",
+    field: "inclui",
+    from: "a partir de R$ 7.450 no PIX (10x de R$ 877,09 no cartão = R$ 8.770,90) — a ficha usa este primeiro valor",
+    to: "a partir de R$ 7.450 no PIX — a ficha usa este primeiro valor",
+  },
+  {
+    table: "tours",
+    name: "Expedição Monte Roraima — 12 dias (formato longo, Lago Gladys)",
+    field: "inclui",
+    from: "a partir de R$ 8.300 no PIX (10x de R$ 977,17 no cartão) — a ficha usa este primeiro valor",
+    to: "a partir de R$ 8.300 no PIX — a ficha usa este primeiro valor",
+  },
+  {
+    table: "hotels",
+    name: "Hotel Pantanal Mato Grosso",
+    field: "pq",
+    from: "(barco/cavalo/safári fotográfico sob consulta), com parcelamento em até 6× — PACOTE, não diária seca.",
+    to: "(barco/cavalo/safári fotográfico sob consulta) — PACOTE, não diária seca.",
+  },
+];
+
+async function fixInstallmentTexts(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, INSTALLMENT_TEXTS_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const ids: number[] = [];
+  for (const fix of INSTALLMENT_FIXES) {
+    if (fix.table === "tours") {
+      const rows = await db.select().from(schema.tours).where(eq(schema.tours.name, fix.name));
+      for (const row of rows) {
+        const current = fix.field === "fonte" ? row.fonte : row.inclui;
+        if (!current || !current.includes(fix.from)) continue;
+        const next = current.replace(fix.from, fix.to);
+        await db
+          .update(schema.tours)
+          .set(fix.field === "fonte" ? { fonte: next } : { inclui: next })
+          .where(eq(schema.tours.id, row.id));
+        ids.push(row.id);
+      }
+    } else {
+      const rows = await db.select().from(schema.hotels).where(eq(schema.hotels.name, fix.name));
+      for (const row of rows) {
+        if (!row.pq || !row.pq.includes(fix.from)) continue;
+        await db
+          .update(schema.hotels)
+          .set({ pq: row.pq.replace(fix.from, fix.to) })
+          .where(eq(schema.hotels.id, row.id));
+        ids.push(row.id);
+      }
+    }
+  }
+  await setSetting(db, INSTALLMENT_TEXTS_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
+}
+
 // Cover repair (11/12/2026): the cover img/alt of a destination are
 // seed-owned fields — the owner edits galleries through media, never the
 // cover — so a cover recorded wrong by an older seed is repaired to the
@@ -1906,6 +2064,7 @@ function publicTour(t: TourRow) {
     tipo: t.tipo,
     descricao: cleanPublicText(t.descricao),
     preco: t.preco,
+    precoExt: t.precoExt,
     precoTipo: t.precoTipo,
     duracao: t.duracao,
     horarioSaida: t.horarioSaida,
@@ -1942,6 +2101,7 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
     nome: m.nome,
     descricao: m.descricao,
     preco: m.preco,
+    precoExt: m.precoExt,
     categoria: m.categoria,
   }));
   const ressalvas: string[] = [];
@@ -1960,7 +2120,7 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
       `Nota baseada em ${e.nAval.toLocaleString("pt-BR")} avaliações — reputação tratada com cautela (a confiança cheia vem a partir de 150 avaliações).`,
     );
   if (menu.length === 0) ressalvas.push("Cardápio a confirmar com a casa — nenhum prato/preço publicado foi coletado para esta casa.");
-  else if (menu.every((m) => m.preco === null)) ressalvas.push("Pratos publicados sem preços — valores sob consulta com a casa.");
+  else if (menu.every((m) => m.preco === null && !m.precoExt)) ressalvas.push("Pratos publicados sem preços — valores sob consulta com a casa.");
   if (!e.site && !e.whats && !e.tel) ressalvas.push("Contato direto ainda não coletado para esta casa.");
   return {
     id: e.id,
@@ -1971,6 +2131,7 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
     nAval: e.nAval,
     fonteNota: e.fonteNota,
     ticket: e.ticket,
+    ticketExt: e.ticketExt,
     site: e.site,
     whats: e.whats,
     tel: e.tel,
@@ -2091,6 +2252,7 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
             nAval: e.nAval ?? null,
             fonteNota: e.fonteNota ?? null,
             ticket: e.ticket ?? null,
+            ticketExt: e.ticketExt ?? null,
             parceiro: e.parceiro ? 1 : 0,
             voucher: e.voucher ?? null,
             fluxo: e.fluxo ?? null,
@@ -2141,6 +2303,7 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
         tipo: t.tipo ?? null,
         descricao: t.descricao ?? null,
         preco: t.preco ?? null,
+        precoExt: t.precoExt ?? null,
         precoTipo: t.precoTipo ?? ("pessoa" as const),
         duracao: t.duracao ?? null,
         horarioSaida: t.horarioSaida ?? null,
@@ -2183,6 +2346,7 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
         nome: m.nome,
         descricao: m.descricao ?? null,
         preco: m.preco ?? null,
+        precoExt: m.precoExt ?? null,
         categoria: m.categoria ?? null,
         ordem: i,
       })),
@@ -2330,6 +2494,7 @@ const PA_DEST_IDS = ["bel", "mrj", "cmb", "stm", "alt", "sal", "alg", "bra"] as 
 const AP_DEST_IDS = ["mcp", "maz", "oia", "sdn"] as const;
 const AM_DEST_IDS = ["man", "pfg", "nai", "pin", "ita", "tef", "sgc"] as const;
 const RNSUL_DEST_IDS = ["baia-formosa", "barra-do-cunhau"] as const;
+const AR_DEST_IDS = ["bar", "vla", "ush", "ecf", "mdz", "cor", "sal", "igr", "elc", "pmy"] as const;
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -2368,6 +2533,7 @@ function seedHotelRow(destId: string, h: SeedHotel) {
     name: h.nome,
     tipo: h.tipo ?? null,
     diaria: h.diaria ?? null,
+    diariaExt: h.diariaExt ?? null,
     nota: h.nota ?? null,
     aval: h.aval ?? null,
     fonteNota: h.fonteNota ?? null,
@@ -2399,6 +2565,7 @@ function seedEstabRow(destId: string, e: SeedEstab) {
     nAval: e.nAval ?? null,
     fonteNota: e.fonteNota ?? null,
     ticket: e.ticket ?? null,
+    ticketExt: e.ticketExt ?? null,
     parceiro: e.parceiro ? 1 : 0,
     voucher: e.voucher ?? null,
     fluxo: e.fluxo ?? null,
@@ -2425,6 +2592,7 @@ function seedTourRow(destId: string, t: SeedTour) {
     tipo: t.tipo ?? null,
     descricao: t.descricao ?? null,
     preco: t.preco ?? null,
+    precoExt: t.precoExt ?? null,
     precoTipo: t.precoTipo ?? ("pessoa" as const),
     duracao: t.duracao ?? null,
     horarioSaida: t.horarioSaida ?? null,
@@ -5286,6 +5454,99 @@ async function loadRnLitoralSul(db: Db): Promise<{
   return { loaded: true, destinations: RNSUL_DEST_IDS.length, hotels, establishments, tours, menuItems };
 }
 
+// Argentina — carga internacional (seed-ar.ts): 10 destinos NOVOS, cada
+// um no seu micro "ar-*" (macro "internacional"), 253 fichas (113
+// hospedagens, 75 restaurantes, 65 passeios) + 28 itens de cardápio de
+// Córdoba. Preços SEMPRE na moeda publicada (ARS/US$) nos campos
+// diariaExt/ticketExt/precoExt/precoExt dos itens — os campos numéricos
+// em R$ ficam null e NADA é convertido; hotelDia/alimDia seguem o
+// precedente de Buenos Aires (derivações no cabeçalho de seed-ar.ts).
+// INSERT-ONLY com dedupe por nome normalizado, como as demais cargas.
+// Guarded by the "argentina_v1" settings marker.
+async function loadArgentina(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "argentina_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  let hotels = 0;
+  let establishments = 0;
+  let tours = 0;
+  let menuItems = 0;
+  for (const destId of AR_DEST_IDS) {
+    const seedDest = SEED.destinations.find((d) => d.id === destId);
+    if (seedDest) {
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, destId));
+      if (destRows.length === 0) {
+        await db.insert(schema.destinations).values(seedDestRow(seedDest));
+      }
+    }
+    const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+    const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+    const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+    for (const h of SEED.hotels[destId] ?? []) {
+      const key = normalizeName(h.nome);
+      if (seenHotels.has(key)) continue;
+      seenHotels.add(key);
+      hotelRows.push(seedHotelRow(destId, h));
+    }
+    if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+    hotels += hotelRows.length;
+
+    const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+    const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+    for (const e of SEED.establishments[destId] ?? []) {
+      const key = normalizeName(e.nome);
+      if (seenEstabs.has(key)) continue;
+      seenEstabs.add(key);
+      const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+      establishments += 1;
+      const menuSeed = SEED.menus[`${destId}|${e.nome}`] ?? [];
+      if (inserted && menuSeed.length > 0) {
+        await db.insert(schema.menuItems).values(
+          menuSeed.map((m, i) => ({
+            establishmentId: inserted.id,
+            nome: m.nome,
+            descricao: m.descricao ?? null,
+            preco: m.preco ?? null,
+            precoExt: m.precoExt ?? null,
+            categoria: m.categoria ?? null,
+            ordem: i,
+          })),
+        );
+        menuItems += menuSeed.length;
+      }
+    }
+
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+    const tourRows: ReturnType<typeof seedTourRow>[] = [];
+    for (const t of SEED.tours[destId] ?? []) {
+      const key = normalizeName(t.nome);
+      if (seenTours.has(key)) continue;
+      seenTours.add(key);
+      tourRows.push(seedTourRow(destId, t));
+    }
+    if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+    tours += tourRows.length;
+  }
+  await setSetting(db, "argentina_v1", new Date().toISOString());
+  return { loaded: true, destinations: AR_DEST_IDS.length, hotels, establishments, tours, menuItems };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -6264,6 +6525,7 @@ export const Actions = {
         await loadAmapa(db);
         await loadAmazonas(db);
         await loadRnLitoralSul(db);
+        await loadArgentina(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -6280,6 +6542,10 @@ export const Actions = {
         // sold directly by Pousada Bugaendrus — her name, voucher and
         // contact on the ficha. Guarded by its own settings marker.
         await fixBugaendrusToursContact(db);
+        // One-time data correction (owner, 13/12/2026): installment
+        // mentions come out of the ficha texts — Axis Viaje does not
+        // sell or finance anything. Guarded by its own settings marker.
+        await fixInstallmentTexts(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         await applySeedMedia(db);
@@ -6329,6 +6595,7 @@ export const Actions = {
           name: h.nome,
           tipo: h.tipo ?? null,
           diaria: h.diaria ?? null,
+          diariaExt: h.diariaExt ?? null,
           nota: h.nota ?? null,
           aval: h.aval ?? null,
           fonteNota: h.fonteNota ?? null,
@@ -6359,6 +6626,7 @@ export const Actions = {
           nAval: e.nAval ?? null,
           fonteNota: e.fonteNota ?? null,
           ticket: e.ticket ?? null,
+          ticketExt: e.ticketExt ?? null,
           parceiro: e.parceiro ? 1 : 0,
           voucher: e.voucher ?? null,
           fluxo: e.fluxo ?? null,
@@ -6388,8 +6656,16 @@ export const Actions = {
       await setSetting(db, "riodejaneiro_v1", new Date().toISOString());
       await setSetting(db, "expansao_rn_v1", new Date().toISOString());
       await db.insert(schema.destinations).values(destRows);
-      if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
-      if (estabRows.length > 0) await db.insert(schema.establishments).values(estabRows);
+      // Chunked inserts: the whole lodging catalog in ONE insert exceeds
+      // PostgreSQL's 65,534-parameter limit (3,072 rows × 22 fields) —
+      // the diaria_ext column of the international catalog (13/12/2026)
+      // was the field that pushed it over.
+      for (let i = 0; i < hotelRows.length; i += 500) {
+        await db.insert(schema.hotels).values(hotelRows.slice(i, i + 500));
+      }
+      for (let i = 0; i < estabRows.length; i += 500) {
+        await db.insert(schema.establishments).values(estabRows.slice(i, i + 500));
+      }
       // The fresh seed already contains the 179 new RN restaurants (they
       // were appended to SEED.establishments), but the base fichas do NOT
       // carry the 10 collected completions — so, unlike the state loads,
@@ -6409,6 +6685,10 @@ export const Actions = {
       // branch: on a fresh seed the fichas already carry the pousada as
       // seller, so this only records its marker.
       await fixBugaendrusToursContact(db);
+      // Same one-time installment-texts correction as the existing-db
+      // branch: on a fresh seed the ficha texts are already clean, so
+      // this only records its marker.
+      await fixInstallmentTexts(db);
       const loaded = await seedToursMenus(db);
       ctx.invalidateQueries();
       return {
@@ -7278,6 +7558,36 @@ export const Actions = {
     },
   }),
 
+  loadArgentinaBase: defineAction({
+    description:
+      "One-time INSERT-ONLY load of the ARGENTINA catalog of 13/12/2026 (seed-ar.ts) — the first international load: 10 NEW destinations, each in its own 'ar-*' micro under the 'internacional' macro (Bariloche 'bar', Villa La Angostura 'vla', Ushuaia 'ush', El Calafate 'ecf', Mendoza 'mdz', Córdoba 'cor', Salta 'sal', Puerto Iguazú 'igr', El Chaltén 'elc', Puerto Madryn 'pmy'), with 253 fichas (113 lodgings, 75 establishments, 65 tours) and 28 menu items (Córdoba only), collected with source and date in ~/workspace/axis-travel/dados_internacional/argentina/ (10 base files + RESUMO.md), AS AMENDED by RODADA-COMPLEMENTAR.md (fixed-date reference rates for Córdoba, Salta, Puerto Iguazú and Villa La Angostura — 39 of the 44 previously unpriced lodgings gained a labeled reference rate; still 'sob consulta': El Virrey, Hotel Solar de la Plaza, Hotel Jardín de Iguazú, Encanto del Río and Panoramic Grand). PRICES: always in the currency as published (ARS/US$, or a bare '$' exactly as published where the page shows only the symbol) in the display-only diariaExt/ticketExt/precoExt fields — the numeric R$ price fields stay null and NOTHING is ever converted. COST FIELDS follow the BUENOS AIRES precedent ('bue': hotelDia 231 = median of its published diarias, alimDia 260, vooBase 380, vooKm 0.42): each destination's hotelDia = the median of its published US$ diarias (base + complementary round) converted at PTAX US$ 1 = R$ 5,7407 (BCB, 11/12/2026 — the rate this project already uses) and rounded to the nearest R$ 10 — Bariloche 890, Villa La Angostura 980, Ushuaia 1.040, Mendoza 1.120, Córdoba 530, Salta 690, Puerto Iguazú 1.700, El Chaltén 1.150, Puerto Madryn 390; El Calafate has NO US$-denominated published diaria and takes the declared fallback parameter (median of the other nine = 980). alimDia = R$ 230 uniform, a DECLARED model parameter (≈US$ 40/day) — only 4 of 75 establishments have a published menu. Destination nota = mean of the rated lodging fichas (Buenos Aires/RN Sul convention): 8,9 / 9,2 / 9,3 / 9,4 / 8,7 / 9,1 / 9,2 / 9,3 / 9,2 / 8,8. Destination fees = 0: APN park fees are per-tour and live in the tour fichas; Bariloche's Ecotasa was DEROGATED (Ordenanza 3487-CM-25); Puerto Iguazú's ecotourism fee was NOT verified in an official source (AR_PENDENCIAS). snap is ABSENT in all 10 destinations on purpose: the engine's snap slot only fires for the Fortaleza (FOR) origin and NO FOR fare was read in this collection — the GRU fares read live in each destination's snapNote, never in a snap the engine would read as FOR's. LOCKED ALERTS carried in the fichas: Garganta del Diablo (Argentine side) CLOSED since Aug/2026 (the Luna Llena tour runs via Circuito Superior); Tren a las Nubes' foreigner tariff (ARS 252.000) was valid only until 07/12/2026 and sources indicate NO summer operation — never promise without reconfirming; Madryn whale season ends mid-December (orcas are Feb–Apr); APN foreigner/day park fees since 01/06/2026 (Res. 132/2026 and 157/2026): Iguazú ARS 60.000, Los Glaciares ARS 50.000, Tierra del Fuego ARS 40.000, Nahuel Huapi/Los Arrayanes ARS 35.000, Península Valdés ARS 50.000 (provincial Res. 40/2026); El Chaltén park entry is online-only since 21/10/2024; Cerro Catedral temporarily closed for maintenance until mid-Dec/2026; Córdoba's Jesús María (07–17/01/2027) and Cosquín (23–31/01/2027) festivals are JANUARY, never promised for December; Mendoza's Vendimia 2027 is 27/02–07/03/2027. Panoramic Grand Iguazú is reportedly CLOSED for renovation since Feb/2026 (iguazu.ar) — its ficha carries the alert and it is NOT presented as normally bookable. Menus: only Córdoba's 4 houses with prices published on the house's own channel entered (San Honorato, La Cova del Drac, Goulu, Ida); Doña Salta's menu was NOT loaded (its priced digital carta lives on a vercel.app domain — official channel unconfirmed) and El Charrúa's was NOT loaded (values published with NO currency symbol) — both in AR_PENDENCIAS. WhatsApp only where the source labels it (in the whole load: Bus Vitivinícola de Mendoza and Hostería Senderos in El Chaltén). No photos were collected (AR_DEST_MEDIA empty). Nothing is deleted or overwritten: a destination row is created only when absent and each ficha is inserted only when its normalized name is not already present in the destination. Guarded by the 'argentina_v1' settings marker.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      loaded: z.boolean(),
+      destinations: z.number(),
+      hotels: z.number(),
+      establishments: z.number(),
+      tours: z.number(),
+      menuItems: z.number(),
+    }),
+    async handler(ctx): Promise<{
+      ok: true;
+      loaded: boolean;
+      destinations: number;
+      hotels: number;
+      establishments: number;
+      tours: number;
+      menuItems: number;
+    }> {
+      const db = ctx.db<typeof schema>();
+      const result = await loadArgentina(db);
+      await applyEstabCoords(db);
+      ctx.invalidateQueries();
+      return { ok: true, ...result };
+    },
+  }),
+
   trackAccess: defineAction({
     description:
       "Counts one opening of the Axis Viaje app/site for the owner's aggregate statistics (accesses and conversion to signups). Stores only the timestamp — no personal data and no visitor identification.",
@@ -7469,7 +7779,7 @@ export const Actions = {
 
   searchTrip: defineAction({
     description:
-      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the chosen macroregion. Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. Records the search on the server for the owner.",
+      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the chosen macroregion. Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. People count (13/12/2026): 'people' (1–8, default 2) — in 'orcamento' mode the teto is the GROUP total and the budget signal compares group cost × group teto; lodging is charged per room (ceil(people/2) rooms) and vehicle-priced tours enter divided by people; the response carries people + custoGrupo per result. Notes are identical for any people count by construction. Records the search on the server for the owner.",
     request: z.object({
       token: z.string().max(200).nullable(),
       originId: z.string().max(20).nullable(),
@@ -7503,6 +7813,13 @@ export const Actions = {
       // alimentação em restaurantes (o comportamento de sempre).
       includeTours: z.boolean().optional(),
       foodMode: z.enum(["restaurantes", "lanches"]).optional(),
+      // Quantas pessoas viajam (13/12/2026): 1–8, padrão 2. No modo
+      // orçamento o `teto` é o TOTAL do grupo (o sinal compara o custo
+      // total do grupo com ele); no modo destino a resposta mostra o
+      // custo por pessoa E o total do grupo. Muda SÓ custos e o sinal —
+      // as notas (viagem, destino, mercado) são idênticas para qualquer
+      // nº de pessoas, por construção: calcScore nunca recebe `people`.
+      people: z.number().int().min(1).max(8).optional(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -7549,6 +7866,7 @@ export const Actions = {
       const tetoEff = args.teto ?? 0;
       const includeTours = args.includeTours ?? true;
       const foodMode = args.foodMode ?? "restaurantes";
+      const people = args.people ?? 2;
       // Resolve the origin: listed city, GPS coordinates, or free text geocoded server-side.
       let origin: { id: string | null; lat: number; lon: number } | null = null;
       let originUsed = args.originLabel;
@@ -7589,10 +7907,14 @@ export const Actions = {
       const rows = await db.select().from(schema.destinations);
       const dests = rows.map(destFromRow);
 
-      // Preço médio dos passeios PUBLICADOS por destino (para o "monte
-      // sua viagem"): média dos preços publicados (preco não nulo) dos
-      // passeios da base. Destino sem nenhum preço publicado fica fora do
-      // mapa — a estimativa dele é "sob consulta", nunca um valor inventado.
+      // Preço médio POR PESSOA dos passeios PUBLICADOS por destino (para
+      // o "monte sua viagem"): média dos preços publicados (preco não
+      // nulo) dos passeios da base, respeitando a base de preço de cada
+      // ficha — preço "por veículo" (precoTipo) é custo do GRUPO e entra
+      // dividido pelo nº de pessoas (correção do proprietário,
+      // 13/12/2026: um buggy de R$ 900 para até 4 pessoas não custa
+      // R$ 900 de cada um). Destino sem nenhum preço publicado fica fora
+      // do mapa — a estimativa dele é "sob consulta", nunca inventada.
       const tourRows = await db.select().from(schema.tours);
       const toursAvgByDest = new Map<string, number>();
       {
@@ -7600,7 +7922,7 @@ export const Actions = {
         for (const t of tourRows) {
           if (t.preco === null) continue;
           const a = acc.get(t.destId) ?? { sum: 0, n: 0 };
-          a.sum += t.preco;
+          a.sum += t.precoTipo === "veiculo" ? t.preco / people : t.preco;
           a.n += 1;
           acc.set(t.destId, a);
         }
@@ -7612,15 +7934,20 @@ export const Actions = {
         includeTours,
         foodMode,
         toursAvg: toursAvgByDest.get(destId) ?? null,
+        people,
       });
       // Sinal de orçamento: só existe no modo orçamento e com teto
       // informado — no modo destino não há chip, há o total discriminado.
+      // Desde 13/12/2026 o teto é o TOTAL DO GRUPO: a comparação é
+      // custo-do-grupo × teto-do-grupo (e o budgetOverBy sai em R$ do
+      // grupo). As faixas são as de sempre (folga ≤ 90% do teto).
       const budgetFor = (
-        custo: number,
+        custoPessoa: number,
       ): { budgetSignal: "folga" | "limite" | "acima" | null; budgetOverBy: number | null } => {
         if (searchMode !== "orcamento" || tetoEff <= 0) return { budgetSignal: null, budgetOverBy: null };
-        if (custo > tetoEff) return { budgetSignal: "acima", budgetOverBy: Math.round(custo - tetoEff) };
-        if (custo > 0.9 * tetoEff) return { budgetSignal: "limite", budgetOverBy: null };
+        const custoGrupo = custoPessoa * people;
+        if (custoGrupo > tetoEff) return { budgetSignal: "acima", budgetOverBy: Math.round(custoGrupo - tetoEff) };
+        if (custoGrupo > 0.9 * tetoEff) return { budgetSignal: "limite", budgetOverBy: null };
         return { budgetSignal: "folga", budgetOverBy: null };
       };
 
@@ -7830,7 +8157,11 @@ export const Actions = {
       const ranked = scopeDests
         .map((d) => {
           const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption, costOptsFor(d.id));
-          const score = calcScore(d, auto, tetoEff, args.motivation);
+          // O teto que o calcScore enxerga é o teto POR PESSOA (o teto
+          // digitado é o total do grupo) — a semântica interna do ip fica
+          // a de sempre; e, desde 13/12/2026, o orçamento nem entra na
+          // nota: ele só alimenta o sinal ao lado do selo.
+          const score = calcScore(d, auto, tetoEff / people, args.motivation);
           return { d, auto, score, inScope: true };
         })
         .sort((a, b) => b.score.iamx - a.score.iamx);
@@ -7863,7 +8194,7 @@ export const Actions = {
         )
         .map((d) => {
           const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption, costOptsFor(d.id));
-          const score = calcScore(d, auto, tetoEff, args.motivation);
+          const score = calcScore(d, auto, tetoEff / people, args.motivation);
           return { d, auto, score, inScope: false };
         })
         .sort((a, b) => b.score.iamx - a.score.iamx);
@@ -7923,6 +8254,8 @@ export const Actions = {
           carImpossible: auto.carImpossible,
           tempo: auto.tempo,
           custo: auto.custo,
+          people,
+          custoGrupo: auto.custo * people,
           transp: auto.transp,
           hosp: auto.hosp,
           alim: auto.alim,
@@ -8301,6 +8634,7 @@ export const Actions = {
             name: h.name,
             tipo: h.tipo,
             diaria: h.diaria,
+            diariaExt: h.diariaExt,
             nota: h.nota,
             aval: h.aval,
             fonteNota: h.fonteNota,
@@ -8740,6 +9074,7 @@ export const Actions = {
           id: z.number(),
           name: z.string(),
           diaria: z.number().nullable(),
+          diariaExt: z.string().nullable(),
           notaAxis: z.number().nullable(),
           site: z.string().nullable(),
           reserva: z.string().nullable(),
@@ -8822,6 +9157,7 @@ export const Actions = {
           nAval: e.nAval,
           fonteNota: e.fonteNota,
           ticket: e.ticket,
+          ticketExt: e.ticketExt,
           site: e.site,
           whats: e.whats,
           tel: e.tel,
@@ -8841,6 +9177,7 @@ export const Actions = {
             nome: m.nome,
             descricao: m.descricao,
             preco: m.preco,
+            precoExt: m.precoExt,
             categoria: m.categoria,
           })),
         }))
@@ -9023,6 +9360,7 @@ export const Actions = {
               id: chosenHotel.h.id,
               name: chosenHotel.h.name,
               diaria: chosenHotel.h.diaria,
+              diariaExt: chosenHotel.h.diariaExt,
               notaAxis: chosenHotel.notaAxis,
               site: chosenHotel.h.site,
               reserva: chosenHotel.h.reserva,
@@ -9685,6 +10023,7 @@ export const Actions = {
           tipo: e.tipo,
           fonteNota: e.fonteNota,
           ticket: e.ticket,
+          ticketExt: e.ticketExt,
           parceiro: e.parceiro === 1,
           voucher: e.voucher,
           site: e.site,
@@ -9706,6 +10045,7 @@ export const Actions = {
             nome: m.nome,
             descricao: m.descricao,
             preco: m.preco,
+            precoExt: m.precoExt,
             categoria: m.categoria,
           })),
           rExt: e.rExt,
@@ -9766,6 +10106,7 @@ export const Actions = {
         ...AP_PENDENCIAS,
         ...AM_PENDENCIAS,
         ...RNSUL_PENDENCIAS,
+        ...AR_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
