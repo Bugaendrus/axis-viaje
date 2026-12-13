@@ -1179,18 +1179,16 @@ export function GhostButton({
 }
 
 /**
- * Verdict pill. ALERTA reads "APROVADO COM RESERVA" everywhere (owner's
- * language). For the destination/house the client chose (`chosen`), even a
- * low score is presented as "APROVADO COM RESERVA" with the concrete
- * motives — the decision is theirs; the app never blocks or swaps it.
+ * Verdict pill. The seal follows the ruler faithfully (owner's decision,
+ * 13/12/2026): APROVADO ≥ 0,72 · ALERTA reads "APROVADO COM RESERVA"
+ * (0,50–0,72) · REJEITADO < 0,50 — in EVERY flow, including when the
+ * client chose the destination. The app still never blocks or swaps the
+ * chosen destination (it opens first, with the concrete motives); it
+ * just no longer softens the seal.
  */
-export function StatusPill({ status, chosen }: { status: string; chosen?: boolean }) {
+export function StatusPill({ status }: { status: string }) {
   const label =
-    status === "APROVADO"
-      ? "APROVADO"
-      : status === "ALERTA" || chosen
-        ? "APROVADO COM RESERVA"
-        : "REJEITADO";
+    status === "APROVADO" ? "APROVADO" : status === "ALERTA" ? "APROVADO COM RESERVA" : "REJEITADO";
   const color =
     label === "APROVADO" ? "var(--ok)" : label === "APROVADO COM RESERVA" ? "var(--warn)" : "var(--bad)";
   return (
