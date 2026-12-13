@@ -6100,6 +6100,17 @@ interface PlacesPlace {
   types?: string[];
   primaryType?: string;
   photos?: PlacesPhoto[];
+  // Só vem quando o field mask pede places.evChargeOptions (eletropostos):
+  // a agregação de conectores do ponto de recarga — tipo, potência máxima
+  // e quantidade por tipo. O Google NÃO publica isso para toda estação:
+  // campo ausente = a ficha não informa conectores, nunca se inventa.
+  evChargeOptions?: {
+    connectorAggregation?: {
+      type?: string;
+      maxChargeRateKw?: number;
+      count?: number;
+    }[];
+  };
 }
 
 const PLACES_FIELD_MASK = "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel";
@@ -6242,6 +6253,50 @@ async function placesSearchNearby(
         includedTypes: PLACES_NEARBY_TYPES,
         maxResultCount: 10,
         rankPreference: "DISTANCE",
+        languageCode: "pt-BR",
+        regionCode: "BR",
+        locationRestriction: {
+          circle: {
+            center: { latitude: center.lat, longitude: center.lon },
+            radius: radiusM,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { places?: PlacesPlace[] };
+    return data.places ?? [];
+  } catch {
+    return null;
+  }
+}
+
+const PLACES_EV_FIELD_MASK =
+  "places.id,places.displayName,places.formattedAddress,places.location,places.evChargeOptions";
+
+/** Nearby Search (New) só de eletropostos (tipo
+ * electric_vehicle_charging_station) num círculo ao redor do ponto.
+ * Usada pela ação routeChargingStations para amostrar o corredor da
+ * rota de carro elétrico. Retorna null quando a API recusa a chamada
+ * (chave inválida/sem cota/API não habilitada) — diferente de "sem
+ * resultados": quem chama trata os dois como "nada neste ponto". */
+async function placesSearchNearbyEvCharging(
+  key: string,
+  center: { lat: number; lon: number },
+  radiusM: number,
+): Promise<PlacesPlace[] | null> {
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": PLACES_EV_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        includedTypes: ["electric_vehicle_charging_station"],
+        maxResultCount: 20,
         languageCode: "pt-BR",
         regionCode: "BR",
         locationRestriction: {
@@ -6663,6 +6718,246 @@ async function placePhotoCached(db: Db, kind: "hotel" | "estab", id: number): Pr
       return result;
     });
   placePhotoInflight.set(cacheKey, promise);
+  return promise;
+}
+
+// ---------------------------------------------------------------------------
+// Eletropostos no corredor da rota (pedido do proprietário, 12/12/2026;
+// ação routeChargingStations): quando a viagem é de CARRO ELÉTRICO, a
+// seção da viagem mostra os pontos de recarga reais ao longo do caminho
+// para o viajante planejar as paradas. Fonte: Google Places (tipo
+// electric_vehicle_charging_station), com a MESMA chave do dono lida das
+// settings ("apikey_google_places") — a chave nunca sai do servidor.
+//
+// MÉTODO: a geometria da rota vem do OSRM (o mesmo serviço público que o
+// planRoute já usa, sem chave); sem resposta do OSRM, amostra-se sobre a
+// linha reta origem→destino. Sobre a polilinha, pontos a cada ~40 km
+// (teto de 28 amostras por corredor, para conter o custo da API) viram
+// buscas Nearby num raio de 15 km — os valores mais densos da faixa do
+// desenho aprovado (~40–60 km / ~10–15 km), para estreitar os vãos
+// entre os círculos vizinhos. Dedupe por place_id (ou nome+coords),
+// distância de cada estação = o km da polilinha no vértice mais próximo
+// dela ("a ~X km da origem"), ordenação por essa distância e teto de 12
+// estações. Conectores (evChargeOptions) só entram quando o Google os
+// publica para aquela estação — sem o campo, a estação aparece sem
+// conectores, nunca inventados.
+//
+// FAIL-SOFT: qualquer falha (OSRM, Places, rede) degrada para lista
+// vazia — a pesquisa e o cartão nunca dependem desta coleta. Cache em
+// memória: acertos 6h, vazios 30 min (mesma disciplina do placePhoto).
+
+interface EvConnector {
+  label: string;
+  count: number | null;
+  maxKw: number | null;
+}
+
+interface EvStation {
+  name: string;
+  endereco: string | null;
+  lat: number;
+  lng: number;
+  kmFromOrigin: number;
+  connectors: EvConnector[];
+}
+
+interface EvStationsResult {
+  routeKm: number | null;
+  stations: EvStation[];
+}
+
+const EV_CONNECTOR_LABELS: Record<string, string> = {
+  EV_CONNECTOR_TYPE_J1772: "Tipo 1 (J1772)",
+  EV_CONNECTOR_TYPE_TYPE_2: "Tipo 2",
+  EV_CONNECTOR_TYPE_CCS_COMBO_1: "CCS1",
+  EV_CONNECTOR_TYPE_CCS_COMBO_2: "CCS2",
+  EV_CONNECTOR_TYPE_CHADEMO: "CHAdeMO",
+  EV_CONNECTOR_TYPE_TESLA: "Tesla",
+  EV_CONNECTOR_TYPE_UNSPECIFIED_GB_T: "GB/T",
+  EV_CONNECTOR_TYPE_UNSPECIFIED_WALL_OUTLET: "Tomada comum",
+  EV_CONNECTOR_TYPE_OTHER: "Outro conector",
+  EV_CONNECTOR_TYPE_UNSPECIFIED: "Conector (tipo não informado)",
+};
+
+/** Conectores de uma estação a partir do evChargeOptions do Places:
+ * agrega entradas do mesmo tipo (soma quantidades, fica com a maior
+ * potência). Sem o campo na resposta, devolve [] — a estação é exibida
+ * sem conectores, sem inventar nada. */
+function evConnectorsOf(p: PlacesPlace): EvConnector[] {
+  const agg = p.evChargeOptions?.connectorAggregation ?? [];
+  const byLabel = new Map<string, EvConnector>();
+  for (const c of agg) {
+    const label = EV_CONNECTOR_LABELS[c.type ?? ""] ?? "Conector (tipo não informado)";
+    const count = typeof c.count === "number" && c.count > 0 ? c.count : null;
+    const maxKw = typeof c.maxChargeRateKw === "number" && c.maxChargeRateKw > 0 ? c.maxChargeRateKw : null;
+    const prev = byLabel.get(label);
+    if (!prev) {
+      byLabel.set(label, { label, count, maxKw });
+    } else {
+      byLabel.set(label, {
+        label,
+        count: prev.count !== null || count !== null ? (prev.count ?? 0) + (count ?? 0) : null,
+        maxKw: Math.max(prev.maxKw ?? 0, maxKw ?? 0) || null,
+      });
+    }
+  }
+  return [...byLabel.values()];
+}
+
+/** Geometria da rota de carro no OSRM (sem as manobras): a polilinha
+ * [lon, lat] do caminho real. Null quando o serviço não responde ou não
+ * há rota — quem chama cai para a linha reta. */
+async function osrmRouteGeometry(
+  origin: { lat: number; lon: number },
+  dest: { lat: number; lon: number },
+): Promise<[number, number][] | null> {
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${dest.lon},${dest.lat}?overview=full&geometries=geojson`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      code?: string;
+      routes?: { geometry?: { coordinates?: [number, number][] } }[];
+    };
+    const coords = data.routes?.[0]?.geometry?.coordinates;
+    return data.code === "Ok" && coords && coords.length > 1 ? coords : null;
+  } catch {
+    return null;
+  }
+}
+
+const EV_SAMPLE_SPACING_KM = 40;
+const EV_MAX_SAMPLES = 28;
+const EV_SEARCH_RADIUS_M = 15000;
+const EV_MAX_STATIONS = 12;
+
+/** Coleta os eletropostos do corredor origem→destino. Nunca lança:
+ * qualquer etapa que falhe devolve o que houver (ou a lista vazia). */
+async function collectRouteChargingStations(
+  key: string,
+  origin: { lat: number; lon: number },
+  dest: { lat: number; lon: number },
+): Promise<EvStationsResult> {
+  const coords =
+    (await osrmRouteGeometry(origin, dest)) ??
+    ([
+      [origin.lon, origin.lat],
+      [dest.lon, dest.lat],
+    ] as [number, number][]);
+  // Polilinha com o km acumulado de cada vértice (a partir da origem).
+  const line: { lat: number; lon: number; cumKm: number }[] = [];
+  let acc = 0;
+  for (let i = 0; i < coords.length; i++) {
+    const c = coords[i];
+    if (!c) continue;
+    const pt = { lat: c[1], lon: c[0] };
+    if (line.length > 0) {
+      const prev = line[line.length - 1];
+      if (prev) acc += havKm(prev, pt);
+    }
+    line.push({ ...pt, cumKm: acc });
+  }
+  if (line.length === 0) return { routeKm: null, stations: [] };
+  const totalKm = acc;
+  // Para o vértice mais próximo de cada estação, uma polilinha rala
+  // basta (vértices de rodovia ficam a dezenas de metros um do outro);
+  // o teto contém o custo do pareamento sem perder precisão útil.
+  const sparse =
+    line.length > 4000
+      ? line.filter((_, i) => i % Math.ceil(line.length / 4000) === 0 || i === line.length - 1)
+      : line;
+  // Pontos de amostragem: a cada ~40 km sobre a polilinha, do início ao
+  // fim do corredor (o fim entra sempre, para cobrir o destino).
+  const spacing = Math.max(EV_SAMPLE_SPACING_KM, totalKm / (EV_MAX_SAMPLES - 1));
+  const marks: number[] = [];
+  for (let d = 0; d < totalKm; d += spacing) marks.push(d);
+  marks.push(totalKm);
+  const samples: { lat: number; lon: number }[] = [];
+  let cursor = 0;
+  for (const mark of marks) {
+    while (cursor < line.length - 2) {
+      const next = line[cursor + 1];
+      if (!next || next.cumKm >= mark) break;
+      cursor++;
+    }
+    const a = line[cursor];
+    const b = line[Math.min(cursor + 1, line.length - 1)];
+    if (!a) continue;
+    if (!b || b.cumKm <= a.cumKm) {
+      samples.push({ lat: a.lat, lon: a.lon });
+    } else {
+      const t = (mark - a.cumKm) / (b.cumKm - a.cumKm);
+      samples.push({ lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t });
+    }
+  }
+  const batches = await Promise.all(
+    samples.map((s) => placesSearchNearbyEvCharging(key, s, EV_SEARCH_RADIUS_M)),
+  );
+  const byKey = new Map<string, EvStation>();
+  for (const batch of batches) {
+    for (const p of batch ?? []) {
+      const lat = p.location?.latitude;
+      const lng = p.location?.longitude;
+      const name = p.displayName?.text?.trim();
+      if (lat == null || lng == null || !name) continue;
+      const dedupeKey = p.id ?? `${name}|${lat.toFixed(4)}|${lng.toFixed(4)}`;
+      if (byKey.has(dedupeKey)) continue;
+      // Km da origem: o km da polilinha no vértice mais próximo da
+      // estação (a estação fica a até ~15 km da rota amostrada; o número
+      // é aproximado por construção e a interface o apresenta com "~").
+      let kmFromOrigin = totalKm;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (const v of sparse) {
+        const d = havKm(v, { lat, lon: lng });
+        if (d < bestDist) {
+          bestDist = d;
+          kmFromOrigin = v.cumKm;
+        }
+      }
+      byKey.set(dedupeKey, {
+        name,
+        endereco: p.formattedAddress?.trim() || null,
+        lat,
+        lng,
+        kmFromOrigin: Math.round(kmFromOrigin * 10) / 10,
+        connectors: evConnectorsOf(p),
+      });
+    }
+  }
+  const stations = [...byKey.values()]
+    .sort((a, b) => a.kmFromOrigin - b.kmFromOrigin)
+    .slice(0, EV_MAX_STATIONS);
+  return { routeKm: Math.round(totalKm * 10) / 10, stations };
+}
+
+const EV_STATIONS_TTL_MS = 6 * 60 * 60 * 1000;
+const EV_STATIONS_MISS_TTL_MS = 30 * 60 * 1000;
+const evStationsCache = new Map<string, { result: EvStationsResult; expiresAt: number }>();
+const evStationsInflight = new Map<string, Promise<EvStationsResult>>();
+
+/** A coleta com o cache em memória: corredores repetidos (o mesmo par
+ * origem→destino pesquisado de novo) não pagam a API outra vez. */
+function collectRouteChargingStationsCached(
+  key: string,
+  origin: { lat: number; lon: number },
+  dest: { lat: number; lon: number },
+): Promise<EvStationsResult> {
+  const cacheKey = `${origin.lat.toFixed(3)},${origin.lon.toFixed(3)}>${dest.lat.toFixed(3)},${dest.lon.toFixed(3)}`;
+  const hit = evStationsCache.get(cacheKey);
+  if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.result);
+  const inflight = evStationsInflight.get(cacheKey);
+  if (inflight) return inflight;
+  const promise = collectRouteChargingStations(key, origin, dest)
+    .catch((): EvStationsResult => ({ routeKm: null, stations: [] }))
+    .then((result) => {
+      evStationsCache.set(cacheKey, {
+        result,
+        expiresAt: Date.now() + (result.stations.length > 0 ? EV_STATIONS_TTL_MS : EV_STATIONS_MISS_TTL_MS),
+      });
+      evStationsInflight.delete(cacheKey);
+      return result;
+    });
+  evStationsInflight.set(cacheKey, promise);
   return promise;
 }
 
@@ -9137,6 +9432,74 @@ export const Actions = {
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       return placePhotoCached(db, args.kind, args.id);
+    },
+  }),
+
+  routeChargingStations: defineAction({
+    description:
+      "EV charging stations along the corridor of an electric-car trip (owner request, 12/12/2026): the client calls this lazily when it renders the trip section of a result whose mode is 'carro-eletrico', re-sending the same origin fields it sent to searchTrip plus the result's coordinates. The server resolves the origin exactly like searchTrip (listed city, GPS or server-side geocode), samples the OSRM road geometry (straight line as fallback) every ~40 km, queries Google Places Nearby for electric_vehicle_charging_station within ~15 km of each sample with the owner's server-side key (the key never reaches the client), dedupes by place id, sorts by route km from the origin and caps at 12 stations. Connector types/counts/power appear only when Places publishes evChargeOptions for that station — never invented. Fully fail-soft: no key returns an honest 'being prepared' notice; any API failure or empty corridor returns an empty list and the search/card are never affected.",
+    request: z.object({
+      originId: z.string().max(20).nullable(),
+      originLabel: z.string().trim().min(2).max(120),
+      originLat: z.number().min(-90).max(90).nullable(),
+      originLon: z.number().min(-180).max(180).nullable(),
+      destLat: z.number().min(-90).max(90),
+      destLon: z.number().min(-180).max(180),
+    }),
+    response: z.object({
+      aviso: z.string().nullable(),
+      routeKm: z.number().nullable(),
+      stations: z.array(
+        z.object({
+          name: z.string(),
+          endereco: z.string().nullable(),
+          lat: z.number(),
+          lng: z.number(),
+          kmFromOrigin: z.number(),
+          connectors: z.array(
+            z.object({
+              label: z.string(),
+              count: z.number().nullable(),
+              maxKw: z.number().nullable(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      // A origem se resolve como no searchTrip: cidade da lista,
+      // coordenadas de GPS, ou texto geocodificado no servidor.
+      let origin: { lat: number; lon: number } | null = null;
+      const listedOrigin = args.originId ? SEED.origins[args.originId] : undefined;
+      if (listedOrigin) {
+        origin = { lat: listedOrigin.lat, lon: listedOrigin.lon };
+      } else if (args.originLat !== null && args.originLon !== null) {
+        origin = { lat: args.originLat, lon: args.originLon };
+      } else if (!isHereExpression(args.originLabel)) {
+        const found = await nominatimSearch(args.originLabel).catch(() => null);
+        if (found) origin = { lat: found.lat, lon: found.lon };
+      }
+      if (!origin) return { aviso: null, routeKm: null, stations: [] };
+      const key = await getSetting(db, "apikey_google_places");
+      if (!key) {
+        return {
+          aviso:
+            "Os eletropostos do caminho estão sendo preparados pela equipe Axis Viaje e ainda não estão ativos. Por enquanto, planeje as paradas de recarga num aplicativo de rede de recarga antes de sair.",
+          routeKm: null,
+          stations: [],
+        };
+      }
+      try {
+        const { routeKm, stations } = await collectRouteChargingStationsCached(
+          key,
+          origin,
+          { lat: args.destLat, lon: args.destLon },
+        );
+        return { aviso: null, routeKm, stations };
+      } catch {
+        return { aviso: null, routeKm: null, stations: [] };
+      }
     },
   }),
 
