@@ -1709,6 +1709,61 @@ type EvOriginArgs = {
 };
 
 type EvStationsData = ApiResponse<typeof api, "routeChargingStations">;
+type NearbyEvStationsData = ApiResponse<typeof api, "nearbyChargingStations">;
+
+type EvConnectorView = { label: string; count: number | null; maxKw: number | null };
+
+function fmtEvKm(km: number): string {
+  return km.toLocaleString("pt-BR", { maximumFractionDigits: km < 10 ? 1 : 0 });
+}
+
+function evConnectorText(c: EvConnectorView): string {
+  return `${c.count ? `${c.count} × ` : ""}${c.label}${c.maxKw ? ` (até ${c.maxKw.toLocaleString("pt-BR")} kW)` : ""}`;
+}
+
+/** Linha de uma estação de recarga — a MESMA nas duas listas de
+ * eletropostos (a do caminho da rota e a de perto de você); muda só o
+ * texto da distância, que chega pronto em `distanceText`. */
+function EvStationRow({
+  name,
+  endereco,
+  lat,
+  lng,
+  distanceText,
+  connectors,
+}: {
+  name: string;
+  endereco: string | null;
+  lat: number;
+  lng: number;
+  distanceText: string;
+  connectors: EvConnectorView[];
+}) {
+  return (
+    <li className="text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-medium">{name}</span>
+        <span className="font-medium text-[var(--accent-2)]">{distanceText}</span>
+      </div>
+      {endereco && <p className="mt-0.5 text-[var(--dim)]">{endereco}</p>}
+      {connectors.length > 0 && (
+        <p className="mt-0.5 text-[var(--dim)]">{connectors.map(evConnectorText).join(" · ")}</p>
+      )}
+      <a
+        className="mt-1.5 inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-2)]"
+        href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`Guiar até ${name} no Google Maps`}
+      >
+        Guiar até lá
+      </a>
+    </li>
+  );
+}
+
+const EV_LIMITS_TEXT =
+  "Lista da base do Google, que pode estar incompleta — e o Google não informa se o carregador está livre ou funcionando agora. Confirme a parada no aplicativo da rede de recarga antes de sair.";
 
 function ChargingStationsSection({
   origin,
@@ -1736,11 +1791,6 @@ function ChargingStationsSection({
     };
   }, [origin, destLat, destLon]);
 
-  const fmtKm = (km: number) =>
-    km.toLocaleString("pt-BR", { maximumFractionDigits: km < 10 ? 1 : 0 });
-  const connectorText = (c: EvStationsData["stations"][number]["connectors"][number]) =>
-    `${c.count ? `${c.count} × ` : ""}${c.label}${c.maxKw ? ` (até ${c.maxKw.toLocaleString("pt-BR")} kW)` : ""}`;
-
   return (
     <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
       <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">ELETROPOSTOS NO CAMINHO</p>
@@ -1757,31 +1807,79 @@ function ChargingStationsSection({
         <>
           <ul className="space-y-3">
             {data.stations.map((s) => (
-              <li key={`${s.name}-${s.lat}-${s.lng}`} className="text-sm">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-medium">{s.name}</span>
-                  <span className="font-medium text-[var(--accent-2)]">a ~{fmtKm(s.kmFromOrigin)} km da origem</span>
-                </div>
-                {s.endereco && <p className="mt-0.5 text-[var(--dim)]">{s.endereco}</p>}
-                {s.connectors.length > 0 && (
-                  <p className="mt-0.5 text-[var(--dim)]">{s.connectors.map(connectorText).join(" · ")}</p>
-                )}
-                <a
-                  className="mt-1.5 inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-2)]"
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=driving`}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={`Guiar até ${s.name} no Google Maps`}
-                >
-                  Guiar até lá
-                </a>
-              </li>
+              <EvStationRow
+                key={`${s.name}-${s.lat}-${s.lng}`}
+                name={s.name}
+                endereco={s.endereco}
+                lat={s.lat}
+                lng={s.lng}
+                distanceText={`a ~${fmtEvKm(s.kmFromOrigin)} km da origem`}
+                connectors={s.connectors}
+              />
             ))}
           </ul>
-          <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
-            Lista da base do Google, que pode estar incompleta — e o Google não informa se o carregador está
-            livre ou funcionando agora. Confirme a parada no aplicativo da rede de recarga antes de sair.
-          </p>
+          <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{EV_LIMITS_TEXT}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Eletropostos perto de você (pedido do proprietário, 13/12/2026): no
+// "Ir agora", a pessoa busca os postos de recarga ao redor da posição
+// atual do GPS — mesmo no centro da cidade, sem viagem nenhuma. A lista
+// vem da ação preguiçosa nearbyChargingStations (Google Places no
+// servidor, raio urbano de ~10 km) e usa as mesmas linhas de estação da
+// seção do caminho; qualquer falha degrada para a linha honesta de
+// "nenhum encontrado" — o Ir agora nunca depende dela.
+
+function NearbyChargingStationsSection({ pos }: { pos: { lat: number; lon: number } }) {
+  const [data, setData] = useState<NearbyEvStationsData | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setData(null);
+    api
+      .nearbyChargingStations({ lat: pos.lat, lon: pos.lon })
+      .then((res) => {
+        if (alive) setData(res);
+      })
+      .catch(() => {
+        if (alive) setData({ aviso: null, stations: [] });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [pos.lat, pos.lon]);
+
+  return (
+    <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+      <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">ELETROPOSTOS PERTO DE VOCÊ</p>
+      {data === null ? (
+        <p className="text-sm text-[var(--dim)]">Procurando eletropostos perto de você…</p>
+      ) : data.aviso ? (
+        <p className="text-sm text-[var(--dim)]">{data.aviso}</p>
+      ) : data.stations.length === 0 ? (
+        <p className="text-sm text-[var(--dim)]">
+          Nenhum eletroposto encontrado por perto na base do Google. A cobertura pode estar incompleta:
+          vale procurar os postos de recarga num aplicativo de rede de recarga.
+        </p>
+      ) : (
+        <>
+          <ul className="space-y-3">
+            {data.stations.map((s) => (
+              <EvStationRow
+                key={`${s.name}-${s.lat}-${s.lng}`}
+                name={s.name}
+                endereco={s.endereco}
+                lat={s.lat}
+                lng={s.lng}
+                distanceText={`a ~${fmtEvKm(s.kmFromYou)} km de você`}
+                connectors={s.connectors}
+              />
+            ))}
+          </ul>
+          <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{EV_LIMITS_TEXT}</p>
         </>
       )}
     </div>
@@ -2667,6 +2765,11 @@ function RouteSection({
   const [gpsLabel, setGpsLabel] = useState<string | null>(null);
   const [gpsMsg, setGpsMsg] = useState<string | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
+  // "Eletropostos perto de mim" (pedido do proprietário, 13/12/2026): a
+  // posição usada é um retrato do GPS no momento do toque — a busca não
+  // fica re-pedindo a cada atualização da navegação.
+  const [evOpen, setEvOpen] = useState(false);
+  const [evPos, setEvPos] = useState<{ lat: number; lon: number } | null>(null);
   // Live navigation: watchPosition follows the client along the drawn route.
   const [navOn, setNavOn] = useState(false);
   const [navPos, setNavPos] = useState<{ lat: number; lon: number; speedKmh: number | null } | null>(null);
@@ -2800,6 +2903,24 @@ function RouteSection({
     setOriginText(label);
     setGpsMsg(`Você está em: ${label}. A rota sai daqui.`);
   };
+
+  // "Eletropostos perto de mim": com o GPS conhecido, a busca sai da
+  // posição atual; sem ele, primeiro localiza — e o tratamento de GPS
+  // negado é o mesmo do Ir agora (a mensagem padrão do locate explica).
+  const findNearbyCharging = () => {
+    setEvOpen(true);
+    if (gps) {
+      setEvPos({ lat: gps.lat, lon: gps.lon });
+    } else {
+      locate();
+    }
+  };
+
+  // Se a localização chegou depois do toque (o locate acima), a busca
+  // usa a posição assim que ela existir.
+  useEffect(() => {
+    if (evOpen && gps && !evPos) setEvPos({ lat: gps.lat, lon: gps.lon });
+  }, [evOpen, gps, evPos]);
 
   // "Ir agora" from a restaurant/tour card: destination prefilled here; if
   // the GPS position is already known the route draws immediately, otherwise
@@ -2989,6 +3110,14 @@ function RouteSection({
       <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <GoldButton onClick={locate}>Atualizar minha localização</GoldButton>
+          <button
+            type="button"
+            onClick={findNearbyCharging}
+            className="btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-2)]"
+            aria-label="Buscar eletropostos perto de mim"
+          >
+            Eletropostos perto de mim
+          </button>
           {gpsLabel && <span className="text-sm text-[var(--dim)]">{gpsLabel}</span>}
         </div>
         {gpsMsg && <p className="mb-3 text-sm text-[var(--dim)]">{gpsMsg}</p>}
@@ -2997,6 +3126,20 @@ function RouteSection({
             <PlaceSwitcher candidates={placeHere.candidates} current={placeHere.place} onPick={pickPlace} />
           </div>
         )}
+        {evOpen &&
+          (evPos ? (
+            <div className="mb-3">
+              <NearbyChargingStationsSection pos={evPos} />
+            </div>
+          ) : (
+            <div className="mb-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+              <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">ELETROPOSTOS PERTO DE VOCÊ</p>
+              <p className="text-sm text-[var(--dim)]">
+                Para mostrar os eletropostos perto de você, preciso da sua localização: toque em “Atualizar
+                minha localização” e permita o acesso quando o aparelho perguntar.
+              </p>
+            </div>
+          ))}
         <form
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
