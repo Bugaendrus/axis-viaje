@@ -43,7 +43,17 @@ function openUrl(url: string) {
 }
 
 function precoLabel(t: Tour): string {
-  if (t.preco === null) return "Preço sob consulta com a operadora";
+  // Preço em moeda estrangeira (catálogo internacional): aparece SEMPRE
+  // com a moeda, exatamente como publicado — nunca um número puro que
+  // pareça R$.
+  if (t.preco === null) {
+    if (t.precoExt) {
+      if (t.precoTipo === "veiculo") return `${t.precoExt} por veículo`;
+      if (t.precoTipo === "entrada") return `${t.precoExt} por pessoa (entrada)`;
+      return `${t.precoExt} por pessoa`;
+    }
+    return "Preço sob consulta com a operadora";
+  }
   if (t.precoTipo === "veiculo") return `${fmtBRL(t.preco)} por veículo`;
   if (t.precoTipo === "entrada") return `${fmtBRL(t.preco)} por pessoa (entrada)`;
   return `${fmtBRL(t.preco)} por pessoa`;
@@ -458,7 +468,7 @@ function RestaurantCard({
           </h3>
           <p className="text-sm text-[var(--dim)]">
             {estab.tipo}
-            {estab.ticket !== null ? ` · ticket médio ${fmtBRL(estab.ticket)}` : " · ticket a confirmar"}
+            {estab.ticket !== null ? ` · ticket médio ${fmtBRL(estab.ticket)}` : estab.ticketExt ? ` · ticket médio ${estab.ticketExt}` : " · ticket a confirmar"}
           </p>
           {estab.distanceKm !== undefined && (
             <p className="text-sm font-medium text-[var(--accent-2)]">
@@ -539,7 +549,7 @@ function RestaurantCard({
                               {m.descricao && <span className="block text-xs text-[var(--dim)]">{m.descricao}</span>}
                             </span>
                             <span className="shrink-0 font-medium text-[var(--accent-2)]">
-                              {m.preco !== null ? fmtBRL(m.preco) : "sob consulta"}
+                              {m.preco !== null ? fmtBRL(m.preco) : m.precoExt ? m.precoExt : "sob consulta"}
                             </span>
                           </li>
                         ))}
@@ -990,6 +1000,7 @@ export function ItinerarySection({
   motivation,
   profile,
   teto,
+  initialPeople,
   hotels,
   pinnedHotelId,
   token,
@@ -1000,11 +1011,14 @@ export function ItinerarySection({
   motivation: string;
   profile: string;
   teto: number;
+  // Nº de pessoas vindo do formulário de pesquisa (13/12/2026): o
+  // roteiro já nasce com ele; a pessoa ainda pode trocar aqui dentro.
+  initialPeople?: number;
   hotels: Hotel[];
   pinnedHotelId: number | null;
   token: string | null;
 }) {
-  const [people, setPeople] = useState("2");
+  const [people, setPeople] = useState(String(initialPeople ?? 2));
   const [startDate, setStartDate] = useState("");
   const [hotelId, setHotelId] = useState<string>(pinnedHotelId ? String(pinnedHotelId) : "");
   const [data, setData] = useState<Itinerary | null>(null);
@@ -1042,7 +1056,10 @@ export function ItinerarySection({
   });
 
   const diaria = data?.hotel?.diaria ?? null;
-  const hotelTotal = diaria !== null && data ? diaria * data.nights : null;
+  // Hospedagem por QUARTO (mesma convenção da pesquisa, 13/12/2026): um
+  // quarto para cada 2 pessoas — o total é diária × noites × quartos.
+  const hotelRooms = Math.ceil(peopleNum / 2);
+  const hotelTotal = diaria !== null && data ? diaria * data.nights * hotelRooms : null;
   const itemsTotal = items.reduce((a, i) => a + (i.cost ?? 0), 0);
   const total = (hotelTotal ?? 0) + itemsTotal;
   const tetoTotal = data?.tetoTotal ?? teto * peopleNum;
@@ -1276,7 +1293,7 @@ export function ItinerarySection({
             {hotels.slice(0, 30).map((h) => (
               <option key={h.id} value={h.id}>
                 {h.name}
-                {h.diaria !== null ? ` — ${fmtBRL(h.diaria)}/diária` : ""}
+                {h.diaria !== null ? ` — ${fmtBRL(h.diaria)}/diária` : h.diariaExt ? ` — ${h.diariaExt}/diária` : ""}
               </option>
             ))}
           </select>
@@ -1299,7 +1316,13 @@ export function ItinerarySection({
                 <h3 className="font-display text-xl font-semibold">{data.hotel.name}</h3>
                 <p className="text-sm text-[var(--dim)]">
                   Nota AXIS {data.hotel.notaAxis !== null ? data.hotel.notaAxis.toFixed(1) : "em coleta"} ·{" "}
-                  {diaria !== null ? `${fmtBRL(diaria)} × ${data.nights} diárias = ${fmtBRL(hotelTotal)}` : "diária a confirmar com a casa"}
+                  {diaria !== null
+                    ? hotelRooms > 1
+                      ? `${fmtBRL(diaria)} × ${data.nights} diárias × ${hotelRooms} quartos = ${fmtBRL(hotelTotal)}`
+                      : `${fmtBRL(diaria)} × ${data.nights} diárias = ${fmtBRL(hotelTotal)}`
+                    : data.hotel.diariaExt
+                      ? `diária ${data.hotel.diariaExt} — total a confirmar com a casa`
+                      : "diária a confirmar com a casa"}
                 </p>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -1366,7 +1389,7 @@ export function ItinerarySection({
                                 {data.restaurantPool.map((r) => (
                                   <option key={r.id} value={`restaurante:${r.id}`}>
                                     {r.name}
-                                    {r.ticket !== null ? ` — ticket ${fmtBRL(r.ticket)}` : ""}
+                                    {r.ticket !== null ? ` — ticket ${fmtBRL(r.ticket)}` : r.ticketExt ? ` — ticket ${r.ticketExt}` : ""}
                                   </option>
                                 ))}
                               </optgroup>
