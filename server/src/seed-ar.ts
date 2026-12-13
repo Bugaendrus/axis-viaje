@@ -59,12 +59,21 @@
 //   reforma desde fev/2026 (rodada complementar) — não é apresentado como
 //   reservável normalmente.
 // Loader: loadArgentina em actions.ts (marcador argentina_v1, INSERT-only).
+// CORREÇÃO DE IDs (13/12/2026): a carga original usou "bar" (Bariloche),
+// "cor" (Córdoba) e "sal" (Salta) — ids que JÁ eram de Barra dos
+// Coqueiros/SE, Corumbá/MS e Salinópolis/PA. Como os loaders são
+// INSERT-only, os 3 destinos argentinos nunca foram criados e as fichas
+// deles caíram DENTRO dos destinos brasileiros. Os ids definitivos são
+// "brc" (Bariloche), "cba" (Córdoba) e "sla" (Salta) — conferidos como
+// livres em todo o catálogo. A limpeza das fichas já inseridas nos
+// destinos brasileiros é da correção guardada fixArgentinaIds
+// (marcador argentina_ids_fix_v1) em actions.ts.
 
 import type { SeedDest, SeedEstab, SeedHotel, SeedMedia, SeedMenuItem, SeedTour } from "./seed";
 
 export const AR_DESTINATIONS: SeedDest[] = [
   {
-    id: "bar",
+    id: "brc",
     nome: "Bariloche (AR)",
     micro: "ar-bariloche",
     lat: -41.1335,
@@ -169,7 +178,7 @@ export const AR_DESTINATIONS: SeedDest[] = [
     transferH: 0.3
   },
   {
-    id: "cor",
+    id: "cba",
     nome: "Córdoba (AR)",
     micro: "ar-cordoba",
     lat: -31.42,
@@ -190,7 +199,7 @@ export const AR_DESTINATIONS: SeedDest[] = [
     transferH: 0.5
   },
   {
-    id: "sal",
+    id: "sla",
     nome: "Salta (AR)",
     micro: "ar-salta",
     lat: -24.788,
@@ -276,7 +285,7 @@ export const AR_DESTINATIONS: SeedDest[] = [
 ];
 
 export const AR_HOTELS: Record<string, SeedHotel[]> = {
-  bar: [
+  brc: [
     {
       nome: "Llao Llao Resort, Golf & Spa",
       diariaExt: "US$ 155",
@@ -951,7 +960,7 @@ export const AR_HOTELS: Record<string, SeedHotel[]> = {
       pq: "Resort de vinhedo de altitude aos pés dos Andes; combinar com 1–2 noites, não com bate-volta diário."
     },
   ],
-  cor: [
+  cba: [
     {
       nome: "NH Córdoba Urbano",
       tipo: "hotel urbano de rede",
@@ -1073,7 +1082,7 @@ export const AR_HOTELS: Record<string, SeedHotel[]> = {
       pq: "Opção de centro norte junto ao rio e ao Mercado Norte; ficha de presença a completar (contato) antes de uso comercial."
     },
   ],
-  sal: [
+  sla: [
     {
       nome: "Hotel Alejandro I",
       tipo: "hotel 5★ urbano",
@@ -1557,7 +1566,7 @@ export const AR_HOTELS: Record<string, SeedHotel[]> = {
 };
 
 export const AR_ESTABLISHMENTS: Record<string, SeedEstab[]> = {
-  bar: [
+  brc: [
     {
       nome: "Alto el Fuego",
       rExt: 4.7,
@@ -2022,7 +2031,7 @@ export const AR_ESTABLISHMENTS: Record<string, SeedEstab[]> = {
       pq: "Almoço de bodega centenária (Lagarde, 1897) com horta própria — reservar junto com o dia de Luján."
     },
   ],
-  cor: [
+  cba: [
     {
       nome: "El Papagayo",
       tipo: "cozinha de autor (menu degustação, salão mínimo)",
@@ -2110,7 +2119,7 @@ export const AR_ESTABLISHMENTS: Record<string, SeedEstab[]> = {
       pq: "Opção de noite na zona norte, para quem se hospeda/for jantar pelo Cerro/Villa Belgrano."
     },
   ],
-  sal: [
+  sla: [
     {
       nome: "Doña Salta",
       tipo: "cozinha regional salteña (empanadas, locro, tamales, humita)",
@@ -2380,7 +2389,7 @@ export const AR_ESTABLISHMENTS: Record<string, SeedEstab[]> = {
 };
 
 export const AR_TOURS: Record<string, SeedTour[]> = {
-  bar: [
+  brc: [
     {
       nome: "Circuito Chico (excursão terrestre)",
       tipo: "terrestre panorâmico",
@@ -2766,7 +2775,7 @@ export const AR_TOURS: Record<string, SeedTour[]> = {
       pq: "Salentein, Zuccardi Piedra Infinita e Andeluna com os Andes de parede de fundo: é o dia \"uau\" do vinho — e o mais distante; não combinar com outra região no mesmo dia."
     },
   ],
-  cor: [
+  cba: [
     {
       nome: "Manzana Jesuítica e Museo Histórico UNC (UNESCO) — Centro",
       tipo: "patrimônio UNESCO (bem nº 995, inscrito em 2000, critérios ii e iv) / museu universitário",
@@ -2838,7 +2847,7 @@ export const AR_TOURS: Record<string, SeedTour[]> = {
       pq: "Fecha o arco jesuítico da viagem: a Manzana urbana na capital e a estância produtiva a 35 km, no mesmo ingresso de história."
     },
   ],
-  sal: [
+  sla: [
     {
       nome: "Tren a las Nubes — Bus-Tren-Bus (Salta → San Antonio de los Cobres → Viaducto La Polvorilla)",
       tipo: "excursão ferroviária de altitude (dia inteiro)",
@@ -3200,7 +3209,7 @@ export const AR_TOURS: Record<string, SeedTour[]> = {
 };
 
 export const AR_MENUS: Record<string, { estabNome: string; items: SeedMenuItem[] }[]> = {
-  cor: [
+  cba: [
     { estabNome: "San Honorato", items: [
       { nome: "Corazón de Alcaucil", precoExt: "$ 18.300" },
       { nome: "Carpaccio de ojo de bife", precoExt: "$ 20.000" },
