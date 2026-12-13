@@ -30,6 +30,7 @@ import { MS_DEST_MEDIA, MS_DESTINATIONS, MS_ESTABLISHMENTS, MS_ESTABLISHMENTS_2,
 import { RO_DEST_MEDIA, RO_DESTINATIONS, RO_ESTABLISHMENTS, RO_ESTABLISHMENTS_2, RO_HOTELS, RO_HOTELS_2, RO_HOTELS_3, RO_MENUS, RO_TOURS, RO_TOURS_2 } from "./seed-ro";
 import { TO_DEST_MEDIA, TO_DESTINATIONS, TO_ESTABLISHMENTS, TO_ESTABLISHMENTS_2, TO_HOTELS, TO_HOTELS_2, TO_HOTELS_3, TO_MENUS, TO_TOURS, TO_TOURS_2 } from "./seed-to";
 import { AC_DEST_MEDIA, AC_DESTINATIONS, AC_ESTABLISHMENTS, AC_ESTABLISHMENTS_2, AC_HOTELS, AC_HOTELS_2, AC_HOTELS_3, AC_MENUS, AC_TOURS, AC_TOURS_2 } from "./seed-ac";
+import { RR_DEST_MEDIA, RR_DESTINATIONS, RR_ESTABLISHMENTS, RR_HOTELS, RR_HOTELS_2, RR_MENUS, RR_TOURS, RR_TOURS_2 } from "./seed-rr";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4501,6 +4502,44 @@ SEED.microMacro["ac-xapuri"] = "norte";
 SEED.microMacro["ac-brasileia"] = "norte";
 SEED.microMacro["ac-cruzeiro"] = "norte";
 SEED.microMacro["ac-assis"] = "norte";
+
+// ── RORAIMA (seed-rr.ts) ────────────────────────────────────────
+// Carga real de 12/12/2026 (base_roraima.md): 4 destinos, 33
+// hospedagens, 20 restaurantes e 25 passeios/expedições. A
+// QUARTA carga do Norte (macro "norte"). FATOS TRAVADOS:
+// Monte Roraima — a subida é SOMENTE pelo lado venezuelano
+// (Paraitepuy), com guia pemón licenciado obrigatório,
+// autorizações ICMBio + Inparques e PASSAPORTE válido
+// obrigatório INCLUSIVE para brasileiros; NÃO há trilha de
+// subida pelo Brasil e a visitação brasileira é no platô,
+// depois de subir pela Venezuela. A "taxa do PARNA" de R$ 50
+// é valor de UMA operadora, sem confirmação no ICMBio —
+// nenhuma taxa lançada. Tepequém NÃO é APA confirmada (Lei
+// Estadual 2.026/2024, APPs e RPPN do Sesc) e não tem taxa
+// unificada. Fronteira Pacaraima–Santa Elena só como fato de
+// acesso — sem promessa de travessia nem detalhe migratório.
+// Uiramutã tem oferta mínima real (4 hospedagens, 2
+// restaurantes). Sem fotos coletadas para RR.
+for (const dest of RR_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, RR_HOTELS, RR_HOTELS_2);
+Object.assign(SEED.establishments, RR_ESTABLISHMENTS);
+Object.assign(SEED.tours, RR_TOURS, RR_TOURS_2);
+for (const [destId, groups] of Object.entries(RR_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, RR_DEST_MEDIA);
+SEED.microLabels["rr-boavista"] = "Roraima — Boa Vista";
+SEED.microLabels["rr-pacaraima"] = "Roraima — Pacaraima";
+SEED.microLabels["rr-tepequem"] = "Roraima — Tepequém (Amajari)";
+SEED.microLabels["rr-uiramuta"] = "Roraima — Uiramutã (Monte Roraima)";
+SEED.microMacro["rr-boavista"] = "norte";
+SEED.microMacro["rr-pacaraima"] = "norte";
+SEED.microMacro["rr-tepequem"] = "norte";
+SEED.microMacro["rr-uiramuta"] = "norte";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
