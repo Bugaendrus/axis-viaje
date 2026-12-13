@@ -2106,36 +2106,69 @@ function ChargingStationsSection({
 // servidor, raio urbano de ~10 km) e usa as mesmas linhas de estação da
 // seção do caminho; qualquer falha degrada para a linha honesta de
 // "nenhum encontrado" — o Ir agora nunca depende dela.
+//
+// Origem digitável (pedido do proprietário, 13/12/2026): a busca também
+// pode girar em torno de um ENDEREÇO digitado no campo "Perto de
+// onde?" — a pessoa está em Touros, mas quer os eletropostos de Natal
+// perto de um endereço, sem estar lá. Nesse modo a referência exibida
+// é o endereço resolvido pelo servidor (que ecoa em `center`) e as
+// distâncias são "deste endereço", nunca "de você".
 
-function NearbyChargingStationsSection({ pos }: { pos: { lat: number; lon: number } }) {
+type EvNearbyTarget =
+  | { kind: "gps"; lat: number; lon: number }
+  | { kind: "texto"; text: string };
+
+function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
   const [data, setData] = useState<NearbyEvStationsData | null>(null);
+  const requestKey =
+    target.kind === "gps" ? `gps:${target.lat},${target.lon}` : `texto:${target.text}`;
   useEffect(() => {
     let alive = true;
     setData(null);
-    api
-      .nearbyChargingStations({ lat: pos.lat, lon: pos.lon })
+    const promise =
+      target.kind === "gps"
+        ? api.nearbyChargingStations({ lat: target.lat, lon: target.lon, originText: null })
+        : api.nearbyChargingStations({ lat: null, lon: null, originText: target.text });
+    promise
       .then((res) => {
         if (alive) setData(res);
       })
       .catch(() => {
-        if (alive) setData({ aviso: null, stations: [] });
+        if (alive) setData({ aviso: null, center: null, stations: [] });
       });
     return () => {
       alive = false;
     };
-  }, [pos.lat, pos.lon]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey]);
+
+  const isGps = target.kind === "gps";
+  const refLabel =
+    data?.center?.label ?? (target.kind === "texto" ? target.text : null);
 
   return (
     <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
-      <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">ELETROPOSTOS PERTO DE VOCÊ</p>
+      <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">
+        {isGps ? "ELETROPOSTOS PERTO DE VOCÊ" : "ELETROPOSTOS PERTO DESTE ENDEREÇO"}
+      </p>
+      {!isGps && refLabel && (
+        <p className="mb-2 text-sm text-[var(--dim)]">
+          Perto de: <strong className="text-[var(--text)]">{refLabel}</strong>
+        </p>
+      )}
       {data === null ? (
-        <p className="text-sm text-[var(--dim)]">Procurando eletropostos perto de você…</p>
+        <p className="text-sm text-[var(--dim)]">
+          {isGps
+            ? "Procurando eletropostos perto de você…"
+            : "Procurando eletropostos perto deste endereço…"}
+        </p>
       ) : data.aviso ? (
         <p className="text-sm text-[var(--dim)]">{data.aviso}</p>
       ) : data.stations.length === 0 ? (
         <p className="text-sm text-[var(--dim)]">
-          Nenhum eletroposto encontrado por perto na base do Google. A cobertura pode estar incompleta:
-          vale procurar os postos de recarga num aplicativo de rede de recarga.
+          {isGps
+            ? "Nenhum eletroposto encontrado por perto na base do Google. A cobertura pode estar incompleta: vale procurar os postos de recarga num aplicativo de rede de recarga."
+            : "Nenhum eletroposto encontrado perto deste endereço na base do Google. A cobertura pode estar incompleta: vale procurar os postos de recarga num aplicativo de rede de recarga."}
         </p>
       ) : (
         <>
@@ -2147,7 +2180,11 @@ function NearbyChargingStationsSection({ pos }: { pos: { lat: number; lon: numbe
                 endereco={s.endereco}
                 lat={s.lat}
                 lng={s.lng}
-                distanceText={`a ~${fmtEvKm(s.kmFromYou)} km de você`}
+                distanceText={
+                  isGps
+                    ? `a ~${fmtEvKm(s.kmFromYou)} km de você`
+                    : `a ~${fmtEvKm(s.kmFromYou)} km deste endereço`
+                }
                 connectors={s.connectors}
               />
             ))}
@@ -3043,6 +3080,12 @@ function RouteSection({
   // fica re-pedindo a cada atualização da navegação.
   const [evOpen, setEvOpen] = useState(false);
   const [evPos, setEvPos] = useState<{ lat: number; lon: number } | null>(null);
+  // Origem digitável dos eletropostos (pedido do proprietário,
+  // 13/12/2026): o campo "Perto de onde?" — `evTextInput` é o que a
+  // pessoa está digitando; `evTextQuery` é o endereço confirmado, que
+  // vira a referência da busca no lugar do GPS (null = modo GPS).
+  const [evTextInput, setEvTextInput] = useState("");
+  const [evTextQuery, setEvTextQuery] = useState<string | null>(null);
   // Live navigation: watchPosition follows the client along the drawn route.
   const [navOn, setNavOn] = useState(false);
   const [navPos, setNavPos] = useState<{ lat: number; lon: number; speedKmh: number | null } | null>(null);
@@ -3180,8 +3223,38 @@ function RouteSection({
   // "Eletropostos perto de mim": com o GPS conhecido, a busca sai da
   // posição atual; sem ele, primeiro localiza — e o tratamento de GPS
   // negado é o mesmo do Ir agora (a mensagem padrão do locate explica).
+  // Tocar no botão de novo volta sempre ao modo GPS, mesmo que um
+  // endereço digitado estivesse ativo.
   const findNearbyCharging = () => {
     setEvOpen(true);
+    setEvTextQuery(null);
+    setEvTextInput("");
+    if (gps) {
+      setEvPos({ lat: gps.lat, lon: gps.lon });
+    } else {
+      locate();
+    }
+  };
+
+  // Campo "Perto de onde?": confirmar um endereço troca a referência da
+  // busca para ele (o servidor geocodifica e devolve o rótulo
+  // resolvido); "onde eu estou" e expressões irmãs voltam para o GPS.
+  const searchChargingAtText = () => {
+    const text = evTextInput.trim();
+    if (text.length < 3) return;
+    setEvOpen(true);
+    if (isHereExpression(text)) {
+      useMyLocationForCharging();
+      return;
+    }
+    setEvTextQuery(text);
+  };
+
+  // Um toque para voltar ao GPS como referência dos eletropostos.
+  const useMyLocationForCharging = () => {
+    setEvOpen(true);
+    setEvTextQuery(null);
+    setEvTextInput("");
     if (gps) {
       setEvPos({ lat: gps.lat, lon: gps.lon });
     } else {
@@ -3190,10 +3263,11 @@ function RouteSection({
   };
 
   // Se a localização chegou depois do toque (o locate acima), a busca
-  // usa a posição assim que ela existir.
+  // usa a posição assim que ela existir — mas nunca por cima de um
+  // endereço digitado que a pessoa confirmou.
   useEffect(() => {
-    if (evOpen && gps && !evPos) setEvPos({ lat: gps.lat, lon: gps.lon });
-  }, [evOpen, gps, evPos]);
+    if (evOpen && gps && !evPos && !evTextQuery) setEvPos({ lat: gps.lat, lon: gps.lon });
+  }, [evOpen, gps, evPos, evTextQuery]);
 
   // "Ir agora" from a restaurant/tour card: destination prefilled here; if
   // the GPS position is already known the route draws immediately, otherwise
@@ -3399,20 +3473,63 @@ function RouteSection({
             <PlaceSwitcher candidates={placeHere.candidates} current={placeHere.place} onPick={pickPlace} />
           </div>
         )}
-        {evOpen &&
-          (evPos ? (
-            <div className="mb-3">
-              <NearbyChargingStationsSection pos={evPos} />
-            </div>
-          ) : (
-            <div className="mb-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
-              <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">ELETROPOSTOS PERTO DE VOCÊ</p>
-              <p className="text-sm text-[var(--dim)]">
-                Para mostrar os eletropostos perto de você, preciso da sua localização: toque em “Atualizar
-                minha localização” e permita o acesso quando o aparelho perguntar.
+        {evOpen && (
+          <div className="mb-3">
+            <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+              <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">PERTO DE ONDE?</p>
+              <form
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  searchChargingAtText();
+                }}
+              >
+                <input
+                  className={`${inputCls} min-w-52 flex-1`}
+                  value={evTextInput}
+                  onChange={(e) => setEvTextInput(e.target.value)}
+                  placeholder="Ex.: Av. Hermes da Fonseca, Natal"
+                  aria-label="Perto de onde? Digite o endereço ou lugar para buscar eletropostos"
+                  autoComplete="off"
+                />
+                <button
+                  type="submit"
+                  disabled={evTextInput.trim().length < 3}
+                  className="btn-like inline-flex items-center justify-center rounded-[10px] border border-[var(--accent)] px-3 py-2 text-sm font-semibold text-[var(--accent-2)] disabled:opacity-50"
+                >
+                  Buscar neste endereço
+                </button>
+                <button
+                  type="button"
+                  onClick={useMyLocationForCharging}
+                  aria-pressed={evTextQuery === null}
+                  className={`btn-like inline-flex items-center justify-center rounded-full px-3 py-1.5 text-xs font-semibold ${evTextQuery === null ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+                >
+                  Usar minha localização
+                </button>
+              </form>
+              <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+                {evTextQuery
+                  ? `Buscando perto de: ${evTextQuery} — as distâncias são medidas a partir deste endereço, não de você.`
+                  : "Buscando pela sua localização (GPS). Para ver os eletropostos de outro lugar — outra cidade, outro bairro —, digite o endereço acima: você não precisa estar lá."}
               </p>
             </div>
-          ))}
+            {evTextQuery ? (
+              <NearbyChargingStationsSection target={{ kind: "texto", text: evTextQuery }} />
+            ) : evPos ? (
+              <NearbyChargingStationsSection target={{ kind: "gps", lat: evPos.lat, lon: evPos.lon }} />
+            ) : (
+              <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+                <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">ELETROPOSTOS PERTO DE VOCÊ</p>
+                <p className="text-sm text-[var(--dim)]">
+                  Para mostrar os eletropostos perto de você, preciso da sua localização: toque em “Atualizar
+                  minha localização” e permita o acesso quando o aparelho perguntar. Se preferir, digite um
+                  endereço no campo “Perto de onde?”, logo acima, que a busca sai dele.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
         <form
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
