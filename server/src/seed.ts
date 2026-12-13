@@ -34,6 +34,7 @@ import { RR_DEST_MEDIA, RR_DESTINATIONS, RR_ESTABLISHMENTS, RR_HOTELS, RR_HOTELS
 import { PA_DEST_MEDIA, PA_DESTINATIONS, PA_ESTABLISHMENTS, PA_ESTABLISHMENTS_2, PA_HOTELS, PA_HOTELS_2, PA_HOTELS_3, PA_MENUS, PA_TOURS, PA_TOURS_2 } from "./seed-pa";
 import { AP_DEST_MEDIA, AP_DESTINATIONS, AP_ESTABLISHMENTS, AP_HOTELS, AP_MENUS, AP_TOURS } from "./seed-ap";
 import { AM_DEST_MEDIA, AM_DESTINATIONS, AM_ESTABLISHMENTS, AM_HOTELS, AM_HOTELS_MANAUS, AM_MENUS, AM_TOURS } from "./seed-am";
+import { RNSUL_DEST_MEDIA, RNSUL_DESTINATIONS, RNSUL_ESTABLISHMENTS, RNSUL_HOTELS, RNSUL_MENUS, RNSUL_TOURS } from "./seed-rn-sul";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4653,6 +4654,24 @@ SEED.microLabels["am-tefe"] = "Amazonas — Tefé e Mamirauá";
 SEED.microMacro["am-tefe"] = "norte";
 SEED.microLabels["am-sao-gabriel"] = "Amazonas — São Gabriel da Cachoeira";
 SEED.microMacro["am-sao-gabriel"] = "norte";
+
+// ── RN LITORAL SUL — COMPLEMENTO (seed-rn-sul.ts) ────────────────
+// 2 destinos NOVOS no micro EXISTENTE "rn-litoral-sul" (rótulo
+// "RN — Litoral Sul" e macro "nordeste" já registrados acima —
+// nada a adicionar): Baía Formosa e Barra do Cunhaú/Canguaretama,
+// coletados em 13/12/2026 por ordem do proprietário (o micro só
+// tinha a Pipa). 34 hospedagens, 18 restaurantes e 15 passeios.
+for (const dest of RNSUL_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest; else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, RNSUL_HOTELS);
+Object.assign(SEED.establishments, RNSUL_ESTABLISHMENTS);
+Object.assign(SEED.tours, RNSUL_TOURS);
+for (const [destId, groups] of Object.entries(RNSUL_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, RNSUL_DEST_MEDIA);
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
