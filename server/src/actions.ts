@@ -745,25 +745,37 @@ function destFromRow(row: typeof schema.destinations.$inferSelect): DestData {
 // custo de alimentação em restaurantes (o ticket médio real do destino).
 const FOOD_SNACK_RATIO = 0.4;
 
-// Parâmetro declarado: 1 passeio a cada 2 diárias, ao preço médio dos
-// passeios com preço PUBLICADO do destino (sem preço publicado, o passeio
-// fica "sob consulta" e fora do total — nunca se inventa um preço).
-const TOUR_NIGHTS_PER_TOUR = 2;
+// MODELO DEFINITIVO DE TOTAIS (proprietário, 13/12/2026 — substitui a
+// média de passeios e a hospedagem por hotelDia/quartos escalonados):
+// o motor calcula o TOTAL DO GRUPO e deriva o por-pessoa (grupo ÷
+// pessoas). Total do grupo = DESLOCAMENTO (o veículo inteiro, UMA vez;
+// voo segue por pessoa — passagem é individual) + HOSPEDAGEM (diária ×
+// diárias × 1 quarto, sempre na base de 2 pessoas, sem escalar pelo
+// grupo) + ALIMENTAÇÃO (valor por pessoa × pessoas) + UM PASSEIO apenas
+// (o passeio-destaque do destino com preço publicado; preço por veículo
+// entra uma vez, por pessoa entra × pessoas) + taxas do destino (na
+// incidência de hoje). Sem preço publicado, a parcela fica "sob
+// consulta" e FORA do total — nunca se inventa um preço.
 
 interface CostOptions {
   includeTours: boolean;
   foodMode: "restaurantes" | "lanches";
-  // Preço médio POR PESSOA dos passeios publicados do destino; null =
-  // nenhum passeio com preço publicado (estimativa impossível sem
-  // inventar preço). Quem monta a média (searchTrip) já divide os
-  // preços "por veículo" pelo nº de pessoas — a base de preço da ficha
-  // (precoTipo) manda: veículo é um custo do grupo, não de cada um.
-  toursAvg: number | null;
-  // Quantas pessoas viajam (1–8, padrão 2 — correção do proprietário,
-  // 13/12/2026). Afeta SÓ custos: a hospedagem é cobrada por QUARTO
-  // (hotelDia × diárias × ceil(pessoas/2) no total do grupo, dividido
-  // por pessoas no custo por pessoa) e o teto do modo orçamento é o
-  // total do grupo. NENHUMA nota lê este campo.
+  // Diária-base da hospedagem: a MEDIANA das diárias PUBLICADAS das
+  // fichas de hospedagem do destino DENTRO da categoria escolhida pelo
+  // viajante (Econômico ≤ 250 · Intermediário 250–600 · Premium > 600 —
+  // as faixas de priceBand), calculada na busca (searchTrip). NÃO é o
+  // hotelDia gravado (que segue existindo para exibições fora do custo).
+  // null = nenhuma casa com diária publicada na categoria: a parcela de
+  // hospedagem fica fora do total, sinalizada — nunca se inventa valor
+  // nem se cai no antigo default de 300.
+  diariaCategoria: number | null;
+  // O passeio-destaque do destino: o PRIMEIRO passeio da ordem curada
+  // da base (ordem de carga) com preço publicado. null = nenhum passeio
+  // com preço publicado (parcela fora do total, "sob consulta").
+  tourDestaque: { nome: string; preco: number; precoTipo: string } | null;
+  // Quantas pessoas viajam (1–8, padrão 2). Afeta SÓ custos e o sinal de
+  // orçamento (o teto do modo orçamento é o total do grupo). NENHUMA
+  // nota lê este campo.
   people: number;
 }
 
@@ -771,6 +783,8 @@ interface AutoResult {
   mode: "voo" | "carro" | "carro-eletrico";
   carImpossible: boolean;
   tempo: number;
+  // Parcelas POR PESSOA (cada uma = parcela do grupo ÷ pessoas) — é o
+  // que a discriminação do cartão exibe, ao lado do total do grupo.
   transp: number;
   hosp: number;
   alim: number;
@@ -778,8 +792,23 @@ interface AutoResult {
   // Como a linha de passeios entrou no total: incluídos na estimativa,
   // desligados pelo viajante, ou sob consulta (sem preço publicado).
   passeiosInfo: "incluidos" | "nao-incluidos" | "sob-consulta";
+  // Nome do passeio-destaque que entrou na conta (quando incluído) —
+  // a discriminação NOMEIA o passeio para o viajante ver qual foi.
+  passeiosNome: string | null;
+  // Como a hospedagem entrou no total: incluída (mediana da categoria)
+  // ou sob consulta (nenhuma casa com diária publicada na categoria —
+  // fora do total, sinalizada, sem valor inventado).
+  hospInfo: "incluida" | "sob-consulta";
+  // Aviso da hospedagem em grupo (3+ pessoas): a hospedagem foi
+  // calculada na base de 2 pessoas (1 quarto) e o viajante deve
+  // confirmar o valor do grupo todo com o hotel — quartos
+  // triplos/quádruplos podem sair mais baratos que dois duplos.
+  hospGrupoAviso: boolean;
   taxas: number;
+  // Custo POR PESSOA (= custoGrupo ÷ pessoas) e TOTAL DO GRUPO — o
+  // motor calcula o grupo e deriva o por-pessoa (modelo definitivo).
   custo: number;
+  custoGrupo: number;
   fr: number;
   hrec: number;
   airKm: number;
@@ -795,7 +824,7 @@ function autoCalc(
   transport: string,
   evRange: number,
   evConsumption: number,
-  opts: CostOptions = { includeTours: true, foodMode: "restaurantes", toursAvg: null, people: 2 },
+  opts: CostOptions = { includeTours: true, foodMode: "restaurantes", diariaCategoria: null, tourDestaque: null, people: 2 },
 ): AutoResult {
   const airKm = havKm(origin, d);
   const useSnap = d.snap !== null && origin.id === "for";
@@ -864,32 +893,67 @@ function autoCalc(
   else mode = recommendedTerra || shortHopRoad ? "carro" : "voo";
 
   const tempo = mode === "voo" ? vooTempo : (terraTempo ?? vooTempo);
-  const transp = mode === "voo" ? vooTransp : (terraTransp ?? vooTransp);
-  // Hospedagem por QUARTO (correção do proprietário, 13/12/2026): o
-  // quarto dorme 2 — o total do grupo é hotelDia × diárias ×
-  // ceil(pessoas/2) e o custo por pessoa é esse total ÷ pessoas. Antes
-  // cada pessoa pagava a diária inteira (um casal pagava o quarto duas
-  // vezes). Com 1 pessoa, a diária cheia; com 2, metade para cada um.
-  const rooms = Math.ceil(opts.people / 2);
-  const hosp = Math.round(((d.hotelDia ?? 300) * diarias * rooms) / opts.people);
+  const people = Math.max(1, opts.people);
+  // ── MODELO DEFINITIVO DE TOTAIS (13/12/2026): calcula-se o TOTAL DO
+  // GRUPO e deriva-se o por-pessoa (grupo ÷ pessoas). ──
+  // DESLOCAMENTO: de carro (combustão ou elétrico) é custo do VEÍCULO —
+  // entra UMA vez no grupo (a auditoria de Baía Formosa, 13/12/2026,
+  // pegou o custo do carro cobrado cheio de cada pessoa: um casal pagava
+  // o combustível duas vezes). De avião segue POR PESSOA: passagem é
+  // individual.
+  const transpUnit = mode === "voo" ? vooTransp : (terraTransp ?? vooTransp);
+  const transpGrupo = mode === "voo" ? transpUnit * people : transpUnit;
+  const transp = Math.round(transpGrupo / people);
+  // HOSPEDAGEM: diária × diárias × 1 QUARTO, sempre — a base é a de 2
+  // pessoas e NÃO escala pelo tamanho do grupo (nada de 2 quartos para
+  // 3–4 pessoas). A diária é a mediana da categoria escolhida
+  // (opts.diariaCategoria); sem casa com diária publicada na categoria,
+  // a parcela fica FORA do total, sinalizada — sem valor inventado e sem
+  // o antigo default silencioso de 300.
+  let hospGrupo = 0;
+  let hospInfo: AutoResult["hospInfo"];
+  if (opts.diariaCategoria === null) {
+    hospInfo = "sob-consulta";
+  } else {
+    hospGrupo = Math.round(opts.diariaCategoria * diarias);
+    hospInfo = "incluida";
+  }
+  const hosp = Math.round(hospGrupo / people);
+  // Aviso para grupos de 3+: a hospedagem foi calculada para 2 pessoas;
+  // o valor do grupo todo é confirmado com o hotel (triplos/quádruplos
+  // podem sair mais baratos que dois quartos duplos).
+  const hospGrupoAviso = people >= 3 && hospInfo === "incluida";
+  // ALIMENTAÇÃO: valor por pessoa × pessoas (o modo lanches segue com o
+  // parâmetro de 40% sobre a base de restaurantes).
   const alimBase = (d.alimDia ?? 180) * diarias;
   const alim =
     opts.foodMode === "lanches" ? Math.round(alimBase * FOOD_SNACK_RATIO) : alimBase;
-  let passeios = 0;
+  const alimGrupo = alim * people;
+  // UM PASSEIO APENAS: o passeio-destaque do destino com preço publicado
+  // (nada de média de passeios). O preço entra pela natureza da ficha:
+  // por veículo = uma vez no grupo; por pessoa (ou entrada) = × pessoas.
+  // Sem preço publicado: sob consulta, fora do total.
+  let passeiosGrupo = 0;
   let passeiosInfo: AutoResult["passeiosInfo"];
+  let passeiosNome: string | null = null;
   if (!opts.includeTours) {
     passeiosInfo = "nao-incluidos";
-  } else if (opts.toursAvg === null) {
-    // Sem nenhum preço de passeio publicado no destino: sob consulta,
-    // fora do total — a discriminação diz isso, sem inventar valor.
+  } else if (opts.tourDestaque === null) {
     passeiosInfo = "sob-consulta";
   } else {
-    const tourCount = Math.max(1, Math.round(diarias / TOUR_NIGHTS_PER_TOUR));
-    passeios = Math.round(opts.toursAvg * tourCount);
     passeiosInfo = "incluidos";
+    passeiosNome = opts.tourDestaque.nome;
+    passeiosGrupo =
+      opts.tourDestaque.precoTipo === "veiculo"
+        ? opts.tourDestaque.preco
+        : opts.tourDestaque.preco * people;
   }
+  const passeios = Math.round(passeiosGrupo / people);
+  // TAXAS do destino: incidência de sempre (por pessoa — ex.: a TCA de
+  // Bonito é por pessoa/dia; a de Noronha, por pessoa/permanência).
   const taxas = d.taxaFixa + d.taxaDia * diarias + d.taxaUnica;
-  const custo = transp + hosp + alim + passeios + taxas;
+  const custoGrupo = Math.round(transpGrupo + hospGrupo + alimGrupo + passeiosGrupo + taxas * people);
+  const custo = Math.round(custoGrupo / people);
 
   let fr: number;
   if (useSnap && mode === "voo" && d.snapFr !== null) fr = d.snapFr;
@@ -908,11 +972,15 @@ function autoCalc(
     tempo: Math.round(tempo * 10) / 10,
     transp,
     hosp,
+    hospInfo,
+    hospGrupoAviso,
     alim,
     passeios,
     passeiosInfo,
+    passeiosNome,
     taxas: Math.round(taxas),
-    custo: Math.round(custo),
+    custo,
+    custoGrupo,
     fr,
     hrec,
     airKm: Math.round(airKm),
@@ -1555,21 +1623,37 @@ const tripResultSchema = z.object({
   carImpossible: z.boolean(),
   tempo: z.number(),
   custo: z.number(),
-  // Grupo (13/12/2026): quantas pessoas a pesquisa considerou e o custo
-  // TOTAL do grupo (custo por pessoa × pessoas). O teto do modo
-  // orçamento é o total do grupo; o sinal compara grupo × grupo. As
-  // NOTAS não dependem de `people` — só custos e sinal mudam.
+  // Grupo (13/12/2026): quantas pessoas a pesquisa considerou e o TOTAL
+  // DO GRUPO. Pelo modelo definitivo de totais, o motor calcula o grupo
+  // (deslocamento de carro uma vez, hospedagem em 1 quarto, alimentação
+  // e voo por pessoa, um passeio pela sua natureza) e deriva o custo por
+  // pessoa: custo = custoGrupo ÷ pessoas. O teto do modo orçamento é o
+  // total do grupo; o sinal compara grupo × grupo. As NOTAS não dependem
+  // de `people` — só custos e sinal mudam.
   people: z.number(),
   custoGrupo: z.number(),
   transp: z.number(),
   hosp: z.number(),
+  // Hospedagem (modelo definitivo): "incluida" = mediana das diárias
+  // publicadas da categoria escolhida × diárias × 1 quarto (base de 2
+  // pessoas, sem escalar); "sob-consulta" = nenhuma casa com diária
+  // publicada na categoria — parcela fora do total, sinalizada.
+  hospInfo: z.enum(["incluida", "sob-consulta"]),
+  // True quando a busca é para 3+ pessoas e a hospedagem entrou: o
+  // cartão avisa que a hospedagem foi calculada para 2 pessoas e que o
+  // valor do grupo todo deve ser confirmado com o hotel (quartos
+  // triplos/quádruplos podem sair mais baratos que dois duplos).
+  hospGrupoAviso: z.boolean(),
   alim: z.number(),
-  // Linha de passeios do "monte sua viagem" (13/12/2026): o valor que
-  // entrou no total e como ele entrou — incluídos na estimativa (preço
-  // médio publicado × 1 a cada 2 diárias), desligados pelo viajante, ou
-  // sob consulta (destino sem preço de passeio publicado: fora do total).
+  // Linha de passeios do "monte sua viagem": UM passeio apenas — o
+  // passeio-destaque do destino com preço publicado (o primeiro da ordem
+  // curada da base), nomeado em passeiosNome; o valor é a fatia por
+  // pessoa dele (veículo entra uma vez no grupo; por pessoa, × pessoas).
+  // Desligados pelo viajante, ou sob consulta (destino sem preço de
+  // passeio publicado: fora do total).
   passeios: z.number(),
   passeiosInfo: z.enum(["incluidos", "nao-incluidos", "sob-consulta"]),
+  passeiosNome: z.string().nullable(),
   taxas: z.number(),
   // Sinal de orçamento (13/12/2026): inseparável do selo no modo
   // orçamento — "folga" (custo ≤ 90% do teto), "limite" (90% < custo ≤
@@ -8176,7 +8260,7 @@ export const Actions = {
 
   searchTrip: defineAction({
     description:
-      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the chosen macroregion. Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. People count (13/12/2026): 'people' (1–8, default 2) — in 'orcamento' mode the teto is the GROUP total and the budget signal compares group cost × group teto; lodging is charged per room (ceil(people/2) rooms) and vehicle-priced tours enter divided by people; the response carries people + custoGrupo per result. Notes are identical for any people count by construction. Records the search on the server for the owner.",
+      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the chosen macroregion. Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. People count (13/12/2026): 'people' (1–8, default 2) — in 'orcamento' mode the teto is the GROUP total and the budget signal compares group cost × group teto; the response carries people + custoGrupo per result. Notes are identical for any people count by construction. Definitive totals model (13/12/2026): the engine computes the GROUP total — road displacement once per vehicle (flight per person), lodging = median of the published rates within the traveler's chosen category × nights × 1 room (always the 2-person base; 3+ people get the notice to confirm the whole group's lodging with the hotel), food per person × people, and exactly ONE tour (the destination's highlight tour with a published price; vehicle price once, per-person price × people); per-person cost = group ÷ people. A component with no published price (lodging category or tour) stays out of the total, flagged, never invented. Records the search on the server for the owner.",
     request: z.object({
       token: z.string().max(200).nullable(),
       originId: z.string().max(20).nullable(),
@@ -8304,33 +8388,57 @@ export const Actions = {
       const rows = await db.select().from(schema.destinations);
       const dests = rows.map(destFromRow);
 
-      // Preço médio POR PESSOA dos passeios PUBLICADOS por destino (para
-      // o "monte sua viagem"): média dos preços publicados (preco não
-      // nulo) dos passeios da base, respeitando a base de preço de cada
-      // ficha — preço "por veículo" (precoTipo) é custo do GRUPO e entra
-      // dividido pelo nº de pessoas (correção do proprietário,
-      // 13/12/2026: um buggy de R$ 900 para até 4 pessoas não custa
-      // R$ 900 de cada um). Destino sem nenhum preço publicado fica fora
-      // do mapa — a estimativa dele é "sob consulta", nunca inventada.
+      // PASSEIO-DESTAQUE por destino (modelo definitivo de totais,
+      // 13/12/2026): UM passeio apenas entra na conta — o primeiro da
+      // ordem curada da base (a ordem de carga das fichas, id crescente)
+      // com preço PUBLICADO. Nada de média de passeios: a média misturava
+      // o passeio-assinatura com itens atípicos e caros (auditoria de
+      // Baía Formosa). Destino sem nenhum preço publicado fica fora do
+      // mapa — a parcela dele é "sob consulta", nunca inventada.
       const tourRows = await db.select().from(schema.tours);
-      const toursAvgByDest = new Map<string, number>();
-      {
-        const acc = new Map<string, { sum: number; n: number }>();
-        for (const t of tourRows) {
-          if (t.preco === null) continue;
-          const a = acc.get(t.destId) ?? { sum: 0, n: 0 };
-          a.sum += t.precoTipo === "veiculo" ? t.preco / people : t.preco;
-          a.n += 1;
-          acc.set(t.destId, a);
+      const tourDestaqueByDest = new Map<string, { nome: string; preco: number; precoTipo: string }>();
+      for (const t of [...tourRows].sort((a, b) => a.id - b.id)) {
+        if (t.preco === null) continue;
+        if (!tourDestaqueByDest.has(t.destId)) {
+          tourDestaqueByDest.set(t.destId, { nome: t.name, preco: t.preco, precoTipo: t.precoTipo });
         }
-        for (const [destId, a] of acc) {
-          if (a.n > 0) toursAvgByDest.set(destId, a.sum / a.n);
+      }
+      // DIÁRIA-BASE da hospedagem por destino: a MEDIANA das diárias
+      // publicadas das fichas DENTRO da categoria escolhida pelo
+      // viajante (as faixas de priceBand: Econômica ≤ 250, Intermediária
+      // 250–600, Premium > 600). Não é o hotelDia gravado na ficha do
+      // destino (mediana geral, de exibição) — a conta usa a mediana da
+      // faixa de quem busca. Categoria sem nenhuma casa com diária
+      // publicada → null: a hospedagem fica fora do total, sinalizada.
+      const hotelRows = await db.select().from(schema.hotels);
+      const bandWanted = profileIndex(args.profile);
+      const diariaCategoriaByDest = new Map<string, number | null>();
+      {
+        const acc = new Map<string, number[]>();
+        for (const h of hotelRows) {
+          if (h.diaria === null) continue;
+          if (priceBand(h.diaria) !== bandWanted) continue;
+          const a = acc.get(h.destId) ?? [];
+          a.push(h.diaria);
+          acc.set(h.destId, a);
+        }
+        for (const d of dests) {
+          const vals = (acc.get(d.id) ?? []).sort((a, b) => a - b);
+          if (vals.length === 0) {
+            diariaCategoriaByDest.set(d.id, null);
+          } else {
+            const mid = Math.floor(vals.length / 2);
+            const hi = vals[mid] as number;
+            const lo = vals[mid - 1] as number;
+            diariaCategoriaByDest.set(d.id, vals.length % 2 === 1 ? hi : (lo + hi) / 2);
+          }
         }
       }
       const costOptsFor = (destId: string): CostOptions => ({
         includeTours,
         foodMode,
-        toursAvg: toursAvgByDest.get(destId) ?? null,
+        diariaCategoria: diariaCategoriaByDest.get(destId) ?? null,
+        tourDestaque: tourDestaqueByDest.get(destId) ?? null,
         people,
       });
       // Sinal de orçamento: só existe no modo orçamento e com teto
@@ -8339,10 +8447,9 @@ export const Actions = {
       // custo-do-grupo × teto-do-grupo (e o budgetOverBy sai em R$ do
       // grupo). As faixas são as de sempre (folga ≤ 90% do teto).
       const budgetFor = (
-        custoPessoa: number,
+        custoGrupo: number,
       ): { budgetSignal: "folga" | "limite" | "acima" | null; budgetOverBy: number | null } => {
         if (searchMode !== "orcamento" || tetoEff <= 0) return { budgetSignal: null, budgetOverBy: null };
-        const custoGrupo = custoPessoa * people;
         if (custoGrupo > tetoEff) return { budgetSignal: "acima", budgetOverBy: Math.round(custoGrupo - tetoEff) };
         if (custoGrupo > 0.9 * tetoEff) return { budgetSignal: "limite", budgetOverBy: null };
         return { budgetSignal: "folga", budgetOverBy: null };
@@ -8672,13 +8779,16 @@ export const Actions = {
           tempo: auto.tempo,
           custo: auto.custo,
           people,
-          custoGrupo: auto.custo * people,
+          custoGrupo: auto.custoGrupo,
           transp: auto.transp,
           hosp: auto.hosp,
+          hospInfo: auto.hospInfo,
+          hospGrupoAviso: auto.hospGrupoAviso,
           alim: auto.alim,
           passeios: auto.passeios,
           passeiosInfo: auto.passeiosInfo,
-          ...budgetFor(auto.custo),
+          passeiosNome: auto.passeiosNome,
+          ...budgetFor(auto.custoGrupo),
           taxas: auto.taxas,
           roadKm: auto.roadKm,
           stops: auto.stops,
