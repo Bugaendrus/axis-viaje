@@ -33,6 +33,7 @@ import { AC_DEST_MEDIA, AC_DESTINATIONS, AC_ESTABLISHMENTS, AC_ESTABLISHMENTS_2,
 import { RR_DEST_MEDIA, RR_DESTINATIONS, RR_ESTABLISHMENTS, RR_HOTELS, RR_HOTELS_2, RR_MENUS, RR_TOURS, RR_TOURS_2 } from "./seed-rr";
 import { PA_DEST_MEDIA, PA_DESTINATIONS, PA_ESTABLISHMENTS, PA_ESTABLISHMENTS_2, PA_HOTELS, PA_HOTELS_2, PA_HOTELS_3, PA_MENUS, PA_TOURS, PA_TOURS_2 } from "./seed-pa";
 import { AP_DEST_MEDIA, AP_DESTINATIONS, AP_ESTABLISHMENTS, AP_HOTELS, AP_MENUS, AP_TOURS } from "./seed-ap";
+import { AM_DEST_MEDIA, AM_DESTINATIONS, AM_ESTABLISHMENTS, AM_HOTELS, AM_HOTELS_MANAUS, AM_MENUS, AM_TOURS } from "./seed-am";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4621,6 +4622,39 @@ SEED.microMacro["ap-macapa"] = "norte";
 SEED.microMacro["ap-mazagao"] = "norte";
 SEED.microMacro["ap-oiapoque"] = "norte";
 SEED.microMacro["ap-serra-do-navio"] = "norte";
+
+// ── AMAZONAS (seed-am.ts) — a última carga do Brasil ─────────────
+// 6 destinos novos (Presidente Figueiredo, Novo Airão, Parintins,
+// Itacoatiara, Tefé, São Gabriel da Cachoeira) + fichas ADICIONADAS
+// ao destino legado Manaus ("man"), que NÃO é substituído: as
+// hospedagens de Manaus da base entram por APPEND (padrão RN), sem
+// repetir os nomes legados (Juma Amazon Lodge e Hotel Villa
+// Amazônia já existem; Mirante do Gavião entra uma vez, em Novo
+// Airão, onde ele fica).
+for (const dest of AM_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest; else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, AM_HOTELS);
+SEED.hotels["man"] = [...(SEED.hotels["man"] ?? []), ...AM_HOTELS_MANAUS];
+Object.assign(SEED.establishments, AM_ESTABLISHMENTS);
+Object.assign(SEED.tours, AM_TOURS);
+for (const [destId, groups] of Object.entries(AM_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, AM_DEST_MEDIA);
+SEED.microLabels["am-presidente-figueiredo"] = "Amazonas — Presidente Figueiredo";
+SEED.microMacro["am-presidente-figueiredo"] = "norte";
+SEED.microLabels["am-novo-airao"] = "Amazonas — Novo Airão e Anavilhanas";
+SEED.microMacro["am-novo-airao"] = "norte";
+SEED.microLabels["am-parintins"] = "Amazonas — Parintins";
+SEED.microMacro["am-parintins"] = "norte";
+SEED.microLabels["am-itacoatiara"] = "Amazonas — Itacoatiara";
+SEED.microMacro["am-itacoatiara"] = "norte";
+SEED.microLabels["am-tefe"] = "Amazonas — Tefé e Mamirauá";
+SEED.microMacro["am-tefe"] = "norte";
+SEED.microLabels["am-sao-gabriel"] = "Amazonas — São Gabriel da Cachoeira";
+SEED.microMacro["am-sao-gabriel"] = "norte";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
