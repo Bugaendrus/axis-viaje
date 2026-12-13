@@ -282,6 +282,26 @@ const MACRO_LABELS: Record<string, string> = {
   internacional: "Internacional",
 };
 
+// UF → macrorregião (o MESMO mapa do cliente): desde 13/12/2026 a caixa
+// "Macrorregião" não existe mais no formulário — quando a caixa de
+// destino fica vazia, o fallback de escopo da busca é a macrorregião da
+// ORIGEM do viajante. O cliente deriva da UF quando a origem é da lista;
+// quando a origem é GPS/texto ele manda o sentinela macro: "origem" e o
+// searchTrip deriva aqui, das coordenadas já resolvidas.
+const UF_MACRO: Record<string, string> = {
+  RN: "nordeste", PB: "nordeste", PE: "nordeste", MA: "nordeste", PI: "nordeste",
+  CE: "nordeste", AL: "nordeste", SE: "nordeste", BA: "nordeste",
+  AC: "norte", AM: "norte", AP: "norte", PA: "norte", RO: "norte", RR: "norte", TO: "norte",
+  DF: "centro-oeste", GO: "centro-oeste", MT: "centro-oeste", MS: "centro-oeste",
+  ES: "sudeste", MG: "sudeste", RJ: "sudeste", SP: "sudeste",
+  PR: "sul", RS: "sul", SC: "sul",
+};
+
+function macroFromOriginName(nome: string): string | null {
+  const uf = nome.match(/\(([A-Z]{2})\)\s*$/)?.[1];
+  return uf ? (UF_MACRO[uf] ?? null) : null;
+}
+
 function deriveMacroregionScopes(): RegionScope[] {
   const byMacro = new Map<string, string[]>();
   for (const micro of Object.keys(SEED.microLabels)) {
@@ -8768,7 +8788,7 @@ export const Actions = {
 
   searchTrip: defineAction({
     description:
-      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the chosen macroregion. Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. People count (13/12/2026): 'people' (1–8, default 2) — in 'orcamento' mode the teto is the GROUP total and the budget signal compares group cost × group teto; the response carries people + custoGrupo per result. Notes are identical for any people count by construction. Definitive totals model (13/12/2026): the engine computes the GROUP total — road displacement once per vehicle (flight per person), lodging = median of the published rates within the traveler's chosen category × nights × 1 room (always the 2-person base; 3+ people get the notice to confirm the whole group's lodging with the hotel), food per person × people, and exactly ONE tour (the destination's highlight tour with a published price; vehicle price once, per-person price × people); per-person cost = group ÷ people. A component with no published price (lodging category or tour) stays out of the total, flagged, never invented. Records the search on the server for the owner.",
+      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the macroregion of the traveler's own origin (the 'macro' arg carries a macroregion id from older clients, or the sentinel 'origem' — the form has no macroregion box since 13/12/2026 — asking the server to derive the effective macroregion from the resolved origin coordinates). Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. People count (13/12/2026): 'people' (1–8, default 2) — in 'orcamento' mode the teto is the GROUP total and the budget signal compares group cost × group teto; the response carries people + custoGrupo per result. Notes are identical for any people count by construction. Definitive totals model (13/12/2026): the engine computes the GROUP total — road displacement once per vehicle (flight per person), lodging = median of the published rates within the traveler's chosen category × nights × 1 room (always the 2-person base; 3+ people get the notice to confirm the whole group's lodging with the hotel), food per person × people, and exactly ONE tour (the destination's highlight tour with a published price; vehicle price once, per-person price × people); per-person cost = group ÷ people. A component with no published price (lodging category or tour) stays out of the total, flagged, never invented. Records the search on the server for the owner.",
     request: z.object({
       token: z.string().max(200).nullable(),
       originId: z.string().max(20).nullable(),
@@ -8891,6 +8911,28 @@ export const Actions = {
           bestId: null,
           results: [],
         };
+      }
+
+      // Macrorregião EFETIVA do fallback de escopo (caixa de destino
+      // vazia): um id normal (clientes antigos) vale exatamente como
+      // veio; o sentinela "origem" (cliente novo, origem GPS/texto)
+      // deriva DESTA origem já resolvida — a cidade de origem listada
+      // mais próxima das coordenadas, pela UF do nome dela ("Natal
+      // (RN)" → nordeste). Origem listada internacional ("Buenos Aires
+      // (Argentina)") não tem UF brasileira: qualquer falha de derivação
+      // cai no padrão histórico "nordeste".
+      let effectiveMacro = args.macro;
+      if (args.macro === "origem") {
+        let nearestNome: string | null = null;
+        let nearestKm = Infinity;
+        for (const o of Object.values(SEED.origins)) {
+          const km = havKm(origin, o);
+          if (km < nearestKm) {
+            nearestKm = km;
+            nearestNome = o.nome;
+          }
+        }
+        effectiveMacro = (nearestNome ? macroFromOriginName(nearestNome) : null) ?? "nordeste";
       }
 
       const rows = await db.select().from(schema.destinations);
@@ -9069,13 +9111,15 @@ export const Actions = {
 
       // Decide the mode. A named house wins when distinctive words point to
       // it; then a chosen destination; then the state/region alone; the
-      // macroregion select is only the empty/unrecognized fallback. A typed
-      // state/destination/house overrides the macroregion select.
+      // effective macroregion (derived from the origin since 13/12/2026 —
+      // there is no macroregion select anymore) is only the
+      // empty/unrecognized fallback. A typed state/destination/house
+      // overrides it.
       let mode: "regiao" | "destino" | "hotel" | "localidade" | "geral" = "geral";
       let focusPlace: { label: string; lat: number | null; lon: number | null; pedidoCode: string | null } | null =
         null;
       let scopeDests: DestData[] = dests.filter(
-        (d) => (SEED.microMacro[d.micro] ?? "nordeste") === args.macro,
+        (d) => (SEED.microMacro[d.micro] ?? "nordeste") === effectiveMacro,
       );
       let scopeLabel: string | null = null;
       let focusDest: DestData | null = null;
@@ -9182,7 +9226,7 @@ export const Actions = {
         focusHotelId = null;
         focusLabel = null;
         scopeLabel = null;
-        scopeDests = dests.filter((d) => (SEED.microMacro[d.micro] ?? "nordeste") === args.macro);
+        scopeDests = dests.filter((d) => (SEED.microMacro[d.micro] ?? "nordeste") === effectiveMacro);
       }
       const microMatched = mode !== "geral";
 
@@ -9239,7 +9283,9 @@ export const Actions = {
         clientId: client?.id ?? null,
         clientName: client?.name ?? null,
         originLabel: originUsed,
-        macro: args.macro,
+        // Registra a macro EFETIVA (a que o fallback de escopo usou de
+        // fato), nunca o sentinela "origem".
+        macro: effectiveMacro,
         microText: args.microText || null,
         // No modo destino não há teto: registra 0 (a coluna é NOT NULL) —
         // a ausência de teto fica legível justamente pelo 0 ao lado do
