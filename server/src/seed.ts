@@ -32,6 +32,7 @@ import { TO_DEST_MEDIA, TO_DESTINATIONS, TO_ESTABLISHMENTS, TO_ESTABLISHMENTS_2,
 import { AC_DEST_MEDIA, AC_DESTINATIONS, AC_ESTABLISHMENTS, AC_ESTABLISHMENTS_2, AC_HOTELS, AC_HOTELS_2, AC_HOTELS_3, AC_MENUS, AC_TOURS, AC_TOURS_2 } from "./seed-ac";
 import { RR_DEST_MEDIA, RR_DESTINATIONS, RR_ESTABLISHMENTS, RR_HOTELS, RR_HOTELS_2, RR_MENUS, RR_TOURS, RR_TOURS_2 } from "./seed-rr";
 import { PA_DEST_MEDIA, PA_DESTINATIONS, PA_ESTABLISHMENTS, PA_ESTABLISHMENTS_2, PA_HOTELS, PA_HOTELS_2, PA_HOTELS_3, PA_MENUS, PA_TOURS, PA_TOURS_2 } from "./seed-pa";
+import { AP_DEST_MEDIA, AP_DESTINATIONS, AP_ESTABLISHMENTS, AP_HOTELS, AP_MENUS, AP_TOURS } from "./seed-ap";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4582,6 +4583,44 @@ SEED.microMacro["pa-alter"] = "norte";
 SEED.microMacro["pa-salinopolis"] = "norte";
 SEED.microMacro["pa-algodoal"] = "norte";
 SEED.microMacro["pa-braganca"] = "norte";
+
+// ── AMAPÁ (seed-ap.ts) ──────────────────────────────────────────
+// Carga real de 12/12/2026 (base base_amapa.md, coleta principal
+// + rodada complementar da mesma data): 4 destinos, 39
+// hospedagens, 13 restaurantes e 18 passeios. A SEXTA carga do
+// Norte (macro "norte"). FATOS TRAVADOS: Ponte Binacional do
+// Oiapoque ABERTA desde 20/03/2017; brasileiros sem visto para
+// a Guiana Francesa desde 31/07/2026 em TESTE de 6 meses
+// (expira ~31/01/2027 — revalidar) — fronteira como fato de
+// acesso, sem promessa de travessia. NENHUMA taxa de turismo
+// vigente localizada — taxa zero nos 4 destinos. Macapá NÃO
+// tem ligação por estrada com o resto do país. Fortaleza de
+// São José gratuita (Ibram) e em restauro, aberta pela lateral
+// sul; Marco Zero em obra em 2026; Festa de São Tiago é de
+// JULHO (fora de época em dezembro); Serra do Navio é base
+// mínima (1 hospedagem verificada; as 2 casas de fonte de
+// 2010 ficam fora, em pendência). Sem fotos nem cardápios
+// oficiais coletados para o AP.
+for (const dest of AP_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest;
+  else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, AP_HOTELS);
+Object.assign(SEED.establishments, AP_ESTABLISHMENTS);
+Object.assign(SEED.tours, AP_TOURS);
+for (const [destId, groups] of Object.entries(AP_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, AP_DEST_MEDIA);
+SEED.microLabels["ap-macapa"] = "Amapá — Macapá";
+SEED.microLabels["ap-mazagao"] = "Amapá — Mazagão Velho";
+SEED.microLabels["ap-oiapoque"] = "Amapá — Oiapoque";
+SEED.microLabels["ap-serra-do-navio"] = "Amapá — Serra do Navio";
+SEED.microMacro["ap-macapa"] = "norte";
+SEED.microMacro["ap-mazagao"] = "norte";
+SEED.microMacro["ap-oiapoque"] = "norte";
+SEED.microMacro["ap-serra-do-navio"] = "norte";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
