@@ -38,7 +38,7 @@ type TripResult,
 import { AIRPORT_CATEGORIES, AIRPORT_HUBS, airportShortName, airportSiteUrl, matchAirportHub, type AirportHub } from "./airports";
 import { InstallAppSection } from "./pwa";
 import { OwnerSection } from "./Owner";
-import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection } from "./Modules";
+import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection, type SearchSummary } from "./Modules";
 import { suggestLocalidades } from "./localidades";
 
 const SNAPSHOT_NOTE =
@@ -641,6 +641,22 @@ interface GpsState {
   lat: number;
   lon: number;
   label: string | null;
+}
+
+// Parcelas DO GRUPO de um resultado da pesquisa, no formato que o
+// roteiro consome para o bloco FECHAMENTO DA VIAGEM (o total da
+// pesquisa é o custoGrupo do resultado).
+function searchSummaryOf(r: TripResult): SearchSummary {
+  return {
+    people: r.people,
+    transpGrupo: r.transpGrupo,
+    hospGrupo: r.hospGrupo,
+    alimGrupo: r.alimGrupo,
+    passeiosGrupo: r.passeiosGrupo,
+    taxasGrupo: r.taxasGrupo,
+    totalGrupo: r.custoGrupo,
+    hospInfo: r.hospInfo,
+  };
 }
 
 function SearchSection({
@@ -2034,6 +2050,7 @@ function SearchSection({
             hotels={hotels.data?.hotels ?? []}
             pinnedHotelId={pinHotelId}
             token={token}
+            searchSummary={selected ? searchSummaryOf(selected) : null}
           />
         </div>
       )}
@@ -2990,6 +3007,7 @@ function CityPage({
             hotels={hotelList}
             pinnedHotelId={pinHotelId}
             token={token}
+            searchSummary={searchSummaryOf(result)}
           />
         </section>
       )}
