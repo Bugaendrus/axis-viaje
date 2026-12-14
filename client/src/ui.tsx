@@ -1281,6 +1281,10 @@ export function SectionTitle({ children, sub }: { children: ReactNode; sub?: str
  * - `summary`: com a seção recolhida, o cabeçalho mostra
  *   "Título — resumo" no lugar de "Título (N) — toque para ver"
  *   (ex.: o roteiro recolhido: "Seu roteiro — 3 dias · Total R$ X").
+ * - `hint`: linha curta explicando o que a área faz, visível SÓ no
+ *   estado recolhido, logo abaixo do cabeçalho (pedido do
+ *   proprietário, 14/12/2026 20:29 — toda barra dourada recolhida
+ *   explica em uma linha para que a área serve).
  */
 export function CollapsibleListSection({
   title,
@@ -1289,6 +1293,7 @@ export function CollapsibleListSection({
   resetKey,
   keepMounted = false,
   summary,
+  hint,
   children,
   className,
 }: {
@@ -1298,6 +1303,7 @@ export function CollapsibleListSection({
   resetKey?: string | number | null;
   keepMounted?: boolean;
   summary?: ReactNode;
+  hint?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -1336,6 +1342,7 @@ export function CollapsibleListSection({
           </GhostButton>
         )}
       </div>
+      {!open && hint != null && <p className="mt-1 text-sm text-[var(--dim)]">{hint}</p>}
       <div className="mt-3 h-px w-16 bg-[var(--accent)]" />
       {(open || keepMounted) && (
         <div
