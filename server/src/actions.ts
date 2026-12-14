@@ -10986,6 +10986,21 @@ export const Actions = {
         notes.push("Este destino ainda não tem restaurantes cadastrados na base — as refeições ficam livres nesta sugestão.");
       }
 
+      // Preço numérico a partir do texto externo SOMENTE quando ele é um
+      // valor simples em reais ("R$ 640", "R$ 1.234,56", com nota entre
+      // parênteses no fim). Tarifas em outra moeda ("US$ 600", "ARS ...",
+      // "$ 600.952") e faixas NÃO são convertidas aqui — seguem "a
+      // confirmar", como manda a regra de preço real (14/12/2026: roteiro
+      // de Montevidéu mostrava total R$ 0 com diária/passeio publicados
+      // em R$ no texto externo).
+      const precoDeExt = (ext: string | null | undefined): number | null => {
+        if (!ext) return null;
+        const m = ext.trim().match(/^R\$\s*([\d.]+(?:,\d{2})?)\s*(?:\([^)]*\))?$/);
+        if (!m) return null;
+        const v = Number(m[1].replace(/\./g, "").replace(",", "."));
+        return Number.isFinite(v) && v > 0 ? v : null;
+      };
+
       const restful = args.motivation === "descanso" || args.motivation === "hotel";
       const foodie = args.motivation === "gastronomia";
       const cultureFirst = args.motivation === "cultura";
@@ -11042,8 +11057,9 @@ export const Actions = {
             tel: null,
           };
         }
+        const precoTour = t.preco ?? precoDeExt(t.precoExt);
         const cost =
-          t.preco === null ? null : t.precoTipo === "veiculo" ? t.preco : Math.round(t.preco * args.people * 100) / 100;
+          precoTour === null ? null : t.precoTipo === "veiculo" ? precoTour : Math.round(precoTour * args.people * 100) / 100;
         return {
           id: `d${day}-${slot}`,
           day,
@@ -11086,7 +11102,7 @@ export const Actions = {
             r.menu.length > 0
               ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`
               : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
-          cost: r.ticket === null ? null : Math.round(r.ticket * args.people * 100) / 100,
+          cost: (() => { const tk = r.ticket ?? precoDeExt(r.ticketExt); return tk === null ? null : Math.round(tk * args.people * 100) / 100; })(),
           site: r.site,
           whats: r.whats,
           tel: r.tel,
@@ -11151,7 +11167,7 @@ export const Actions = {
           ? {
               id: chosenHotel.h.id,
               name: chosenHotel.h.name,
-              diaria: chosenHotel.h.diaria,
+              diaria: chosenHotel.h.diaria ?? precoDeExt(chosenHotel.h.diariaExt),
               diariaExt: chosenHotel.h.diariaExt,
               notaAxis: chosenHotel.notaAxis,
               site: chosenHotel.h.site,
