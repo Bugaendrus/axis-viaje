@@ -52,7 +52,11 @@ export interface SeedHotel {
   // Published rate in a foreign currency, exactly as published (display-only).
   diariaExt?: string | null;
   nota?: number | null; aval?: number | null;
-  fonteNota?: string; voucher?: string | null; apelidos?: string; site?: string | null;
+  fonteNota?: string; voucher?: string | null;
+  // Real partnership (owner decision, 14/12/2026): only Pousada
+  // Bugaendrus. Voucher exists for every house and is NOT partnership.
+  parceiro?: boolean;
+  apelidos?: string; site?: string | null;
   reserva?: string; tel?: string | null; whats?: string | null; whatsMsg?: string;
   email?: string; agoda?: string | null; endereco?: string; lat?: number; lon?: number; pq?: string;
 }
@@ -2437,6 +2441,7 @@ export const SEED: SeedData = {
     "nota": 9.4,
     "aval": 117,
     "voucher": "AXIS-BUGAENDRUS",
+    "parceiro": true,
     "apelidos": "paradise bugaendrus",
     "site": "https://bugaendrus.com.br/",
     "tel": "(84) 99457-1001",
@@ -2758,7 +2763,7 @@ export const SEED: SeedData = {
     "rExt": 4.8,
     "nAval": 96,
     "ticket": 60,
-    "parceiro": true,
+    "parceiro": false,
     "voucher": "AXIS-JOAIS",
     "fluxo": 7.5,
     "pq": "Casa da pousada homônima, com ticket mais leve que a média local. Ressalva: na verificação de 11/12/2026, o Joais do Nordeste consta online como hospedagem (Rua Potengi, 06, Touros) e não foi localizado restaurante/cardápio próprio — confirmar com a casa antes de divulgar.",
@@ -2806,7 +2811,7 @@ export const SEED: SeedData = {
     "rExt": 4.8,
     "nAval": 252,
     "ticket": 90,
-    "parceiro": true,
+    "parceiro": false,
     "voucher": "AXIS-ILHADOVENTO",
     "fluxo": 8,
     "pq": "Restaurante da pousada Ilha do Vento. Ressalva: o site oficial destaca o café da manhã e indica restaurantes próximos; cardápio próprio não publicado (verificação em 11/12/2026).",
