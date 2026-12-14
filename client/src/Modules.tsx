@@ -955,7 +955,7 @@ export function NearbyRestaurantsSection({
               : `${list.length} ${list.length === 1 ? "casa encontrada" : "casas encontradas"} — somente dentro de ${data.radiusKm} km, do mais perto para o mais longe, com a distância real em cada card. A Nota AXIS ajuda a escolher. Distância em linha reta; a rota com ruas está nos botões de cada card.`}
           </p>
           <p className="mb-4 text-sm text-[var(--dim)]">
-            A Nota AXIS é só a reputação da casa. A distância aparece ao lado de cada uma: o deslocamento é por sua conta e não diminui a nota.
+            A Nota AXIS parte da reputação de quem já foi, ponderada pelo volume de avaliações. A distância aparece ao lado de cada uma: o deslocamento é por sua conta e não diminui a nota.
           </p>
           {list.length === 0 && data.nearest.length > 0 && data.nearest[0] && (
             <p className="mb-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
