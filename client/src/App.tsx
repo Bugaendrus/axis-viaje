@@ -6,6 +6,7 @@ import { api, type ApiResponse } from "./api";
 import {
 BrandFooter,
 BrandHero,
+CollapsibleListSection,
 Field,
 GhostButton,
 GoldButton,
@@ -1975,51 +1976,57 @@ function SearchSection({
 
       {selectedDest && !cityPage && (
         <div ref={hotelsRef} className="mt-10 scroll-mt-4">
-          <SectionTitle
-            sub={
-              selected
-                ? showPinnedEarly
+          {/* Leque recolhido nos resultados (padrão de 14/12/2026): nasce
+              só com o cabeçalho e a contagem; aberto, rola em área
+              própria com Fechar no cabeçalho e no fim da lista. */}
+          <CollapsibleListSection
+            title={selected ? `Hospedagens em ${selected.name}` : "Hospedagens"}
+            count={hotels.data ? hotels.data.hotels.length : undefined}
+            defaultOpen={false}
+            resetKey={selectedDest}
+          >
+            {selected && (
+              <p className="mb-4 text-sm text-[var(--dim)]">
+                {showPinnedEarly
                   ? `Demais opções de ${selected.name}, ranqueadas pela Nota AXIS — a casa que você procurou já apareceu em destaque acima. Reserva direta com a casa, sem passar por OTA.`
                   : pinHotelId !== null && selectedDest === searchInfo?.focusDestId
                     ? `Leque de ${selected.name} — a casa que você procurou vem primeiro; as demais seguem ranqueadas pela Nota AXIS. Reserva direta com a casa, sem passar por OTA.`
-                    : `Leque de ${selected.name} — reserva direta com a casa, sem passar por OTA.`
-                : undefined
-            }
-          >
-            Hospedagens
-          </SectionTitle>
-          {hotels.isPending && <p className="text-sm text-[var(--dim)]">Carregando o leque…</p>}
-          {hotels.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar o leque agora. Tente de novo.</p>}
-          {hotels.data && hotels.data.hotels.length > 0 && (
-            <p className="mb-4 text-sm text-[var(--dim)]">
-              A base curada da Axis Viaje tem <strong className="text-[var(--text)]">{hotels.data.hotels.length} {hotels.data.hotels.length === 1 ? "opção" : "opções"}</strong>
-              {selected ? <> para {selected.name}</> : null}
-              {showPinnedEarly
-                ? " — a casa que você procurou já veio em destaque acima; as demais estão no leque abaixo, ranqueadas pela Nota AXIS."
-                : " — todas estão no leque abaixo, ranqueadas pela Nota AXIS."}{" "}
-              Achou pouco? Peça mais opções no quadro logo depois do leque: o pedido fica registrado e é ele que manda a equipe ampliar a base deste destino.
-            </p>
-          )}
-          <div className="space-y-4">
-            {lequeHotels.map((h) => (
-              <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
-            ))}
-          </div>
-          {hotels.data && hotels.data.hotels.length === 0 && (
-            <p className="text-sm text-[var(--dim)]">Ainda não há hospedagens coletadas para este destino.</p>
-          )}
-          {showPinnedEarly && lequeHotels.length === 0 && (
-            <p className="text-sm text-[var(--dim)]">Por enquanto, a casa em destaque acima é a única opção coletada para este destino.</p>
-          )}
-          {hotels.data && selectedDest && (
-            <MoreOptionsRequest
-              key={selectedDest}
-              destId={selectedDest}
-              destName={selected?.name ?? selectedDest}
-              profile={searchedProfile}
-              token={token}
-            />
-          )}
+                    : `Leque de ${selected.name} — reserva direta com a casa, sem passar por OTA.`}
+              </p>
+            )}
+            {hotels.isPending && <p className="text-sm text-[var(--dim)]">Carregando o leque…</p>}
+            {hotels.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar o leque agora. Tente de novo.</p>}
+            {hotels.data && hotels.data.hotels.length > 0 && (
+              <p className="mb-4 text-sm text-[var(--dim)]">
+                A base curada da Axis Viaje tem <strong className="text-[var(--text)]">{hotels.data.hotels.length} {hotels.data.hotels.length === 1 ? "opção" : "opções"}</strong>
+                {selected ? <> para {selected.name}</> : null}
+                {showPinnedEarly
+                  ? " — a casa que você procurou já veio em destaque acima; as demais estão no leque abaixo, ranqueadas pela Nota AXIS."
+                  : " — todas estão no leque abaixo, ranqueadas pela Nota AXIS."}{" "}
+                Achou pouco? Peça mais opções no quadro logo depois do leque: o pedido fica registrado e é ele que manda a equipe ampliar a base deste destino.
+              </p>
+            )}
+            <div className="space-y-4">
+              {lequeHotels.map((h) => (
+                <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
+              ))}
+            </div>
+            {hotels.data && hotels.data.hotels.length === 0 && (
+              <p className="text-sm text-[var(--dim)]">Ainda não há hospedagens coletadas para este destino.</p>
+            )}
+            {showPinnedEarly && lequeHotels.length === 0 && (
+              <p className="text-sm text-[var(--dim)]">Por enquanto, a casa em destaque acima é a única opção coletada para este destino.</p>
+            )}
+            {hotels.data && selectedDest && (
+              <MoreOptionsRequest
+                key={selectedDest}
+                destId={selectedDest}
+                destName={selected?.name ?? selectedDest}
+                profile={searchedProfile}
+                token={token}
+              />
+            )}
+          </CollapsibleListSection>
 
           <ToursSection
             key={`tours-${selectedDest}`}
@@ -2028,6 +2035,7 @@ function SearchSection({
             ticketBand={ticketBand}
             token={token}
             onGoNow={onGoNow}
+            defaultOpen={false}
           />
           <RestaurantsSection
             key={`rest-${selectedDest}`}
@@ -2037,6 +2045,7 @@ function SearchSection({
             setTicketBand={setTicketBand}
             token={token}
             onGoNow={onGoNow}
+            defaultOpen={false}
           />
           <ItinerarySection
             key={`itin-${selectedDest}-${searchedParams.nights}-${searchedParams.motivation}-${searchedParams.people}`}
@@ -2946,58 +2955,69 @@ function CityPage({
 
       {tab === "hospedagem" && (
         <section role="tabpanel" aria-label={`Hospedagem em ${result.name}`} className="mt-5">
-          <SectionTitle sub={`Estabelecimentos de ${result.name}, ranqueados pela Nota AXIS. Toque no nome de uma casa para abrir o detalhe dela: informações completas, fotos reais verificadas (ou o aviso de coleta pendente) e reserva direta com a casa, sem intermediário.`}>
-            Hospedagem em {result.name}
-          </SectionTitle>
-          {hotels.isPending && <p className="text-sm text-[var(--dim)]">Carregando as hospedagens de {result.name}…</p>}
-          {hotels.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar as hospedagens agora. Tente de novo.</p>}
-          {hotels.data && hotelList.length > 0 && (
+          {/* Aba escolhida de propósito: a lista nasce aberta, mas em
+              área de rolagem própria (62vh) com Fechar no cabeçalho e no
+              fim — fechar recolhe para o cabeçalho dentro da aba
+              (padrão de 14/12/2026). */}
+          <CollapsibleListSection
+            title={`Hospedagem em ${result.name}`}
+            count={hotels.data ? hotelList.length : undefined}
+            defaultOpen={true}
+            resetKey={result.destId}
+          >
             <p className="mb-4 text-sm text-[var(--dim)]">
-              A base curada da Axis Viaje tem <strong className="text-[var(--text)]">{hotelList.length} {hotelList.length === 1 ? "opção" : "opções"}</strong> para {result.name}, ranqueadas pela Nota AXIS.
+              Estabelecimentos de {result.name}, ranqueados pela Nota AXIS. Toque no nome de uma casa para abrir o detalhe dela: informações completas, fotos reais verificadas (ou o aviso de coleta pendente) e reserva direta com a casa, sem intermediário.
             </p>
-          )}
-          {hotels.data && hotelList.length > 0 && (
-            <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={`Filtrar hospedagem de ${result.name} por faixa de diária`}>
-              {BAND_FILTERS.map((f) => {
-                const count = f.id === null ? hotelList.length : (bandCounts[f.id] ?? 0);
-                const active = bandFilter === f.id;
-                const empty = count === 0 && !active;
-                return (
-                  <button
-                    key={f.label}
-                    type="button"
-                    aria-pressed={active}
-                    disabled={empty}
-                    onClick={() => setBandFilter(f.id)}
-                    className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}${empty ? " cursor-not-allowed opacity-50" : ""}`}
-                  >
-                    {f.label}
-                    {f.detail ? ` · ${f.detail}` : ""} ({count})
-                  </button>
-                );
-              })}
+            {hotels.isPending && <p className="text-sm text-[var(--dim)]">Carregando as hospedagens de {result.name}…</p>}
+            {hotels.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar as hospedagens agora. Tente de novo.</p>}
+            {hotels.data && hotelList.length > 0 && (
+              <p className="mb-4 text-sm text-[var(--dim)]">
+                A base curada da Axis Viaje tem <strong className="text-[var(--text)]">{hotelList.length} {hotelList.length === 1 ? "opção" : "opções"}</strong> para {result.name}, ranqueadas pela Nota AXIS.
+              </p>
+            )}
+            {hotels.data && hotelList.length > 0 && (
+              <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={`Filtrar hospedagem de ${result.name} por faixa de diária`}>
+                {BAND_FILTERS.map((f) => {
+                  const count = f.id === null ? hotelList.length : (bandCounts[f.id] ?? 0);
+                  const active = bandFilter === f.id;
+                  const empty = count === 0 && !active;
+                  return (
+                    <button
+                      key={f.label}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={empty}
+                      onClick={() => setBandFilter(f.id)}
+                      className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}${empty ? " cursor-not-allowed opacity-50" : ""}`}
+                    >
+                      {f.label}
+                      {f.detail ? ` · ${f.detail}` : ""} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="space-y-4">
+              {visibleHotels.map((h) => (
+                <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
+              ))}
             </div>
-          )}
-          <div className="space-y-4">
-            {visibleHotels.map((h) => (
-              <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
-            ))}
-          </div>
-          {hotels.data && hotelList.length > 0 && visibleHotels.length === 0 && (
-            <p className="text-sm text-[var(--dim)]">Nenhuma opção nesta faixa por aqui — veja as outras faixas ou peça mais opções.</p>
-          )}
-          {hotels.data && hotelList.length === 0 && (
-            <p className="text-sm text-[var(--dim)]">Ainda não há hospedagens coletadas para este destino.</p>
-          )}
-          {hotels.data && (
-            <MoreOptionsRequest
-              key={result.destId}
-              destId={result.destId}
-              destName={result.name}
-              profile={searchedProfile}
-              token={token}
-            />
-          )}
+            {hotels.data && hotelList.length > 0 && visibleHotels.length === 0 && (
+              <p className="text-sm text-[var(--dim)]">Nenhuma opção nesta faixa por aqui — veja as outras faixas ou peça mais opções.</p>
+            )}
+            {hotels.data && hotelList.length === 0 && (
+              <p className="text-sm text-[var(--dim)]">Ainda não há hospedagens coletadas para este destino.</p>
+            )}
+            {hotels.data && (
+              <MoreOptionsRequest
+                key={result.destId}
+                destId={result.destId}
+                destName={result.name}
+                profile={searchedProfile}
+                token={token}
+              />
+            )}
+          </CollapsibleListSection>
         </section>
       )}
 
@@ -3011,6 +3031,7 @@ function CityPage({
             setTicketBand={setTicketBand}
             token={token}
             onGoNow={onGoNow}
+            defaultOpen
           />
         </section>
       )}
@@ -3024,6 +3045,7 @@ function CityPage({
             ticketBand={ticketBand}
             token={token}
             onGoNow={onGoNow}
+            defaultOpen
           />
         </section>
       )}
