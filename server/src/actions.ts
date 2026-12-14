@@ -835,6 +835,17 @@ interface AutoResult {
   // motor calcula o grupo e deriva o por-pessoa (modelo definitivo).
   custo: number;
   custoGrupo: number;
+  // Parcelas DO GRUPO (correção de 13/12/2026, relato do Adelci): a
+  // discriminação do cartão exibe ESTAS — o que o grupo de fato paga.
+  // As fatias por pessoa acima continuam existindo para o total por
+  // pessoa, mas exibi-las como "o custo" escondia metade do quarto:
+  // Maceió 5 noites Intermediário mostrava "Hospedagem R$ 845" (a
+  // metade por pessoa) quando o quarto custa R$ 1.690.
+  transpGrupo: number;
+  hospGrupo: number;
+  alimGrupo: number;
+  passeiosGrupo: number;
+  taxasGrupo: number;
   fr: number;
   hrec: number;
   airKm: number;
@@ -1007,6 +1018,11 @@ export function autoCalc(
     taxas: Math.round(taxas),
     custo,
     custoGrupo,
+    transpGrupo,
+    hospGrupo,
+    alimGrupo,
+    passeiosGrupo,
+    taxasGrupo: Math.round(taxas * people),
     fr,
     hrec,
     airKm: Math.round(airKm),
@@ -1952,6 +1968,13 @@ const tripResultSchema = z.object({
   custoGrupo: z.number(),
   transp: z.number(),
   hosp: z.number(),
+  // Parcelas DO GRUPO (13/12/2026): a discriminação do cartão exibe o
+  // total do grupo em cada linha — ver AutoResult.
+  transpGrupo: z.number(),
+  hospGrupo: z.number(),
+  alimGrupo: z.number(),
+  passeiosGrupo: z.number(),
+  taxasGrupo: z.number(),
   // Hospedagem (modelo definitivo): "incluida" = mediana das diárias
   // publicadas da categoria escolhida × diárias × 1 quarto (base de 2
   // pessoas, sem escalar); "sob-consulta" = nenhuma casa com diária
@@ -9743,6 +9766,11 @@ export const Actions = {
           custoGrupo: auto.custoGrupo,
           transp: auto.transp,
           hosp: auto.hosp,
+          transpGrupo: auto.transpGrupo,
+          hospGrupo: auto.hospGrupo,
+          alimGrupo: auto.alimGrupo,
+          passeiosGrupo: auto.passeiosGrupo,
+          taxasGrupo: auto.taxasGrupo,
           hospInfo: auto.hospInfo,
           hospGrupoAviso: auto.hospGrupoAviso,
           alim: auto.alim,
