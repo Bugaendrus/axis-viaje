@@ -1080,7 +1080,10 @@ export function ItinerarySection({
         profile,
         teto,
         totalEstimado: Math.round(total * 100) / 100,
-        itemsJson: JSON.stringify({ hotel: data?.hotel ?? null, people: peopleNum, startDate: startDate || null, items }),
+        // As sugestões acima do perfil não vão no registro salvo: são
+        // ajuda de montagem, não item escolhido — e esvaziá-las mantém
+        // o JSON dentro do limite do servidor em roteiros longos.
+        itemsJson: JSON.stringify({ hotel: data?.hotel ?? null, people: peopleNum, startDate: startDate || null, items: items.map((i) => ({ ...i, sugestoes: [] })) }),
       }),
     onSuccess: (res) => {
       if (!res.ok || !res.code) {
@@ -1099,7 +1102,7 @@ export function ItinerarySection({
   const swapItem = (item: ItineraryItem, value: string) => {
     if (!data) return;
     if (value === "livre") {
-      setItems(items.map((i) => (i.id === item.id ? { ...i, kind: "livre", refId: null, title: "Horário livre", subtitle: "Tempo seu, sem compromisso marcado.", cost: 0, site: null, whats: null, tel: null } : i)));
+      setItems(items.map((i) => (i.id === item.id ? { ...i, kind: "livre", refId: null, title: "Horário livre", subtitle: "Tempo seu, sem compromisso marcado.", cost: 0, site: null, whats: null, tel: null, sugestoes: [] } : i)));
       return;
     }
     const [kind, idTxt] = value.split(":");
@@ -1120,6 +1123,7 @@ export function ItinerarySection({
                 site: t.site,
                 whats: t.whats,
                 tel: t.tel,
+                sugestoes: [],
               }
             : i,
         ),
@@ -1141,11 +1145,41 @@ export function ItinerarySection({
                 site: r.site,
                 whats: r.whats,
                 tel: r.tel,
+                sugestoes: [],
               }
             : i,
         ),
       );
     }
+  };
+
+  // Sugestão acima do perfil (vem pronta do servidor): a troca usa o
+  // CUSTO QUE O SERVIDOR ENVIOU — já calculado para o grupo e já
+  // convertido pela cotação do dia — em vez de recalcular dos campos
+  // brutos da ficha (a troca manual acima não converte moeda
+  // estrangeira). Vale para restaurante no lugar de restaurante e
+  // passeio no lugar de passeio (ou de turno de passeio livre).
+  const applySugestao = (item: ItineraryItem, s: ItineraryItem["sugestoes"][number]) => {
+    const kind = item.kind === "restaurante" ? "restaurante" : "passeio";
+    const label = item.slot === "noite" ? "Jantar" : item.slot === "tarde" ? "Almoço" : "Refeição";
+    setItems(
+      items.map((i) =>
+        i.id === item.id
+          ? {
+              ...i,
+              kind,
+              refId: s.id,
+              title: kind === "restaurante" ? `${label} — ${s.nome}` : s.nome,
+              subtitle: s.subtitle,
+              cost: s.custo,
+              site: s.site,
+              whats: s.whats,
+              tel: s.tel,
+              sugestoes: [],
+            }
+          : i,
+      ),
+    );
   };
 
   const reserveItem = (item: ItineraryItem, channel: "whatsapp" | "site" | "telefone") => {
@@ -1410,6 +1444,22 @@ export function ItinerarySection({
                             <GhostButton onClick={() => void reserveItem(item, "telefone")}>Ligar</GhostButton>
                           )}
                         </div>
+                        {item.sugestoes.length > 0 && (
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <p className="text-xs text-[var(--dim)]">Acima do seu perfil, você pode escolher:</p>
+                            {item.sugestoes.map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => applySugestao(item, s)}
+                                className="rounded-full border border-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-2)]"
+                                aria-label={`Trocar este item por ${s.nome}, por ${fmtBRL(s.custo)}`}
+                              >
+                                {s.nome} · {fmtBRL(s.custo)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         {item.kind !== "livre" && <RideButtons destName={item.title} address={destName} />}
                         {recordMsg[item.id] && <p role="status" className="mt-2 text-sm text-[var(--ok)]">{recordMsg[item.id]}</p>}
                       </article>
