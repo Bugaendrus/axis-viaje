@@ -2297,29 +2297,34 @@ function ChargingStationsSection({
   const stationCount = data?.stations.length;
 
   return (
-    <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="mt-4 overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)]">
+      <div className="flex flex-wrap items-center gap-3 bg-[var(--accent)] px-4 py-3">
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left text-sm font-semibold text-[var(--text)]"
+          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left text-sm font-semibold text-[var(--on-accent)]"
         >
           <span>
             ⚡ Eletropostos no caminho ({stationCount ?? "…"}){open ? "" : " — toque para ver"}
           </span>
-          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
+          <span aria-hidden="true" className="shrink-0 text-[var(--on-accent)]">
             {open ? "▴" : "▾"}
           </span>
         </button>
         {open && (
-          <GhostButton onClick={() => setOpen(false)} aria-expanded={true}>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-expanded={true}
+            className="btn-like inline-flex items-center justify-center gap-2 rounded-[10px] border border-[var(--on-accent)] bg-transparent px-4 py-2.5 font-medium text-[var(--on-accent)] transition-opacity"
+          >
             Fechar ✕
-          </GhostButton>
+          </button>
         )}
       </div>
       {open && (
-        <div className="mt-3 max-h-[62vh] overflow-y-auto pr-1">
+        <div className="max-h-[62vh] overflow-y-auto px-4 py-3">
           {data === null ? (
             <p className="text-sm text-[var(--dim)]">Procurando eletropostos no caminho…</p>
           ) : data.aviso ? (
