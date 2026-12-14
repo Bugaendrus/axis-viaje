@@ -2486,6 +2486,7 @@ export const SEED: SeedData = {
     "fonteNota": "TripAdvisor 4,6/5 (5.843 avaliações); Agoda 8,9/10",
     "voucher": "AXIS-VILAGALE",
     "site": "https://www.vilagale.com/pt-pt/hoteis-brasil/hoteis-rio-grande-do-norte/vila-gale-touros/",
+    "reserva": "https://reservas.vilagale.com/engine/search?hotel=32",
     "tel": "+55 84 3263-3400",
     "whats": null,
     "agoda": null,
