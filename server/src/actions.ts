@@ -2793,6 +2793,51 @@ async function backfillBuenosAiresV1(db: Db): Promise<{
   return { done: true, hotels: hotelRows.length, establishments, tours: tourRows.length, menuItems };
 }
 
+// Backfill de horários de funcionamento (coleta de 14/12/2026, aprovada
+// por Adelci): as fichas de Touros (seed.ts + seed-rn-rest.ts) e de
+// Buenos Aires (seed-bue.ts) ganharam horarioTxt/abreAlmoco/abreJantar,
+// mas os loaders são INSERT-only e a sincronização fill-only do
+// seedToursMenus está atrás do marcador tours_menus_v1, já gravado no
+// banco vivo — sem esta passagem, o banco no ar ficaria sem os
+// horários. FILL-ONLY estrito, no mesmo critério da sincronização do
+// seedToursMenus: preenche cada campo só onde a linha está NULL e a
+// ficha tem valor; horário já confirmado NUNCA é sobrescrito. Casas
+// sem horário na ficha (ex.: as 4 de Touros não localizadas) ficam
+// NULL e seguem com o aviso "confirmar o horário de funcionamento" no
+// roteiro. Guardado pelo marcador "horarios_v1"; roda DEPOIS de
+// backfillBuenosAiresV1 nos dois ramos de init, para as linhas de
+// Buenos Aires já existirem quando a passagem rodar num banco antigo.
+const HORARIOS_KEY = "horarios_v1";
+
+async function backfillHorariosV1(db: Db): Promise<{ done: boolean; filled: number }> {
+  const marker = await getSetting(db, HORARIOS_KEY);
+  if (marker) return { done: false, filled: 0 };
+  const sources: { destId: string; e: SeedEstab }[] = [];
+  for (const [destId, list] of Object.entries(SEED.establishments)) {
+    for (const e of list) sources.push({ destId, e });
+  }
+  for (const e of BUE_ESTABLISHMENTS) sources.push({ destId: "bue", e });
+  let filled = 0;
+  for (const { destId, e } of sources) {
+    if (e.horarioTxt == null && e.abreAlmoco == null && e.abreJantar == null) continue;
+    const rows = await db
+      .select()
+      .from(schema.establishments)
+      .where(and(eq(schema.establishments.destId, destId), eq(schema.establishments.name, e.nome)));
+    for (const row of rows) {
+      const patch: Partial<typeof schema.establishments.$inferInsert> = {};
+      if (!row.horarioTxt && e.horarioTxt) patch.horarioTxt = e.horarioTxt;
+      if (row.abreAlmoco === null && e.abreAlmoco != null) patch.abreAlmoco = e.abreAlmoco ? 1 : 0;
+      if (row.abreJantar === null && e.abreJantar != null) patch.abreJantar = e.abreJantar ? 1 : 0;
+      if (Object.keys(patch).length === 0) continue;
+      await db.update(schema.establishments).set(patch).where(eq(schema.establishments.id, row.id));
+      filled += 1;
+    }
+  }
+  await setSetting(db, HORARIOS_KEY, `${new Date().toISOString()}|filled:${filled}`);
+  return { done: true, filled };
+}
+
 const ARGENTINA_IDS_FIX_KEY = "argentina_ids_fix_v1";
 
 const ARGENTINA_ID_REMAP: { polluted: string; fresh: string }[] = [
@@ -8213,6 +8258,11 @@ export const Actions = {
         // destino estava no ar só com as 3 hospedagens originais.
         // INSERT-only, guardado pelo marcador bue_backfill_v1.
         await backfillBuenosAiresV1(db);
+        // Horários de funcionamento coletados (14/12/2026): preenche
+        // horarioTxt/abreAlmoco/abreJantar das fichas de Touros e
+        // Buenos Aires onde ainda estão NULL. Fill-only, guardado
+        // pelo marcador horarios_v1.
+        await backfillHorariosV1(db);
         // One-time data correction (13/12/2026): the Rio Grande do Sul
         // load reused Sergipe's destination id "can" for Canela — the
         // destination was never created and its 27 fichas landed inside
@@ -8383,6 +8433,10 @@ export const Actions = {
       // original lodgings, so the backfill inserts the collected fichas
       // (dedupe by name) and records its marker.
       await backfillBuenosAiresV1(db);
+      // Same opening-hours backfill as the existing-db branch
+      // (14/12/2026): on a fresh seed the rows just inserted already
+      // carry the collected hours, so this only records its marker.
+      await backfillHorariosV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
