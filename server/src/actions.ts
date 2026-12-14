@@ -47,6 +47,7 @@ import { AM_PENDENCIAS } from "./seed-am";
 import { RNSUL_PENDENCIAS } from "./seed-rn-sul";
 import { AR_PENDENCIAS } from "./seed-ar";
 import { UY_PENDENCIAS } from "./seed-uy";
+import { BUE_ESTABLISHMENTS, BUE_HOTELS, BUE_MENUS, BUE_PENDENCIAS, BUE_TOURS } from "./seed-bue";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2690,6 +2691,99 @@ async function fixBookingContactsRn1(db: Db): Promise<{ fixed: boolean; ids: num
   }
   await setSetting(db, BOOKING_CONTACTS_RN1_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
   return { fixed: ids.length > 0, ids };
+}
+
+// Backfill de Buenos Aires (14/12/2026): o destino `bue` estava no ar
+// só com as 3 hospedagens da carga original e ZERO passeios/restaurantes
+// (a coleta da Argentina de 13/12/2026 cobriu os 10 destinos novos e
+// pulou Buenos Aires por "já estar no ar"). A coleta de fechamento
+// (base_buenos_aires.md, 14/12/2026) traz 8 hospedagens novas, 11
+// restaurantes e 14 passeios, em seed-bue.ts. INSERT-only com dedupe por
+// (destino, nome normalizado) — o mesmo critério das cargas: só entra a
+// ficha cujo nome ainda não existe em `bue`; as 3 casas atuais e tudo o
+// que já está no ar NÃO é tocado nem sobrescrito. Preços sempre na moeda
+// publicada (ARS/US$/€) nos campos texto (diariaExt/ticketExt/precoExt),
+// numéricos em R$ null — nada é convertido. Guardado pelo marcador
+// "bue_backfill_v1". Roda DEPOIS de seedToursMenus nos dois ramos de
+// init, pelo mesmo motivo da correção fixArgentinaIds: a passagem
+// insere passeios, e seedToursMenus só semeia o catálogo quando a
+// tabela de passeios está vazia.
+const BUE_BACKFILL_KEY = "bue_backfill_v1";
+
+async function backfillBuenosAiresV1(db: Db): Promise<{
+  done: boolean;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const empty = { done: false, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  const marker = await getSetting(db, BUE_BACKFILL_KEY);
+  if (marker) return empty;
+  const destId = "bue";
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+
+  const existingHotels = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+  const seenHotels = new Set(existingHotels.map((h) => normalizeName(h.name)));
+  const hotelRows: ReturnType<typeof seedHotelRow>[] = [];
+  for (const h of BUE_HOTELS) {
+    const key = normalizeName(h.nome);
+    if (seenHotels.has(key)) continue;
+    seenHotels.add(key);
+    hotelRows.push(seedHotelRow(destId, h));
+  }
+  if (hotelRows.length > 0) await db.insert(schema.hotels).values(hotelRows);
+
+  const existingEstabs = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, destId));
+  const seenEstabs = new Set(existingEstabs.map((e) => normalizeName(e.name)));
+  let establishments = 0;
+  let menuItems = 0;
+  for (const e of BUE_ESTABLISHMENTS) {
+    const key = normalizeName(e.nome);
+    if (seenEstabs.has(key)) continue;
+    seenEstabs.add(key);
+    const [inserted] = await db.insert(schema.establishments).values(seedEstabRow(destId, e)).returning();
+    establishments += 1;
+    const menuSeed = BUE_MENUS.find((g) => g.estabNome === e.nome)?.items ?? [];
+    if (inserted && menuSeed.length > 0) {
+      await db.insert(schema.menuItems).values(
+        menuSeed.map((m, i) => ({
+          establishmentId: inserted.id,
+          nome: m.nome,
+          descricao: m.descricao ?? null,
+          preco: m.preco ?? null,
+          precoExt: m.precoExt ?? null,
+          categoria: m.categoria ?? null,
+          ordem: i,
+        })),
+      );
+      menuItems += menuSeed.length;
+    }
+  }
+
+  const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+  const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+  const tourRows: ReturnType<typeof seedTourRow>[] = [];
+  for (const t of BUE_TOURS) {
+    const key = normalizeName(t.nome);
+    if (seenTours.has(key)) continue;
+    seenTours.add(key);
+    tourRows.push(seedTourRow(destId, t));
+  }
+  if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+
+  await setSetting(
+    db,
+    BUE_BACKFILL_KEY,
+    `${new Date().toISOString()}|h:${hotelRows.length},e:${establishments},t:${tourRows.length},m:${menuItems}`,
+  );
+  return { done: true, hotels: hotelRows.length, establishments, tours: tourRows.length, menuItems };
 }
 
 const ARGENTINA_IDS_FIX_KEY = "argentina_ids_fix_v1";
@@ -7947,6 +8041,12 @@ export const Actions = {
         // pelo marcador booking_channels_rn1_v1.
         await fixBookingChannelsRn1(db);
         await fixBookingContactsRn1(db);
+        // Backfill de Buenos Aires (14/12/2026): insere as fichas da
+        // coleta de fechamento (8 hospedagens, 11 restaurantes, 14
+        // passeios, 21 pratos) que ainda não existem em `bue` — o
+        // destino estava no ar só com as 3 hospedagens originais.
+        // INSERT-only, guardado pelo marcador bue_backfill_v1.
+        await backfillBuenosAiresV1(db);
         // One-time data correction (13/12/2026): the Rio Grande do Sul
         // load reused Sergipe's destination id "can" for Canela — the
         // destination was never created and its 27 fichas landed inside
@@ -8109,6 +8209,11 @@ export const Actions = {
       // already carries the channel, so this only records its marker.
       await fixBookingChannelsRn1(db);
       await fixBookingContactsRn1(db);
+      // Same Buenos Aires backfill as the existing-db branch
+      // (14/12/2026): on a fresh seed, `bue` is created with only the 3
+      // original lodgings, so the backfill inserts the collected fichas
+      // (dedupe by name) and records its marker.
+      await backfillBuenosAiresV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
@@ -11916,6 +12021,7 @@ export const Actions = {
         ...RNSUL_PENDENCIAS,
         ...AR_PENDENCIAS,
         ...UY_PENDENCIAS,
+        ...BUE_PENDENCIAS,
           ...(await placesPendencies(db)),
           ...[...new Set(optionRequests.filter((r) => r.destId === "fora-da-base").map((r) => r.destName))].map(
             (name) => `Localidade pesquisada fora da base curada: ${name} — ampliar a base (hospedagens, restaurantes, passeios) para atender esta demanda.`,
