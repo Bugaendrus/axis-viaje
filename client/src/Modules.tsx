@@ -76,8 +76,9 @@ export function ToursSection({
   ticketBand: number;
   token: string | null;
   onGoNow: GoNow;
-  // Resultados: nasce recolhida; página do destino (aba escolhida):
-  // nasce aberta, mas limitada e com Fechar (padrão de 14/12/2026).
+  // Nasce recolhida em todo lugar — resultados e página do destino
+  // (regra geral de 14/12/2026 20:29: toda área recolhe, com barra
+  // dourada e a linha explicativa no estado recolhido).
   defaultOpen?: boolean;
 }) {
   const tours = useQuery({
@@ -93,6 +94,7 @@ export function ToursSection({
       count={tours.data ? list.length : undefined}
       defaultOpen={defaultOpen}
       resetKey={destId}
+      hint="Os passeios do destino, com preço publicado ou sob consulta, para montar o seu roteiro."
     >
       <p className="mb-4 text-sm text-[var(--dim)]">
         Passeios cadastrados pela equipe Axis Viaje em {destName}, ranqueados pela Nota AXIS. Toque no nome de um passeio para ver fotos reais do lugar e os detalhes. Reserva direta com a operadora, sem intermediário.
@@ -335,8 +337,9 @@ export function RestaurantsSection({
   setTicketBand: (band: number) => void;
   token: string | null;
   onGoNow: GoNow;
-  // Resultados: nasce recolhida; página do destino (aba escolhida):
-  // nasce aberta, mas limitada e com Fechar (padrão de 14/12/2026).
+  // Nasce recolhida em todo lugar — resultados e página do destino
+  // (regra geral de 14/12/2026 20:29: toda área recolhe, com barra
+  // dourada e a linha explicativa no estado recolhido).
   defaultOpen?: boolean;
 }) {
   const estabs = useQuery({
@@ -352,6 +355,7 @@ export function RestaurantsSection({
       count={estabs.data ? list.length : undefined}
       defaultOpen={defaultOpen}
       resetKey={destId}
+      hint="Restaurantes e bares do destino, por faixa de gasto, com a nota de quem já foi."
     >
       <p className="mb-4 text-sm text-[var(--dim)]">
         Casas de {destName} ranqueadas pela Nota AXIS para a faixa de gasto escolhida, com cardápio publicado e reserva de mesa antecipada direto com a casa.
@@ -855,6 +859,7 @@ export function NearbyRestaurantsSection({
         title="Restaurantes perto de você"
         count={data?.ok ? list.length : undefined}
         defaultOpen={false}
+        hint="Restaurantes próximos de onde você está, com a nota de quem já foi."
       >
         <p className="mb-4 text-sm text-[var(--dim)]">
           Está num lugar e quer comer perto? Procuramos os restaurantes da base ao redor de onde você está — 5 km por padrão, do mais perto para o mais longe, com a Nota AXIS para ajudar a escolher. O raio que você escolhe é respeitado à risca: só entra casa que esteja de verdade dentro dele.
@@ -1527,21 +1532,25 @@ export function ItinerarySection({
 
       {data && (
         // Roteiro recolhível (ordem do proprietário, 14/12/2026 — toda
-        // lista pode recuar, o roteiro também): nasce ABERTO, porque a
-        // pessoa acabou de pedir pelo botão; fica em área limitada com
-        // rolagem própria e "Fechar ✕" no cabeçalho e no fim. O
-        // cabeçalho recolhido resume: dias + total. keepMounted: fechar
-        // só OCULTA — itens trocados, sugestões aplicadas, mensagens de
-        // reserva e o salvar NÃO se perdem ao recolher e reabrir.
-        // Remontar (resetKey = buildCount) reabre a seção.
+        // lista pode recuar, o roteiro também): nasce RECOLHIDO, mesmo
+        // logo após montar ou remontar (regra geral de 14/12/2026
+        // 20:29 — toda área recolhe, sem exceção para o roteiro);
+        // aberto, fica em área limitada com rolagem própria e
+        // "Fechar ✕" no cabeçalho e no fim. O cabeçalho recolhido
+        // resume: dias + total, com a linha explicativa (hint).
+        // keepMounted: fechar só OCULTA — itens trocados, sugestões
+        // aplicadas, mensagens de reserva e o salvar NÃO se perdem ao
+        // recolher e reabrir. Remontar (resetKey = buildCount) volta a
+        // nascer recolhido.
         <CollapsibleListSection
           className="mt-6"
           title="Seu roteiro"
           count={data.nights}
           summary={`${data.nights} ${data.nights === 1 ? "dia" : "dias"} · ${hasAnyPrice ? `Total ${fmtBRL(total)}` : "Total a confirmar com as casas"}`}
-          defaultOpen={true}
+          defaultOpen={false}
           keepMounted={true}
           resetKey={buildCount}
+          hint="O seu roteiro dia a dia, com os itens de cada turno e o fechamento da viagem."
         >
           {data.hotel && (
             <article className="rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
