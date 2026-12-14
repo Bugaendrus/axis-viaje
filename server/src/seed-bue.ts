@@ -138,6 +138,9 @@ export const BUE_HOTELS: SeedHotel[] = [
 export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   {
     nome: "Don Julio",
+    horarioTxt: "Seg a Dom · 11h30–16h e 19h–1h",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "parrilla de autor · Palermo Soho",
     rExt: 4.6,
     nAval: 864,
@@ -152,6 +155,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "La Cabrera",
+    horarioTxt: "Seg a Dom · 12h–16h e 18h30–1h",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "parrilla / casa de carnes · Palermo",
     rExt: 4.6,
     nAval: 5267,
@@ -165,6 +171,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "La Cabrera Casa de Carnes",
+    horarioTxt: "Seg a Dom · 12h–16h e 18h30–1h",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "parrilla / casa de carnes · Palermo",
     rExt: 4.4,
     nAval: 104,
@@ -176,6 +185,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "El Preferido de Palermo",
+    horarioTxt: "Seg a Dom · 11h30–16h e 19h–1h",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "bodegón histórico / parrilla de bairro · Palermo Soho",
     rExt: 4.4,
     nAval: 132,
@@ -188,6 +200,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "Pizzería Güerrín",
+    horarioTxt: "Dom a Qui · 11h–1h · Sex e Sáb · 11h–2h (corrido, sem pausa)",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "pizzaria histórica (pizza al molde) · Centro / Av. Corrientes",
     rExt: 4.7,
     nAval: 77,
@@ -200,6 +215,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "Café Tortoni",
+    horarioTxt: "Seg a Dom · 8h–21h (horário de café; fecha cedo para os padrões portenhos)",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "café histórico · Monserrat / Av. de Mayo",
     rExt: 4.6,
     nAval: 112592,
@@ -212,6 +230,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "El Sanjuanino",
+    horarioTxt: "Ter a Dom · 12h–16h e 19h–0h · Segunda fechado",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "cozinha regional (empanadas, locro, tamales) · Recoleta",
     rExt: 4.6,
     nAval: 814,
@@ -224,6 +245,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "Confitería Las Violetas",
+    horarioTxt: "Seg a Dom · 6h–1h (horário de confitería: café da manhã, chá da tarde e jantar leve)",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "confitería histórica · Almagro",
     rExt: 4.4,
     nAval: 793,
@@ -236,6 +260,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "El Cuartito",
+    horarioTxt: "Ter a Dom · 12h30–0h · Segunda fechado (corrido, sem pausa)",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "pizzaria histórica · Centro / Tribunales",
     rExt: 4.5,
     nAval: 266,
@@ -248,6 +275,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "El Desnivel",
+    horarioTxt: "Ter a Dom · 12h–0h · Segunda fechado (corrido, sem pausa)",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "parrilla / bodegón econômico · San Telmo",
     rExt: 4.5,
     nAval: 188,
@@ -260,6 +290,9 @@ export const BUE_ESTABLISHMENTS: SeedEstab[] = [
   },
   {
     nome: "Siga la Vaca",
+    horarioTxt: "Seg a Dom · 12h–1h (corrido, sem pausa entre almoço e jantar)",
+    abreAlmoco: true,
+    abreJantar: true,
     tipo: "parrilla livre / rodízio de carnes com buffet · Puerto Madero",
     rExt: 4.3,
     nAval: 126405,
