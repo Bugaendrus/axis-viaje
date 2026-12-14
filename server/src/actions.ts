@@ -11258,26 +11258,72 @@ export const Actions = {
       // no roteiro (decisão de 14/12/2026).
       const diariaComputavel = (x: (typeof hotelsRanked)[number]) =>
         precoEmReais(x.h.diaria, x.h.diariaExt, moedaDoDestino).valor !== null;
+      // HOTEL DA MEDIANA (exigência de Adelci, 14/12/2026): sem hotelId
+      // explícito, o hotel do roteiro é a casa que sustenta o valor de
+      // hospedagem da PESQUISA. A hospedagem da busca é a MEDIANA das
+      // diárias da faixa do perfil (regra dele de 13/12/2026) — então a
+      // âncora do roteiro passa a ser a casa cuja diária É essa
+      // mediana, e não mais a casa de maior Nota AXIS da faixa (a
+      // âncora anterior, etapa 2 da cadeia abaixo: em Natal com perfil
+      // Intermediário, a busca calculava com a mediana de R$ 388 e o
+      // roteiro montava com uma casa de R$ 562,50 — o valor fugia
+      // entre a pesquisa e o roteiro; medido no catálogo, a âncora
+      // antiga divergia da mediana em 179 dos 385 conjuntos
+      // destino × faixa com diária publicada).
+      // A réplica da conta da busca é EXATA (searchTrip,
+      // diariaCategoria): o conjunto é o das fichas com diária
+      // NUMÉRICA dentro da faixa (o `band` de notaHotel é o priceBand
+      // dessa diária — texto externo, simples em R$ ou estrangeiro,
+      // NÃO entra no conjunto, como não entra na busca: no Uruguai as
+      // diárias vivem só no texto e a pesquisa diz "sob consulta") e a
+      // mediana sai como lá (ímpar: o valor do meio; par: a média dos
+      // dois do meio). Conjunto ímpar: a casa é a da diária mediana.
+      // Conjunto par: a casa é a de diária mais próxima do valor da
+      // mediana; no empate (os dois do meio são equidistantes da
+      // média), decide a maior Nota AXIS — a varredura segue
+      // hotelsRanked (Nota AXIS desc) e só troca com distância
+      // estritamente menor. Sem conjunto de mediana (a busca diria
+      // "sob consulta"), hotelDaMediana fica null e a cadeia de
+      // fallbacks abaixo assume, como antes.
+      const medianaSet = hotelsRanked.filter((x) => x.h.diaria !== null && x.band === band);
+      let hotelDaMediana: (typeof hotelsRanked)[number] | null = null;
+      if (medianaSet.length > 0) {
+        const vals = medianaSet.map((x) => x.h.diaria as number).sort((a, b) => a - b);
+        const mid = Math.floor(vals.length / 2);
+        const mediana =
+          vals.length % 2 === 1 ? (vals[mid] as number) : ((vals[mid - 1] as number) + (vals[mid] as number)) / 2;
+        let bestDist = Infinity;
+        for (const x of medianaSet) {
+          const dist = Math.abs((x.h.diaria as number) - mediana);
+          if (dist < bestDist - 1e-9) {
+            bestDist = dist;
+            hotelDaMediana = x;
+          }
+        }
+      }
       const chosenHotel =
         // 0) A escolha explícita de quem pesquisou fica acima de tudo.
         hotelsRanked.find((x) => x.h.id === args.hotelId) ??
-        // 1) Dentro da faixa do perfil pedido E com diária computável:
-        //    é a casa que conversa com a hospedagem que a BUSCA
-        //    calculou (mediana da mesma faixa). Sem esta etapa, o
-        //    roteiro de Buenos Aires com perfil Intermediário escolhia
-        //    o Up Barrio Norte (R$ 231, faixa Econômica) enquanto a
-        //    busca mostrava R$ 264 (Grand King, Intermediária).
+        // 1) O HOTEL DA MEDIANA (acima): a mesma casa que sustenta o
+        //    valor de hospedagem que a pesquisa mostrou.
+        hotelDaMediana ??
+        // 2) Fallback, sem conjunto de mediana: dentro da faixa do
+        //    perfil pedido E com diária computável — a âncora antiga.
+        //    Sem esta etapa, o roteiro de Buenos Aires com perfil
+        //    Intermediário escolhia o Up Barrio Norte (R$ 231, faixa
+        //    Econômica) enquanto a busca mostrava R$ 264 (Grand King,
+        //    Intermediária).
         hotelsRanked.find((x) => x.band === band && diariaComputavel(x)) ??
-        // 2) Dentro da faixa, mesmo sem diária computável.
+        // 3) Dentro da faixa, mesmo sem diária computável.
         hotelsRanked.find((x) => x.band === band) ??
-        // 3) Com diária computável, fora da faixa (ou sem faixa
+        // 4) Com diária computável, fora da faixa (ou sem faixa
         //    atribuída): preserva a correção anterior — a casa de
         //    maior nota pode ter diária só em moeda estrangeira
         //    (Buenos Aires: Four Seasons, "US$ 865") e o roteiro
         //    mostraria total R$ 0 mesmo havendo diárias
         //    publicadas no destino.
         hotelsRanked.find((x) => diariaComputavel(x)) ??
-        // 4) A mais bem ranqueada, como no comportamento original.
+        // 5) A mais bem ranqueada, como no comportamento original.
         hotelsRanked[0] ??
         null;
 
