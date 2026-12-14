@@ -81,6 +81,10 @@ export function App() {
   }, []);
 
   const accountRef = useRef<HTMLDivElement>(null);
+  // Sinal para o botão "Meu cadastro" do topo EXPANDIR a seção de conta
+  // (que nasce recolhida quando há cliente conectado): cada clique
+  // incrementa o contador, e o AccountSection abre ao recebê-lo.
+  const [accountExpandSignal, setAccountExpandSignal] = useState(0);
   const hotelsRef = useRef<HTMLDivElement>(null);
   const routeRef = useRef<HTMLDivElement>(null);
 
@@ -153,7 +157,14 @@ export function App() {
                 Olá, <strong>{client.name.split(" ")[0]}</strong>
               </p>
               <div className="flex gap-2">
-                <GhostButton onClick={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}>Meu cadastro</GhostButton>
+                <GhostButton
+                  onClick={() => {
+                    setAccountExpandSignal((n) => n + 1);
+                    accountRef.current?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                >
+                  Meu cadastro
+                </GhostButton>
                 <GhostButton
                   onClick={() => {
                     if (token) logout.mutate(token);
@@ -176,6 +187,7 @@ export function App() {
         <div ref={accountRef} className="scroll-mt-4">
           <AccountSection
             client={client}
+            expandSignal={accountExpandSignal}
             sessionExpiresAt={session.data?.sessionExpiresAt ?? null}
             catalog={catalog.data}
             onAuth={(t) => {
@@ -230,12 +242,14 @@ function AccountSection({
   catalog,
   onAuth,
   onLogout,
+  expandSignal,
 }: {
   client: Client | null;
   sessionExpiresAt: string | null;
   catalog: Catalog | undefined;
   onAuth: (token: string) => void;
   onLogout: () => void;
+  expandSignal?: number;
 }) {
   const motivations = catalog?.motivations ?? [];
   const [mode, setMode] = useState<"register" | "login">("register");
@@ -244,6 +258,15 @@ function AccountSection({
   const [login, setLogin] = useState({ email: "", password: "" });
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ name: "", whatsapp: "", homeCity: "", motivation: "descanso", profile: "intermediaria" });
+  // Visão de conectado recolhida por padrão (ordem do proprietário,
+  // 14/12/2026): a seção nasce só com o cabeçalho-resumo e o corpo fica
+  // montado, apenas oculto (keepMounted). Editar força a seção aberta,
+  // e o botão "Meu cadastro" do topo a expande via expandSignal.
+  const [cadastroOpen, setCadastroOpen] = useState(false);
+  useEffect(() => {
+    if (expandSignal) setCadastroOpen(true);
+  }, [expandSignal]);
+  const cadastroAberto = cadastroOpen || editing;
 
   const register = useMutation({
     mutationFn: () =>
@@ -298,12 +321,44 @@ function AccountSection({
   });
 
   if (client) {
+    const firstName = client.name.split(" ")[0];
     return (
       <section className="mb-10 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5">
-        <SectionTitle sub="A sua conta fica guardada no servidor: entre de qualquer aparelho com e-mail e senha. A cidade do cadastro é só a origem padrão — em cada pesquisa você pode trocar a origem, inclusive para o exterior.">
-          Meu cadastro
-        </SectionTitle>
-        {!editing ? (
+        {/* Cabeçalho recolhível no padrão das demais seções (14/12/2026):
+            conectado, a área nasce fechada só com o resumo; o corpo fica
+            montado e apenas oculto, e editar força a abertura. */}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (!editing) setCadastroOpen((value) => !value);
+            }}
+            aria-expanded={cadastroAberto}
+            className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+          >
+            <span className="font-display text-2xl font-semibold text-[var(--text)]">
+              {cadastroAberto ? (
+                "Meu cadastro"
+              ) : (
+                <>Meu cadastro — {firstName} · toque para ver ou corrigir seus dados</>
+              )}
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
+              {cadastroAberto ? "▴" : "▾"}
+            </span>
+          </button>
+          {cadastroAberto && !editing && (
+            <GhostButton onClick={() => setCadastroOpen(false)} aria-expanded={true}>
+              Fechar ✕
+            </GhostButton>
+          )}
+        </div>
+        <div className="mt-3 h-px w-16 bg-[var(--accent)]" />
+        <div className={cadastroAberto ? "mt-4" : "hidden"} aria-hidden={!cadastroAberto || undefined}>
+          <p className="mb-4 text-sm text-[var(--dim)]">
+            A sua conta fica guardada no servidor: entre de qualquer aparelho com e-mail e senha. A cidade do cadastro é só a origem padrão — em cada pesquisa você pode trocar a origem, inclusive para o exterior.
+          </p>
+          {!editing ? (
           <div className="space-y-1.5 text-sm">
             <p><strong>{client.name}</strong></p>
             <p className="text-[var(--dim)]">{client.email} · WhatsApp {client.whatsapp}</p>
@@ -369,8 +424,9 @@ function AccountSection({
               <GhostButton onClick={() => setEditing(false)}>Cancelar</GhostButton>
             </div>
           </form>
-        )}
-        {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
+          )}
+          {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
+        </div>
       </section>
     );
   }
