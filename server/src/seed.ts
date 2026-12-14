@@ -65,6 +65,13 @@ export interface SeedEstab {
   parceiro?: boolean; voucher?: string; fluxo?: number | null; pq?: string;
   site?: string | null; whats?: string | null; tel?: string | null; email?: string | null;
   endereco?: string | null; cardapioFonte?: string | null; cardapioUrl?: string | null;
+  // Opening hours, collected from Google Places / Google / the house's
+  // official site (owner decision, 14/12/2026): horarioTxt is the short
+  // display text; abreAlmoco/abreJantar say whether the house opens in
+  // each slot — absent/null = hours not confirmed yet (the house may
+  // enter the itinerary with the "confirmar o horário" warning). No
+  // current ficha carries them: the hours collection fills them later.
+  horarioTxt?: string | null; abreAlmoco?: boolean | null; abreJantar?: boolean | null;
   // Confirmed location for the "restaurantes perto de você" radius search,
   // geocoded 11/12/2026 from the house's published address (Nominatim/
   // OpenStreetMap) and checked against its locality. Absent = location not
