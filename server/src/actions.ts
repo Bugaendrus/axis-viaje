@@ -11017,13 +11017,38 @@ export const Actions = {
       if (!dest) return empty;
 
       const band = profileIndex(args.profile);
+
+      // Preço numérico a partir do texto externo SOMENTE quando ele é um
+      // valor simples em reais ("R$ 640", "R$ 1.234,56", com nota entre
+      // parênteses no fim). Tarifas em outra moeda ("US$ 600", "ARS ...",
+      // "$ 600.952") e faixas NÃO são convertidas aqui — seguem "a
+      // confirmar", como manda a regra de preço real (14/12/2026: roteiro
+      // de Montevidéu mostrava total R$ 0 com diária/passeio publicados
+      // em R$ no texto externo). Definido cedo porque a ESCOLHA do hotel
+      // do roteiro já depende dele (ver chosenHotel logo abaixo).
+      const precoDeExt = (ext: string | null | undefined): number | null => {
+        if (!ext) return null;
+        const m = ext.trim().match(/^R\$\s*([\d.]+(?:,\d{2})?)\s*(?:\([^)]*\))?$/);
+        if (!m) return null;
+        const v = Number(m[1].replace(/\./g, "").replace(",", "."));
+        return Number.isFinite(v) && v > 0 ? v : null;
+      };
+
       const hotelRows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, args.destId));
       const hotelsRanked = hotelRows
         .map((h) => ({ h, notaAxis: notaHotel(h, args.profile).notaAxis }))
         // Houses "em coleta" (notaAxis null) go last (R2).
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       const chosenHotel =
-        hotelsRanked.find((x) => x.h.id === args.hotelId) ?? hotelsRanked[0] ?? null;
+        hotelsRanked.find((x) => x.h.id === args.hotelId) ??
+        // Sem escolha explícita, prefere a casa mais bem ranqueada COM
+        // diária computável em R$: a de maior nota pode ter diária só em
+        // moeda estrangeira (Buenos Aires: Four Seasons, "US$ 865") e o
+        // roteiro mostraria total R$ 0 mesmo havendo diárias em R$
+        // publicadas no destino.
+        hotelsRanked.find((x) => (x.h.diaria ?? precoDeExt(x.h.diariaExt)) !== null) ??
+        hotelsRanked[0] ??
+        null;
 
       const tourRows = await db.select().from(schema.tours).where(eq(schema.tours.destId, args.destId));
       const tourPool = tourRows
@@ -11091,20 +11116,12 @@ export const Actions = {
         notes.push("Este destino ainda não tem restaurantes cadastrados na base — as refeições ficam livres nesta sugestão.");
       }
 
-      // Preço numérico a partir do texto externo SOMENTE quando ele é um
-      // valor simples em reais ("R$ 640", "R$ 1.234,56", com nota entre
-      // parênteses no fim). Tarifas em outra moeda ("US$ 600", "ARS ...",
-      // "$ 600.952") e faixas NÃO são convertidas aqui — seguem "a
-      // confirmar", como manda a regra de preço real (14/12/2026: roteiro
-      // de Montevidéu mostrava total R$ 0 com diária/passeio publicados
-      // em R$ no texto externo).
-      const precoDeExt = (ext: string | null | undefined): number | null => {
-        if (!ext) return null;
-        const m = ext.trim().match(/^R\$\s*([\d.]+(?:,\d{2})?)\s*(?:\([^)]*\))?$/);
-        if (!m) return null;
-        const v = Number(m[1].replace(/\./g, "").replace(",", "."));
-        return Number.isFinite(v) && v > 0 ? v : null;
-      };
+      // Destino de PRAIA ou de CIDADE, pelos fits da ficha (mesma régua
+      // de adequação do modelo: fit ≥ 0,60): decide a redação dos textos
+      // livres do roteiro — nada de "banho de mar" em destino urbano
+      // (Buenos Aires tem fit de praia 0,2; Búzios, 1,0).
+      const destFit = dest.fitJson ? (JSON.parse(dest.fitJson) as Record<string, number>) : {};
+      const praia = (destFit.praia ?? 0) >= 0.6;
 
       const restful = args.motivation === "descanso" || args.motivation === "hotel";
       const foodie = args.motivation === "gastronomia";
@@ -11155,7 +11172,9 @@ export const Actions = {
             kind: "livre",
             refId: null,
             title: "Horário livre",
-            subtitle: "Sem passeio cadastrado para este destino ainda — aproveite a praia e a região no seu ritmo.",
+            subtitle: praia
+              ? "Sem passeio cadastrado para este destino ainda — aproveite a praia e a região no seu ritmo."
+              : "Sem passeio cadastrado para este destino ainda — aproveite a cidade no seu ritmo.",
             cost: 0,
             site: null,
             whats: null,
@@ -11231,12 +11250,36 @@ export const Actions = {
         const last = day === args.nights;
         if (day === 1) {
           items.push(
-            freeItem(day, "manha", "Chegada e instalação", "Check-in sem pressa, reconhecimento do lugar e primeiro banho de mar."),
+            freeItem(
+              day,
+              "manha",
+              "Chegada e instalação",
+              praia
+                ? "Check-in sem pressa, reconhecimento do lugar e primeiro banho de mar."
+                : "Check-in sem pressa, reconhecimento do bairro e um café com calma.",
+            ),
           );
         } else if (restful) {
-          items.push(freeItem(day, "manha", "Manhã livre — descanso", "Café da manhã sem horário e manhã na hospedagem ou na praia."));
+          items.push(
+            freeItem(
+              day,
+              "manha",
+              "Manhã livre — descanso",
+              praia
+                ? "Café da manhã sem horário e manhã na hospedagem ou na praia."
+                : "Café da manhã sem horário e manhã tranquila na hospedagem ou num café do bairro.",
+            ),
+          );
         } else if (foodie) {
-          items.push(freeItem(day, "manha", "Manhã livre", "Café da manhã reforçado e passeio leve pela região."));
+          // Gastronomia não dispensa passeio: nas manhãs dos dias pares
+          // entra um passeio do catálogo (a manhã do dia 1 é a chegada, e
+          // almoço e jantar seguem de restaurante todos os dias). Sem
+          // passeio no pool, a manhã continua livre como antes.
+          if (day % 2 === 0 && toursOrdered.length > 0) {
+            items.push(tourItem(day, "manha"));
+          } else {
+            items.push(freeItem(day, "manha", "Manhã livre", "Café da manhã reforçado e passeio leve pela região."));
+          }
         } else {
           items.push(tourItem(day, "manha"));
         }
@@ -11246,11 +11289,30 @@ export const Actions = {
         } else if (restful) {
           // One tour every other day at most: rest is the point of the trip.
           if (day % 2 === 0) items.push(tourItem(day, "tarde"));
-          else items.push(freeItem(day, "tarde", "Tarde livre — descanso", "Praia, piscina e nada marcado: o dia não precisa estar cheio."));
+          else
+            items.push(
+              freeItem(
+                day,
+                "tarde",
+                "Tarde livre — descanso",
+                praia
+                  ? "Praia, piscina e nada marcado: o dia não precisa estar cheio."
+                  : "Descanso na hospedagem e um passeio sem rumo pelo bairro: o dia não precisa estar cheio.",
+              ),
+            );
         } else if (day === 1) {
           items.push(tourItem(day, "tarde"));
         } else {
-          items.push(freeItem(day, "tarde", "Tarde livre", "Praia e região no seu ritmo, sem compromisso marcado."));
+          items.push(
+            freeItem(
+              day,
+              "tarde",
+              "Tarde livre",
+              praia
+                ? "Praia e região no seu ritmo, sem compromisso marcado."
+                : "A cidade no seu ritmo, sem compromisso marcado.",
+            ),
+          );
         }
 
         if (restful && day % 2 === 1 && !last) {
