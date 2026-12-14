@@ -138,6 +138,18 @@ export const establishments = pgTable("establishments", {
   lon: doublePrecision("lon"),
   cardapioFonte: text("cardapio_fonte"),
   cardapioUrl: text("cardapio_url"),
+  // Opening hours (owner decision, 14/12/2026): the itinerary must never
+  // slot a restaurant at a time it does not open. horarioTxt is the short
+  // display text ("Ter a Dom · 11h30–15h e 19h–23h"); abreAlmoco /
+  // abreJantar are the structured per-slot flags the itinerary rotation
+  // respects (1 = opens in the slot, 0 = does NOT open, NULL = hours not
+  // confirmed yet — the house may enter the itinerary, but its item
+  // carries the "confirmar o horário de funcionamento" warning). All
+  // three stay NULL until the hours collection (Google Places + Google +
+  // official sites) fills them — never invented.
+  horarioTxt: text("horario_txt"),
+  abreAlmoco: integer("abre_almoco"),
+  abreJantar: integer("abre_jantar"),
   mediaJson: text("media_json"),
 });
 
