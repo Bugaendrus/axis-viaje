@@ -561,28 +561,26 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
             </p>
           </div>
           <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
-            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de hospedagem (0–10)</p>
+            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de hospedagem (0–10) — equação de 14/12/2026</p>
             <p className="mt-1">
-              Reputação externa ajustada pelo volume: C = min(1, N_aval/200); N_ajustada = 3,5·(1−C) + R_ext·C; S_ext = (N_ajustada/5)·10, com R_ext = nota externa ÷ 2.
-              <strong> Nota = (50·S_ext + 15·A_parceiro + 20·F_tarifa + 15·L_acesso)/100</strong> — A_parceiro = 10 para casa com voucher AXIS (vantagem máxima de +1,50 ponto); F_tarifa = 10 quando a diária cai na faixa escolhida pelo cliente (Econômica ≤ R$ 250 · Intermediária R$ 250–600 · Premium &gt; R$ 600), 5 na faixa vizinha, 2 na distante e 5 sem diária conhecida; L_acesso = 8 na base atual.
+              A mesma equação dos restaurantes e passeios (abaixo), com R = nota da ficha ÷ 2 (a ficha de hospedagem guarda a nota já em 0–10):
+              <strong> C = N/(N+50)</strong> (confiança suave, constante única 50); <strong>N_ajustada = 3,5·(1−C) + R·C</strong>; <strong>S = N_ajustada × 2</strong>; <strong>Nota = mín(10, S × F)</strong>, com <strong>F = 1,05</strong> para a casa marcada parceira e <strong>1,00</strong> para as demais.
+              Sem nota ou sem volume de avaliações: sem Nota AXIS — a casa fica “em coleta”. A faixa da diária NÃO entra no número: vira ressalva no card. Parceira marcada hoje: só a <strong>Pousada Bugaendrus</strong>. Voucher NÃO é parceria: toda casa tem voucher, para a estatística de reservas.
             </p>
           </div>
           <div className="rounded-[10px] bg-[var(--surface-2)] p-4">
-            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de passeios e restaurantes (0–10) — recalibração de 11/12/2026</p>
+            <p className="font-semibold text-[var(--accent-2)]">Nota AXIS de passeios e restaurantes (0–10) — equação de 14/12/2026 (modelo B50 + fator de parceria)</p>
             <p className="mt-1">
-              Para passeio e restaurante <strong>não conta distância nem cansaço</strong>: conta o <strong>desejo</strong> e a <strong>avaliação das pessoas</strong>.
-              <strong> Nota = (55·Reputação + 20·Desejo + 15·Custo-benefício + 10·Confiabilidade)/100</strong>.
+              Para passeio e restaurante <strong>não conta distância, faixa de gasto nem cansaço</strong>: conta a <strong>reputação de quem já foi</strong>, ponderada pelo volume — e, para a casa marcada parceira, o fator de parceria.
+              <strong> Nota = mín(10, S × F)</strong>.
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-5">
-              <li><strong>Reputação (55):</strong> nota externa (0–5) encolhida para 3,5 conforme o volume (confiança total a partir de 100 avaliações) e esticada para 0–10 (2,5→0 · 5,0→10) — bem avaliado vende alto (8 a 9,5), mal avaliado fica baixo com o motivo no card. Sem nota coletada: neutro 7, nunca zero.</li>
-              <li><strong>Desejo (20):</strong> popularidade pelo volume de avaliações (escala logarítmica, teto em 3.000) ponderada pela nota — muita procura com nota ruim não infla. Sem nota coletada: neutro 6.</li>
-              <li><strong>Custo-benefício (15):</strong> faixa do preço publicado contra a faixa de gasto escolhida pelo cliente (10/6/3); sem preço publicado, 5. Faixas: passeio por pessoa ≤ R$ 60 / R$ 60–120 / &gt; R$ 120; por veículo ≤ R$ 400 / R$ 400–800 / &gt; R$ 800; entrada ≤ R$ 30 / R$ 30–60 / &gt; R$ 60; restaurante pelo ticket médio nas mesmas faixas por pessoa.</li>
-              <li><strong>Confiabilidade (10):</strong> contato direto confirmado — WhatsApp 10 · site+telefone 9 · site ou telefone 8 · só e-mail 5 · nada coletado 3.</li>
-              <li><strong>Parceria na fase 1:</strong> sem parceiros negociados, o peso da parceria é redistribuído nestes componentes — a ausência de parceria nunca baixa a nota. Quando houver parceiros, a parceria entra como componente e os pesos são revistos por você. O campo “fluxo” continua cadastrado, mas não pesa mais na nota.</li>
+              <li><strong>Confiança suave:</strong> C = N/(N+50), constante única 50 para hospedagem, restaurante e passeio — substitui o corte seco min(1, N/150) e min(1, N/200), acima do qual a nota virava cópia exata da nota externa. A confiança se aproxima de 1 sem nunca chegar: a nota tende à reputação real sem copiá-la.</li>
+              <li><strong>Reputação ajustada:</strong> N_ajustada = 3,5·(1−C) + R·C, com R = nota externa (0–5); S = N_ajustada × 2 (escala 0–10). A base 3,5 segura a casa com poucas avaliações nos dois sentidos.</li>
+              <li><strong>Fator de parceria:</strong> F = 1,05 para a casa marcada <strong>parceira</strong> (flag da ficha) e 1,00 para as demais — bônus puro, ninguém perde. Parceiros marcados hoje: só a <strong>Pousada Bugaendrus</strong> e o <strong>Restaurante da Pousada Bugaendrus</strong> (“não existe mais parceiro” — Joais do Nordeste e Ilha do Vento foram desmarcados). Nenhum passeio é parceiro.</li>
+              <li><strong>Voucher não é parceria:</strong> TODAS as casas (hospedagem, passeio e restaurante) emitem voucher AXIS no contato/reserva — o da ficha ou o derivado AXIS-&lt;NOME&gt; — e o contato é registrado com ele, para a estatística de quando as reservas começarem. Receber voucher não marca parceria nem muda a nota.</li>
+              <li><strong>Sem nota ou sem volume:</strong> sem Nota AXIS — a casa/passeio fica “em coleta”, sem neutro silencioso. Comissão estimada de 9% continua só nos registros internos.</li>
             </ul>
-            <p className="mt-2">
-              <strong>Por que as notas saíam baixas antes:</strong> a fórmula anterior era (45·S_ext + 15·V_parceria + 20·O_perfil + 20·R_fluxo)/100 — com V_parceria zerado para todo mundo (15% da nota perdida), R_fluxo medindo distância/proximidade (20%) e a reputação comprimida, o teto prático era ~7,9 e o passeio típico ficava ~5,5. Ninguém compra passeio com avaliação baixa — por isso a recalibração. A nota de hospedagem (acima) não mudou. Comissão estimada de 9% continua só nos registros internos.
-            </p>
           </div>
         </div>
       </div>
