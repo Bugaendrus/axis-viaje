@@ -11593,6 +11593,11 @@ export const Actions = {
       let restSugestoesFx = false;
       let tourSugestoes: Sugestao[] = [];
       let tourSugestoesFx = false;
+      // Fonte (ficha completa) de cada passeio sugerido, para a
+      // elegibilidade por turno/dia das recomendações (ver tourSlots,
+      // junto do nextTour): a Sugestao em si não carrega duração nem
+      // horário de saída, então a classificação lê a ficha daqui.
+      const tourSugestaoFonte = new Map<number, (typeof tourPool)[number]>();
       if (tetoTicketPerfil !== null) {
         const teto = tetoTicketPerfil;
         const restsAcima = restaurantPool
@@ -11626,6 +11631,7 @@ export const Actions = {
           .sort((a, b) => (a.pp as number) - (b.pp as number))
           .slice(0, 3);
         tourSugestoesFx = toursAcima.some((x) => x.pr.convertido);
+        for (const { t } of toursAcima) tourSugestaoFonte.set(t.id, t);
         tourSugestoes = toursAcima.map(({ t, pp, pr }) => {
           const base = pr.valor as number;
           return {
@@ -11702,46 +11708,148 @@ export const Actions = {
       const items: Item[] = [];
       let tourIdx = 0;
       let restIdx = 0;
-      // Passeio NOTURNO: cena-show/show de tango pelo nome, ou o
-      // primeiro horário HH:MM do horarioSaida a partir das 18:00.
-      // Um show às 22:00 não pode cair no turno da manhã — em Buenos
-      // Aires, La Ventana (show 22:00) e El Querandí (cena 19:30)
-      // abriam as manhãs dos dias 2 e 4 do roteiro gastronômico só
-      // porque a escolha era cega ao turno (só a nota mandava).
-      const isNightTour = (t: (typeof toursOrdered)[number]): boolean => {
+      // -----------------------------------------------------------------
+      // TURNO CERTO DO PASSEIO (regra de Adelci, 14/12/2026 — ele
+      // apontou o buggy de Natal, ~7h e de saída pela manhã, oferecido
+      // à TARDE, e aprovou a régua abaixo): a rotação automática só
+      // coloca um passeio no turno em que ele pode acontecer de
+      // verdade, lendo a DURAÇÃO e o HORÁRIO DE SAÍDA da ficha:
+      //
+      //  - duração ≥ 5h, "dia inteiro"/"dia todo" OU saída publicada
+      //    só pela manhã → só o turno "manha", e nunca no dia 1 (o
+      //    dia 1 é chegada + check-in à tarde — ver o loop de dias);
+      //  - horário de saída publicado → só o(s) turno(s) dele:
+      //    < 12h = manha, 12h–17h59 = tarde, ≥ 18h = noite. Texto com
+      //    várias saídas ("9h ou 14h", "10:30, 12:00, 13:30 e 16:00")
+      //    libera todos os turnos dessas saídas;
+      //  - JANELA de funcionamento ("das 8h às 16h", "terça a domingo
+      //    das 8h às 16h", faixas tipo "9h–17h") NÃO é horário de
+      //    saída: é retirada do texto antes da leitura, junto de
+      //    trechos de retorno ("retorno ~19:00") e de "último
+      //    ascenso/fechamento" — nesses casos, e nos sem horário
+      //    publicado, quem manda é a duração (longo → manha; curto →
+      //    manha/tarde, como sempre foi);
+      //  - exceção: passeio LONGO cujo único horário publicado é à
+      //    tarde/noite segue o horário publicado (a operadora sai
+      //    naquele horário de verdade);
+      //  - cena-show/show de tango pelo nome, ou duração "Noite",
+      //    é passeio de noite: só o turno "noite".
+      //
+      // SEM FALLBACK: passeio com horário conhecido fora do turno NÃO
+      // entra mais no turno errado — a régua anterior colocava o
+      // melhor noturno num turno do dia quando só restavam noturnos
+      // (era assim que La Ventana, show 22:00, e El Querandí, cena
+      // 19:30, abriam as manhãs de Buenos Aires). Sem passeio
+      // elegível, nextTour devolve null e o turno fica LIVRE — e
+      // passeio NUNCA repete no mesmo roteiro (usedTourIds/
+      // usedTourNames, regra de 14/12/2026). A troca MANUAL pelo
+      // viajante (tourPool da resposta) NÃO passa por esta régua: a
+      // escolha explícita dele prevalece, como sempre.
+      type TourFicha = (typeof toursOrdered)[number];
+      // Duração em horas (a maior leitura do texto: em faixa, vale a
+      // ponta maior — "5–6h" lê 6; "1h30–2h" lê 2). "Dia
+      // inteiro"/"dia todo" = Infinity. Sem leitura, null.
+      const duracaoHorasTour = (t: TourFicha): number | null => {
+        const d = (t.duracao ?? "").toLowerCase();
+        if (/dia inteiro|dia todo/.test(d)) return Infinity;
+        let max: number | null = null;
+        for (const m of d.matchAll(/(\d+(?:[.,]\d+)?)\s*h(?:\s*(\d{2}))?/g)) {
+          const v = Number((m[1] as string).replace(",", ".")) + (m[2] ? Number(m[2]) / 60 : 0);
+          if (Number.isFinite(v) && (max === null || v > max)) max = v;
+        }
+        for (const m of d.matchAll(/(\d+(?:[.,]\d+)?)\s*horas?\b/g)) {
+          const v = Number((m[1] as string).replace(",", "."));
+          if (Number.isFinite(v) && (max === null || v > max)) max = v;
+        }
+        return max;
+      };
+      // Turnos das SAÍDAS publicadas na ficha — null quando o texto
+      // não traz saída legível (aí manda a duração, ver tourSlots).
+      const departureSlotsTour = (t: TourFicha): Set<string> | null => {
+        const raw = (t.horarioSaida ?? "").trim();
+        if (!raw) return null;
+        const slotDe = (h: number) => (h < 12 ? "manha" : h < 18 ? "tarde" : "noite");
+        let txt = raw.toLowerCase();
+        // Trechos que NÃO são a saída: retorno/volta, último
+        // ascenso/descenso/ingresso e fechamento da atração.
+        txt = txt.replace(/retorno[^,;]*/g, " ").replace(/volta[^,;]*/g, " ");
+        txt = txt.replace(/últim[oa][^,;]*/g, " ");
+        txt = txt.replace(/fechamento[^,;]*/g, " ");
+        // Janela de funcionamento "das X às/até Y" e faixas "X–Y":
+        // fora do texto antes de extrair os horários avulsos.
+        txt = txt.replace(/\bdas?\s+\d{1,2}(?::\d{2}|h\d{0,2})?\s*(?:às|até|a)\s*\d{1,2}(?::\d{2}|h\d{0,2})?/g, " ");
+        txt = txt.replace(/\d{1,2}(?::\d{2}|h\d{0,2})\s*[–—-]\s*\d{1,2}(?::\d{2}|h\d{0,2})?/g, " ");
+        const horas: number[] = [];
+        for (const m of txt.matchAll(/(\d{1,2}):(\d{2})/g)) horas.push(Number(m[1]) + Number(m[2]) / 60);
+        for (const m of txt.matchAll(/(\d{1,2})h(?:(\d{2}))?\b/g)) horas.push(Number(m[1]) + (m[2] ? Number(m[2]) / 60 : 0));
+        const validas = horas.filter((h) => h >= 0 && h < 24);
+        if (validas.length > 0) return new Set(validas.map(slotDe));
+        // Sem horário numérico: só o PERÍODO escrito no começo da
+        // ficha conta ("Manhã, com busca", "Fim da tarde — ...",
+        // "Busca de madrugada..."). Menção solta no meio do texto
+        // ("combinado... sai a tempo do pôr do sol", de um roteiro
+        // entre vários) NÃO amarra o passeio a um turno.
+        const inicio = txt.slice(0, 40);
+        if (/madrugada/.test(inicio)) return new Set(["manha"]);
+        if (/fim da manhã/.test(txt)) return new Set(["manha"]);
+        if (/^[^a-záéíóúâêôãõç]*(fim da tarde|entardecer|pôr do sol)/.test(txt)) return new Set(["tarde"]);
+        const temManha = /manhã/.test(inicio);
+        const temTarde = /tarde/.test(inicio);
+        if (temManha && temTarde) return new Set(["manha", "tarde"]);
+        if (temManha) return new Set(["manha"]);
+        if (/^[^a-záéíóúâêôãõç]*tarde\b/.test(txt)) return new Set(["tarde"]);
+        if (/^[^a-záéíóúâêôãõç]*noite\b/.test(txt)) return new Set(["noite"]);
+        return null;
+      };
+      // Os turnos em que a rotação automática pode colocar o passeio.
+      const tourSlots = (t: TourFicha): Set<string> => {
         const name = t.name.toLowerCase();
-        if (name.includes("cena-show") || name.includes("cena show") || name.includes("show de tango")) return true;
-        const m = (t.horarioSaida ?? "").match(/(\d{1,2}):(\d{2})/);
-        return m !== null && Number(m[1]) >= 18;
+        if (name.includes("cena-show") || name.includes("cena show") || name.includes("show de tango"))
+          return new Set(["noite"]);
+        if (((t.duracao ?? "").trim().toLowerCase()) === "noite") return new Set(["noite"]);
+        const dur = duracaoHorasTour(t);
+        const longo = dur !== null && dur >= 5;
+        const dep = departureSlotsTour(t);
+        if (dep !== null) {
+          // Longo com saída pela manhã fica SÓ na manhã; longo cujo
+          // único horário publicado é tarde/noite segue o horário
+          // (exceção da régua — a operadora sai naquele horário).
+          if (longo && dep.has("manha")) return new Set(["manha"]);
+          return dep;
+        }
+        return longo ? new Set(["manha"]) : new Set(["manha", "tarde"]);
+      };
+      // Recomendações tocáveis de passeio (acima do perfil) seguem a
+      // MESMA elegibilidade do item a que vão anexadas: sugestão
+      // inelegível para aquele turno/dia não aparece naquele item.
+      const tourSugestoesPara = (slot: string, day: number): Sugestao[] => {
+        if (day === 1) return [];
+        return tourSugestoes.filter((s) => {
+          const fonte = tourSugestaoFonte.get(s.id);
+          return fonte !== undefined && tourSlots(fonte).has(slot);
+        });
       };
       const usedTourIds = new Set<number>();
       const usedTourNames = new Set<string>();
-      const nextTour = (slot: string) => {
+      const nextTour = (slot: string, day: number) => {
         if (toursOrdered.length === 0) return null;
-        const daytimeSlot = slot === "manha" || slot === "tarde";
-        const scan = (allowNight: boolean) => {
-          for (let k = 0; k < toursOrdered.length; k += 1) {
-            const t = toursOrdered[(tourIdx + k) % toursOrdered.length];
-            if (!t || usedTourIds.has(t.id) || usedTourNames.has(norm(t.name))) continue;
-            if (daytimeSlot && !allowNight && isNightTour(t)) continue;
-            tourIdx += k + 1;
-            usedTourIds.add(t.id);
-            usedTourNames.add(norm(t.name));
-            return t;
-          }
-          return null;
-        };
-        // Turno do dia: primeiro os passeios diurnos ainda não usados,
-        // na ordem da nota; se só restarem noturnos, entra o melhor
-        // noturno (um show no turno vale mais que turno sem passeio).
-        // Pool esgotado (todos os passeios já usados neste roteiro):
-        // devolve null e o turno fica LIVRE — passeio NUNCA repete no
-        // mesmo roteiro (regra de Adelci, 14/12/2026). Era o fallback
-        // que ciclava o pool ignorando os usados e repetia o passeio:
-        // em Touros (só 2 passeios na base), o roteiro de 3 diárias
-        // caía com os parrachos de Perobas no dia 1 à tarde e de novo
-        // no dia 3 de manhã.
-        return scan(false) ?? scan(true);
+        // Dia 1 é chegada + check-in à tarde: NENHUM passeio entra
+        // nele pela rotação automática (defesa em profundidade — o
+        // loop de dias já não pede passeio no dia 1).
+        if (day === 1) return null;
+        for (let k = 0; k < toursOrdered.length; k += 1) {
+          const t = toursOrdered[(tourIdx + k) % toursOrdered.length];
+          if (!t || usedTourIds.has(t.id) || usedTourNames.has(norm(t.name))) continue;
+          if (!tourSlots(t).has(slot)) continue;
+          tourIdx += k + 1;
+          usedTourIds.add(t.id);
+          usedTourNames.add(norm(t.name));
+          return t;
+        }
+        // Sem passeio elegível para este turno/dia: null, e o turno
+        // fica LIVRE — sem fallback para passeio de outro turno e
+        // sem repetir passeio já usado neste roteiro.
+        return null;
       };
       // HORÁRIOS DE FUNCIONAMENTO (decisão de Adelci, 14/12/2026): a
       // rotação respeita o horário conhecido À RISCA — casa com
@@ -11771,12 +11879,15 @@ export const Actions = {
       // transparência do câmbio de referência (ver o fim do handler).
       let usouConversaoFx = false;
       const tourItem = (day: number, slot: string): Item => {
-        const t = nextTour(slot);
+        const t = nextTour(slot, day);
         if (!t) {
-          // Turno de passeio livre por falta de opção: carrega as
-          // recomendações acima do perfil (quando existem), para a
-          // pessoa poder escolher um passeio mesmo assim.
-          if (tourSugestoes.length > 0 && tourSugestoesFx) usouConversaoFx = true;
+          // Turno de passeio livre por falta de opção (ou por nenhum
+          // passeio ser elegível para este turno/dia): carrega as
+          // recomendações acima do perfil ELEGÍVEIS para este
+          // turno/dia (quando existem), para a pessoa poder escolher
+          // um passeio mesmo assim.
+          const sugsLivres = tourSugestoesPara(slot, day);
+          if (sugsLivres.length > 0 && tourSugestoesFx) usouConversaoFx = true;
           return {
             id: `d${day}-${slot}`,
             day,
@@ -11793,7 +11904,7 @@ export const Actions = {
             tel: null,
             horarioTxt: null,
             horarioAviso: false,
-            sugestoes: tourSugestoes,
+            sugestoes: sugsLivres,
           };
         }
         const precoTourRes = precoEmReais(t.preco, t.precoExt, moedaDoDestino);
@@ -11802,8 +11913,9 @@ export const Actions = {
         const cost =
           precoTour === null ? null : t.precoTipo === "veiculo" ? precoTour : Math.round(precoTour * args.people * 100) / 100;
         // Passeio sem preço publicado no turno: as recomendações acima
-        // do perfil acompanham o item (decisão de Adelci, 14/12/2026).
-        const sugestoesTour = cost === null ? tourSugestoes : [];
+        // do perfil acompanham o item (decisão de Adelci, 14/12/2026) —
+        // só as elegíveis para este turno/dia (régua do turno certo).
+        const sugestoesTour = cost === null ? tourSugestoesPara(slot, day) : [];
         if (sugestoesTour.length > 0 && tourSugestoesFx) usouConversaoFx = true;
         return {
           id: `d${day}-${slot}`,
@@ -11878,8 +11990,8 @@ export const Actions = {
           sugestoes: sugestoesRest,
         };
       };
-      const freeItem = (day: number, slot: string, title: string, subtitle: string): Item => ({
-        id: `d${day}-${slot}`,
+      const freeItem = (day: number, slot: string, title: string, subtitle: string, idOverride?: string): Item => ({
+        id: idOverride ?? `d${day}-${slot}`,
         day,
         slot,
         kind: "livre",
@@ -11895,17 +12007,34 @@ export const Actions = {
         sugestoes: [],
       });
 
+      // CHECK-IN NO TURNO DA TARDE DO DIA 1 (regra de Adelci,
+      // 14/12/2026): check-in de manhã não existe — a maioria das
+      // casas libera o quarto às 14h e algumas só às 15h. O item
+      // abaixo é o check-in do roteiro: entra na tarde do dia 1 (no
+      // lugar do passeio/tarde livre que havia ali; na gastronomia,
+      // como item extra depois do almoço, com id próprio) e nenhum
+      // passeio é marcado antes dele no dia 1.
+      const checkinItem = (day: number, idOverride?: string): Item =>
+        freeItem(
+          day,
+          "tarde",
+          "Check-in na hospedagem — a partir das 14h",
+          "É a hora de entrar na hospedagem: a maioria das casas libera o quarto às 14h e algumas só às 15h — confirme o horário exato com a sua casa. Deixe as malas, descanse um pouco e reconheça o entorno sem pressa.",
+          idOverride,
+        );
+
       for (let day = 1; day <= args.nights; day += 1) {
         const last = day === args.nights;
         if (day === 1) {
+          // Manhã do dia 1 é só chegada/deslocamento — SEM check-in
+          // de manhã (regra de Adelci, 14/12/2026): o check-in entra
+          // no turno da tarde, a partir das 14h (ver a tarde abaixo).
           items.push(
             freeItem(
               day,
               "manha",
-              "Chegada e instalação",
-              praia
-                ? "Check-in sem pressa, reconhecimento do lugar e primeiro banho de mar."
-                : "Check-in sem pressa, reconhecimento do bairro e um café com calma.",
+              "Chegada e deslocamento",
+              "Vá com calma até a hospedagem: o check-in é à tarde, a partir das 14h — e algumas casas só liberam o quarto às 15h. Ele está no turno da tarde deste roteiro.",
             ),
           );
         } else if (restful) {
@@ -11935,6 +12064,16 @@ export const Actions = {
 
         if (foodie) {
           items.push(restItem(day, "tarde", "Almoço"));
+          // Gastronomia, dia 1: o almoço fica e o check-in entra como
+          // item EXTRA da tarde (id próprio), logo depois do almoço e
+          // antes do jantar — restaurantes seguem 2 por dia.
+          if (day === 1) items.push(checkinItem(day, "d1-checkin"));
+        } else if (day === 1) {
+          // Dia 1 (modos normal, descanso/hotel e demais): a tarde é
+          // o CHECK-IN, a partir das 14h — nenhum passeio antes dele
+          // e nenhum passeio no dia 1 (o tourItem da tarde do dia 1
+          // saiu daqui; o nextTour também barra o dia 1).
+          items.push(checkinItem(day));
         } else if (restful) {
           // One tour every other day at most: rest is the point of the trip.
           if (day % 2 === 0) items.push(tourItem(day, "tarde"));
@@ -11949,8 +12088,6 @@ export const Actions = {
                   : "Descanso na hospedagem e um passeio sem rumo pelo bairro: o dia não precisa estar cheio.",
               ),
             );
-        } else if (day === 1) {
-          items.push(tourItem(day, "tarde"));
         } else {
           items.push(
             freeItem(
