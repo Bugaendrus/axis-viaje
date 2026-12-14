@@ -1352,6 +1352,25 @@ export function calcScore(
         kind: "negativo",
         text: `Viagem longa para poucos dias: são cerca de ${trecho} de deslocamento por trecho. Para este destino, o mínimo recomendado é ${diasTxt(recDias.min)} e o ideal, ${recDias.ideal} — com ${diasTxt(diarias)}, boa parte da viagem fica no caminho. O selo não cai mais um degrau porque a nota do destino (${fmtNota1(destNote)}) segura a reserva.`,
       });
+    } else if (selo?.status === "APROVADO") {
+      // Sem rebaixamento nesta permanência (r < 0,20): a frase NÃO pode
+      // dizer "o selo não muda" a seco — foi o que Adelci flagrou em
+      // 13/12/2026 (Bariloche 4d reserva → 5d aprovado, com a frase
+      // parecendo negar a virada). A frase certa é direcional: o selo
+      // fica APROVADO e só desceria um nível abaixo do mínimo.
+      reasons.push({
+        kind: "negativo",
+        text: `Dá para ir, mas a viagem rende mais com mais tempo: são cerca de ${trecho} de deslocamento por trecho, e o ideal para este destino é ficar pelo menos ${diasTxt(recDias.ideal)} (mínimo ${recDias.min}). Com ${diasTxt(diarias)} o selo fica APROVADO — ele só desceria um nível com menos de ${diasTxt(recDias.min)}.`,
+      });
+    } else if (destNote !== null) {
+      // Selo definido pela NOTA do destino (reserva ou rejeitado pela
+      // régua 7,2/5,0), sem rebaixamento nem piso: aqui sim "não muda"
+      // é verdade completa — mais dias melhoram a viagem, não o selo.
+      const seloTxt = destNote >= 5 ? "APROVADO COM RESERVA" : "REJEITADO";
+      reasons.push({
+        kind: "negativo",
+        text: `Dá para ir, mas a viagem rende mais com mais tempo: são cerca de ${trecho} de deslocamento por trecho, e o ideal para este destino é ficar pelo menos ${diasTxt(recDias.ideal)} (mínimo ${recDias.min}). O selo de ${seloTxt} vem da nota do destino (${fmtNota1(destNote)}) — mais dias melhoram a viagem, mas não mudam o selo.`,
+      });
     } else {
       reasons.push({
         kind: "negativo",
