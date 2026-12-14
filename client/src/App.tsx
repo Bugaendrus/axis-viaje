@@ -528,6 +528,40 @@ function destinationGroup(result: TripResult): string {
   return uf ? (STATE_GROUP_LABELS[uf] ?? uf) : result.microLabel;
 }
 
+// Casamento do texto da caixa de destino com um destino do CATÁLOGO
+// (adequação, 13/12/2026): quando a caixa traz exatamente o nome de um
+// destino da base (com ou sem o sufixo "(UF)"), o formulário sabe QUAL é
+// o destino casado — e o campo de motivação passa a trabalhar com a
+// vocação e as adequadas DELE (o servidor confirma o casamento na
+// busca; aqui é a prévia que organiza o formulário).
+function normNameText(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function destBaseName(name: string): string {
+  return name.replace(/\s*\([^()]*\)\s*$/, "");
+}
+
+type CatalogDest = NonNullable<Catalog["destinations"]>[number];
+
+function matchCatalogDest(
+  destinations: CatalogDest[],
+  text: string,
+): CatalogDest | null {
+  const q = normNameText(text);
+  if (q.length < 3) return null;
+  return (
+    destinations.find(
+      (d) => normNameText(d.name) === q || normNameText(destBaseName(d.name)) === q,
+    ) ?? null
+  );
+}
+
 // Agrupamento do catálogo cru (tela inicial, sem busca — painel "Explore
 // outros destinos" antes da pesquisa): a MESMA regra de destinationGroup
 // para o Brasil (prefixo do micro via STATE_GROUP_LABELS; fallbacks:
@@ -883,7 +917,14 @@ function SearchSection({
       setSearchedProfile(profile);
       setSearchedParams({
         nights: Number(diarias) || 4,
-        motivation,
+        // A motivação que vale para o destino em foco DAQUI em diante
+        // (roteiro, abas) é a AVALIADA nele — no modo destino, a vocação
+        // ou a adequada escolhida; no redirecionamento, a vocação. Sem
+        // foco identificado, fica a que foi enviada.
+        motivation:
+          (res.focusDestId
+            ? res.results.find((r) => r.destId === res.focusDestId)?.motivacaoAvaliada
+            : undefined) ?? motivation,
         teto: budgetMode === "destino" ? 0 : Number(teto) || 6000,
         mode: budgetMode,
         includeTours,
@@ -1035,12 +1076,35 @@ function SearchSection({
     setMicroText(name);
     setPickedDestText(name);
     setDestMode("destino");
+    // Adequação (13/12/2026): destino escolhido explicitamente abre a
+    // busca já avaliado na VOCAÇÃO dele — é o padrão do modo destino.
+    const picked = catalogDestinations.find((d) => d.name === name);
+    if (picked?.vocacao) setMotivation(picked.vocacao.id);
     setShowCatalogHome(false);
     window.setTimeout(
       () => searchFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
       80,
     );
   };
+  // Destino casado com o texto atual da caixa (prévia do formulário para
+  // a adequação): com ele, o campo de motivação mostra SÓ as adequadas
+  // DELE e marca a vocação; sem ele, o leque é o completo.
+  const matchedDest = matchCatalogDest(catalogDestinations, microText);
+  // Decisão de Adelci (13/12/2026, 21h16): motivação que não se alinha
+  // com o destino NÃO fica visível no campo — e também não pode ficar
+  // selecionada. Se a motivação atual (escolhida na exploração ou vinda
+  // do perfil salvo) não é adequada para o destino casado, a seleção cai
+  // automaticamente para a VOCAÇÃO dele (o resultado mostra o chip
+  // "Avaliado para {vocação}"): pelo formulário, a avaliação nunca sai
+  // em motivação inadequada. O redirecionamento do servidor (sem selo)
+  // continua existindo, mas só para motivações que cheguem por fora
+  // deste campo (ex.: perfil salvo aplicado direto numa busca).
+  useEffect(() => {
+    if (!matchedDest) return;
+    if (matchedDest.motivacoesAdequadas.includes(motivation)) return;
+    const fallback = matchedDest.vocacao?.id ?? matchedDest.motivacoesAdequadas[0];
+    if (fallback) setMotivation(fallback);
+  }, [matchedDest, motivation]);
   const cityResult = cityPage ? (results?.find((r) => r.destId === cityPage.destId) ?? null) : null;
   const openCity = (destId: string, tab: CityTab = "geral") => {
     setSelectedDest(destId);
@@ -1267,6 +1331,10 @@ function SearchSection({
                         setMicroText(sg.label);
                         setPickedDestText(sg.label);
                         setSuggestOpen(false);
+                        // Sugestão que é um destino da base: a busca já
+                        // nasce na vocação dele (padrão do modo destino).
+                        const sugDest = matchCatalogDest(catalogDestinations, sg.label);
+                        if (sugDest?.vocacao) setMotivation(sugDest.vocacao.id);
                       }}
                     >
                       <span className="font-medium">{sg.label}</span>
@@ -1362,13 +1430,33 @@ function SearchSection({
             ))}
           </select>
         </Field>
-        <Field label="Motivação">
-          <select className={inputCls} value={motivation} onChange={(e) => setMotivation(e.target.value)} aria-label="Motivação">
-            {motivations.map((m) => (
-              <option key={m.id} value={m.id}>{m.label}</option>
-            ))}
-          </select>
-        </Field>
+        {matchedDest ? (
+          <Field
+            label="Motivação"
+            hint={`Para ${matchedDest.name}, a avaliação abre pela vocação do destino${matchedDest.vocacao ? ` (${matchedDest.vocacao.label})` : ""} e o campo mostra só as motivações adequadas dele: motivação que não combina com o destino nem aparece na lista (decisão de 13/12/2026).`}
+          >
+            <select className={inputCls} value={motivation} onChange={(e) => setMotivation(e.target.value)} aria-label="Motivação">
+              <optgroup label={`Motivações de ${destBaseName(matchedDest.name)}`}>
+                {motivations
+                  .filter((m) => matchedDest.motivacoesAdequadas.includes(m.id))
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                      {matchedDest.vocacao?.id === m.id ? " — vocação do destino" : ""}
+                    </option>
+                  ))}
+              </optgroup>
+            </select>
+          </Field>
+        ) : (
+          <Field label="Motivação">
+            <select className={inputCls} value={motivation} onChange={(e) => setMotivation(e.target.value)} aria-label="Motivação">
+              {motivations.map((m) => (
+                <option key={m.id} value={m.id}>{m.label}</option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Perfil de hospedagem">
           <select className={inputCls} value={profile} onChange={(e) => setProfile(e.target.value)} aria-label="Perfil de hospedagem">
             {PROFILES.map((p) => (
@@ -1506,6 +1594,7 @@ function SearchSection({
                             <span className="min-w-0 flex-1">
                               <strong className="underline decoration-[var(--accent)] decoration-2 underline-offset-4">{d.name}</strong>
                               <span className="mt-0.5 block text-xs font-medium text-[var(--accent-2)]">
+                                {d.vocacao ? <>Vocação: {d.vocacao.label} · </> : null}
                                 Toque para colocar na pesquisa e ver as três notas
                               </span>
                             </span>
@@ -1853,7 +1942,7 @@ function fmtNota10(v: number): string {
 }
 
 const NOTES_EXPLAINER =
-  "A nota do mercado é a avaliação de quem já foi: hospedagens e atrações. A nossa Nota do Destino mede o descanso do lugar — o tamanho da cidade, o movimento e quanto você se desloca lá dentro. A Nota da sua Viagem soma o caminho: a distância, o tempo e o cansaço de ir e voltar. As nossas costumam ser menores porque o mercado não desconta o agito nem o cansaço — e é esse desconto que protege o seu descanso. Com as três notas, você tem mais elementos para decidir o que pesa mais para você.";
+  "A nota do mercado é a avaliação de quem já foi: hospedagens e atrações. A nossa Nota do Destino mede o lugar NA VOCAÇÃO dele — aquilo que ele faz de melhor (descanso, praia, cultura, gastronomia...) — lendo o tamanho da cidade e o movimento do jeito certo para essa vocação: o que é agito para descansar é oferta de programas para quem vai por cultura. A Nota da sua Viagem soma o caminho: não o tempo puro, mas a proporção entre o deslocamento e os dias de permanência — e, quando a permanência é curta para a viagem, ela recomenda o mínimo e o ideal de dias. O selo (aprovado, aprovado com reserva ou rejeitado) nasce da Nota do Destino: um lugar bom na vocação dele não é reprovado só por ficar longe. Com as três notas, você tem mais elementos para decidir o que pesa mais para você.";
 
 function NotesLine({ result, className }: { result: TripResult; className?: string }) {
   return (
@@ -2243,7 +2332,20 @@ function VerdictCard({
           </h3>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <StatusPill status={result.status} />
+          {result.status ? <StatusPill status={result.status} /> : null}
+          {result.redirect ? (
+            <span
+              className="inline-block rounded-full px-3 py-1 text-xs font-bold tracking-wide"
+              style={{ color: "var(--warn)", border: "1.5px solid var(--warn)" }}
+            >
+              FORA DA VOCAÇÃO — SEM SELO
+            </span>
+          ) : null}
+          {result.avaliadoLabel ? (
+            <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-xs font-medium text-[var(--dim)]">
+              Avaliado para {result.avaliadoLabel}
+            </span>
+          ) : null}
           <BudgetChip result={result} />
           <span className="text-sm text-[var(--dim)]">{result.microLabel}</span>
           <span className="text-sm text-[var(--dim)]">
@@ -2251,6 +2353,14 @@ function VerdictCard({
           </span>
         </div>
         <NotesLine result={result} className="mt-3 text-sm" />
+        {result.redirect ? (
+          <div className="mt-4 rounded-[10px] border border-[var(--warn)] bg-[var(--surface-2)] px-4 py-3 text-sm">
+            <p className="mb-1 text-xs font-semibold tracking-wide text-[var(--warn)]">
+              ESTE DESTINO NÃO É DESSA MOTIVAÇÃO
+            </p>
+            <p>{result.redirect.text}</p>
+          </div>
+        ) : null}
         {searchMode === "destino" ? (
           <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3">
             <p className="text-sm">
@@ -2276,7 +2386,7 @@ function VerdictCard({
         {result.mode === "carro-eletrico" && evOrigin && (
           <ChargingStationsSection origin={evOrigin} destLat={result.lat} destLon={result.lon} />
         )}
-        {chosen && (
+        {chosen && !result.redirect && (
           <div className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3 text-sm">
             {result.status === "APROVADO" ? (
               <p>
@@ -2292,7 +2402,7 @@ function VerdictCard({
             ) : (
               <p>
                 Seu destino é <strong>{chosenLabel ?? result.name}</strong> mesmo — a decisão é sua: não
-                escondemos nem trocamos o seu destino. Mas, pela régua da Axis Viaje, para esta viagem ele fica{" "}
+                escondemos nem trocamos o seu destino. Mas, pela régua da Axis Viaje, nesta avaliação ele fica{" "}
                 <strong>REJEITADO</strong>. Toque em “Abrir a página” para ver as fotos da cidade e as abas de
                 hospedagem, restaurantes e passeios dele. Os motivos são estes:
               </p>
@@ -2368,7 +2478,7 @@ function DestinationRow({
             <span className="flex flex-wrap items-center gap-2">
               <strong className="underline decoration-[var(--accent)] decoration-2 underline-offset-4">{result.name}</strong>
               {isFocus && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">VOCÊ PEDIU</span>}
-              {isBest && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
+              {isBest && !result.redirect && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
             </span>
             <span className="mt-0.5 block text-sm text-[var(--dim)]">
               {fmtBRL(result.custo)}{result.people > 1 ? " por pessoa" : ""} · {result.mode === "voo" ? "avião" : result.mode === "carro" ? "carro" : "elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h
@@ -2381,7 +2491,20 @@ function DestinationRow({
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <StatusPill status={result.status} />
+        {result.status ? <StatusPill status={result.status} /> : null}
+        {result.redirect ? (
+          <span
+            className="inline-block rounded-full px-3 py-1 text-xs font-bold tracking-wide"
+            style={{ color: "var(--warn)", border: "1.5px solid var(--warn)" }}
+          >
+            FORA DA VOCAÇÃO — SEM SELO
+          </span>
+        ) : null}
+        {result.avaliadoLabel ? (
+          <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-xs font-medium text-[var(--dim)]">
+            Avaliado para {result.avaliadoLabel}
+          </span>
+        ) : null}
         <BudgetChip result={result} />
       </div>
       <NotesLine result={result} className="mt-1.5 text-xs" />
@@ -2501,13 +2624,34 @@ function CityPage({
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <StatusPill status={result.status} />
+            {result.status ? <StatusPill status={result.status} /> : null}
+            {result.redirect ? (
+              <span
+                className="inline-block rounded-full px-3 py-1 text-xs font-bold tracking-wide"
+                style={{ color: "var(--warn)", border: "1.5px solid var(--warn)" }}
+              >
+                FORA DA VOCAÇÃO — SEM SELO
+              </span>
+            ) : null}
+            {result.avaliadoLabel ? (
+              <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-xs font-medium text-[var(--dim)]">
+                Avaliado para {result.avaliadoLabel}
+              </span>
+            ) : null}
             <BudgetChip result={result} />
-            {isBest && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
+            {isBest && !result.redirect && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-2)]">MAIS VIÁVEL</span>}
             <span className="text-sm text-[var(--dim)]">
               Custo estimado {fmtBRL(result.custo)}{result.people > 1 ? " por pessoa" : ""} · {result.mode === "voo" ? "de avião" : result.mode === "carro" ? "de carro" : "de carro elétrico"} · ~{result.tempo.toLocaleString("pt-BR")}h porta a porta
             </span>
           </div>
+          {result.redirect ? (
+            <div className="mt-4 rounded-[10px] border border-[var(--warn)] bg-[var(--surface-2)] px-4 py-3 text-sm">
+              <p className="mb-1 text-xs font-semibold tracking-wide text-[var(--warn)]">
+                ESTE DESTINO NÃO É DESSA MOTIVAÇÃO
+              </p>
+              <p>{result.redirect.text}</p>
+            </div>
+          ) : null}
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
             <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">
               {searchedParams.mode === "destino"
