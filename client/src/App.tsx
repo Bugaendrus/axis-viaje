@@ -562,6 +562,40 @@ function matchCatalogDest(
   );
 }
 
+// Sugestões do CATÁLOGO para a caixa de destino (correção pós-verificação
+// ao vivo, 13/12/2026): os destinos da base entram PRIMEIRO na lista de
+// sugestões — antes das localidades embutidas e das remotas
+// (Nominatim/Places). Sem isso, digitar "Buenos Aires" só trazia
+// homônimos brasileiros das outras fontes e a Buenos Aires (AR) do
+// catálogo nunca aparecia; idem Montevidéu (UY). Além de esconder o
+// destino certo, a lista induzia ao toque errado e impedia o pick que
+// já acerta a vocação. Casamento pelo nome-base normalizado (tolerante
+// a acento/caixa): nome exato > começo do nome > começo de alguma
+// palavra > trecho do nome. O rótulo é o nome-base e o detalhe é o
+// sufixo do nome do catálogo — UF no Brasil, código do país no
+// Internacional ("Buenos Aires · AR", "Montevidéu · UY", "Gramado · RS").
+function catalogDestSuggestions(
+  destinations: CatalogDest[],
+  text: string,
+): { label: string; detail: string | null }[] {
+  const q = normNameText(text);
+  if (q.length < 2) return [];
+  const ranked: { base: string; detail: string | null; rank: number }[] = [];
+  for (const d of destinations) {
+    const base = destBaseName(d.name);
+    const nb = normNameText(base);
+    let rank = -1;
+    if (nb === q) rank = 0;
+    else if (nb.startsWith(q)) rank = 1;
+    else if (nb.split(" ").some((w) => w.startsWith(q))) rank = 2;
+    else if (nb.includes(q)) rank = 3;
+    if (rank < 0) continue;
+    ranked.push({ base, detail: d.name.match(/\(([^()]*)\)\s*$/)?.[1] ?? null, rank });
+  }
+  ranked.sort((a, b) => a.rank - b.rank || a.base.localeCompare(b.base, "pt-BR"));
+  return ranked.slice(0, 5).map(({ base, detail }) => ({ label: base, detail }));
+}
+
 // Agrupamento do catálogo cru (tela inicial, sem busca — painel "Explore
 // outros destinos" antes da pesquisa): a MESMA regra de destinationGroup
 // para o Brasil (prefixo do micro via STATE_GROUP_LABELS; fallbacks:
@@ -732,10 +766,18 @@ function SearchSection({
     return () => window.clearTimeout(timer);
   }, [microText, suggestOpen]);
   const localSuggestions = suggestLocalidades(microText);
+  // Catálogo primeiro (correção de 13/12/2026): os destinos da base
+  // lideram a lista e desduplicam as outras fontes pelo nome — um
+  // "Gramado" de localidade embutida não repete o Gramado do catálogo.
+  const catalogSuggestions = catalogDestSuggestions(catalog?.destinations ?? [], microText);
+  const catalogSuggestionNames = new Set(catalogSuggestions.map((s) => normNameText(s.label)));
   const suggestions = [
-    ...remoteSuggestions,
+    ...catalogSuggestions,
+    ...remoteSuggestions.filter((r) => !catalogSuggestionNames.has(normNameText(r.label))),
     ...localSuggestions.filter(
-      (l) => !remoteSuggestions.some((r) => r.label.toLowerCase() === l.label.toLowerCase()),
+      (l) =>
+        !catalogSuggestionNames.has(normNameText(l.label)) &&
+        !remoteSuggestions.some((r) => r.label.toLowerCase() === l.label.toLowerCase()),
     ),
   ].slice(0, 8);
   // "Ver todas as opções" is organized in tabs, one per state/region: only
@@ -971,6 +1013,19 @@ function SearchSection({
   const focus = results?.find((r) => r.destId === searchInfo?.focusDestId) ?? null;
   const selected = results?.find((r) => r.destId === selectedDest) ?? null;
   const verdict = focus ?? best;
+  // Chip "Avaliado para ..." do cartão do veredito (o "Você pediu X"): o
+  // servidor só preenche avaliadoLabel quando a motivação avaliada
+  // difere da intenção digitada nesta busca — para o destino pedido,
+  // avaliado na motivação que a pessoa escolheu (em geral a vocação
+  // dele), o campo vinha null e o cartão ficava sem o rótulo da régua
+  // (verificação ao vivo de 13/12/2026: os cartões de destaque exibiam o
+  // chip; o do pedido, não). A transparência aprovada é o cartão do
+  // veredito SEMPRE nomear a motivação da avaliação: usa o avaliadoLabel
+  // quando ele vem e, na falta dele, o rótulo da motivacaoAvaliada que
+  // o payload já traz em todo resultado.
+  const verdictAvaliadoLabel = verdict
+    ? (verdict.avaliadoLabel ?? motivations.find((m) => m.id === verdict.motivacaoAvaliada)?.label ?? null)
+    : null;
   // Presentation order is a product rule, enforced here as well as on the
   // server: what the client searched for (destination or house) is always
   // the first presentation, even when another destination scores better.
@@ -1092,18 +1147,34 @@ function SearchSection({
   const matchedDest = matchCatalogDest(catalogDestinations, microText);
   // Decisão de Adelci (13/12/2026, 21h16): motivação que não se alinha
   // com o destino NÃO fica visível no campo — e também não pode ficar
-  // selecionada. Se a motivação atual (escolhida na exploração ou vinda
-  // do perfil salvo) não é adequada para o destino casado, a seleção cai
-  // automaticamente para a VOCAÇÃO dele (o resultado mostra o chip
-  // "Avaliado para {vocação}"): pelo formulário, a avaliação nunca sai
-  // em motivação inadequada. O redirecionamento do servidor (sem selo)
-  // continua existindo, mas só para motivações que cheguem por fora
-  // deste campo (ex.: perfil salvo aplicado direto numa busca).
+  // selecionada. Duas regras guardam a seleção:
+  //  1. TROCA DE DESTINO (correção pós-verificação ao vivo, 13/12/2026):
+  //     quando o destino casado MUDA (id diferente do último casado), a
+  //     motivação VOLTA para a vocação do destino novo — mesmo que a
+  //     motivação herdada seja adequada para ele. Sem isso, buscar
+  //     Gramado (vocação hotel) e depois digitar "Buenos Aires" avaliava
+  //     a capital em HOTEL (Destino 5,9), por herança, quando a vocação
+  //     dela é gastronomia (8,9) — e o próprio texto sob o campo já
+  //     anunciava "a avaliação abre pela vocação do destino". Trocas
+  //     manuais posteriores para outra motivação adequada do MESMO
+  //     destino continuam valendo até o destino mudar de novo.
+  //  2. MESMO DESTINO: se a motivação atual (escolhida na exploração ou
+  //     vinda do perfil salvo) não é adequada para ele, a seleção cai
+  //     para a VOCAÇÃO dele. Pelo formulário, a avaliação nunca sai em
+  //     motivação inadequada; o redirecionamento do servidor (sem selo)
+  //     continua existindo, mas só para motivações que cheguem por fora
+  //     deste campo (ex.: perfil salvo aplicado direto numa busca).
+  const lastMatchedDestIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!matchedDest) return;
+    const vocId = matchedDest.vocacao?.id ?? matchedDest.motivacoesAdequadas[0];
+    if (lastMatchedDestIdRef.current !== matchedDest.id) {
+      lastMatchedDestIdRef.current = matchedDest.id;
+      if (vocId && vocId !== motivation) setMotivation(vocId);
+      return;
+    }
     if (matchedDest.motivacoesAdequadas.includes(motivation)) return;
-    const fallback = matchedDest.vocacao?.id ?? matchedDest.motivacoesAdequadas[0];
-    if (fallback) setMotivation(fallback);
+    if (vocId) setMotivation(vocId);
   }, [matchedDest, motivation]);
   const cityResult = cityPage ? (results?.find((r) => r.destId === cityPage.destId) ?? null) : null;
   const openCity = (destId: string, tab: CityTab = "geral") => {
@@ -1683,6 +1754,7 @@ function SearchSection({
           {verdict && (
             <VerdictCard
               result={verdict}
+              avaliadoLabel={verdictAvaliadoLabel}
               onOpenCity={() => openCity(verdict.destId, "geral")}
               searchMode={searchedParams.mode}
               foodMode={searchedParams.foodMode}
@@ -2287,6 +2359,7 @@ function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
 
 function VerdictCard({
   result,
+  avaliadoLabel,
   kicker,
   chosen,
   chosenLabel,
@@ -2296,6 +2369,13 @@ function VerdictCard({
   evOrigin,
 }: {
   result: TripResult;
+  // Rótulo da motivação avaliada, resolvido por quem monta o cartão do
+  // veredito (ver verdictAvaliadoLabel): o avaliadoLabel do resultado só
+  // vem quando a avaliação difere da intenção digitada; a prop garante
+  // o chip também no caso comum, em que o destino pedido foi avaliado
+  // na motivação escolhida (a vocação dele). Sem a prop, vale o campo
+  // do resultado, como antes.
+  avaliadoLabel?: string | null;
   kicker: string;
   chosen?: boolean;
   chosenLabel?: string | null;
@@ -2304,6 +2384,7 @@ function VerdictCard({
   foodMode: "restaurantes" | "lanches";
   evOrigin: EvOriginArgs | null;
 }) {
+  const avaliadoChip = avaliadoLabel !== undefined ? avaliadoLabel : result.avaliadoLabel;
   const img = result.img ? IMAGES[result.img] : undefined;
   return (
     <article className="overflow-hidden rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)]">
@@ -2341,9 +2422,9 @@ function VerdictCard({
               FORA DA VOCAÇÃO — SEM SELO
             </span>
           ) : null}
-          {result.avaliadoLabel ? (
+          {avaliadoChip ? (
             <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-xs font-medium text-[var(--dim)]">
-              Avaliado para {result.avaliadoLabel}
+              Avaliado para {avaliadoChip}
             </span>
           ) : null}
           <BudgetChip result={result} />
