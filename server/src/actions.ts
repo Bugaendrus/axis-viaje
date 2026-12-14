@@ -1621,7 +1621,7 @@ interface HotelScore {
 // perfil intermediário. A fórmula ponderada acima fica registrada como
 // o desenho original do documento; no ar, nota = S_ext.
 function notaHotel(
-  h: { nota: number | null; aval: number | null; diaria: number | null; voucher: string | null; site: string | null; whats: string | null; tel: string | null },
+  h: { nota: number | null; aval: number | null; diaria: number | null; voucher: string | null; parceiro?: number | null; site: string | null; whats: string | null; tel: string | null },
   profile: string,
 ): HotelScore {
   const band = priceBand(h.diaria);
@@ -1639,21 +1639,24 @@ function notaHotel(
     if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para esta hospedagem.");
     return { notaAxis: null, band, ressalvas };
   }
-  // Decisão do proprietário (12/12/2026): a nota pública é SÓ a
-  // reputação (S_ext). A faixa da diária NÃO entra no número — quando
-  // difere do perfil do cliente, vira a ressalva abaixo, para a pessoa
-  // saber que a diferença é circunstância dela, não defeito da casa.
-  const notaAxis = Math.round(sExt * 100) / 100;
+  // A nota pública é a reputação (S_ext, confiança suave B50) vezes o
+  // fator de parceria (decisões do proprietário de 12/12/2026 e
+  // 14/12/2026): ×1,05 só para a casa marcada parceira (hoje, só a
+  // Pousada Bugaendrus — o voucher, que toda casa tem, NÃO é
+  // parceria). A faixa da diária NÃO entra no número — quando difere
+  // do perfil do cliente, vira a ressalva abaixo, para a pessoa saber
+  // que a diferença é circunstância dela, não defeito da casa.
+  const notaAxis = Math.round(Math.min(10, sExt * (h.parceiro === 1 ? FATOR_PARCEIRO : 1)) * 100) / 100;
   if (band !== null) {
     const wanted = profileIndex(profile);
     if (band > wanted)
-      ressalvas.push("Diária em faixa acima do seu perfil de hospedagem — a nota é só a reputação da casa e não muda por isso.");
+      ressalvas.push("Diária em faixa acima do seu perfil de hospedagem — a faixa é circunstância de quem procura e não entra na Nota AXIS, que parte da reputação de quem já foi, ponderada pelo volume de avaliações.");
     else if (band < wanted)
-      ressalvas.push("Diária em faixa abaixo do seu perfil de hospedagem — a nota é só a reputação da casa e não muda por isso.");
+      ressalvas.push("Diária em faixa abaixo do seu perfil de hospedagem — a faixa é circunstância de quem procura e não entra na Nota AXIS, que parte da reputação de quem já foi, ponderada pelo volume de avaliações.");
   }
   if (h.aval !== null && h.aval < 200)
     ressalvas.push(
-      `Nota baseada em ${h.aval.toLocaleString("pt-BR")} ${h.aval === 1 ? "avaliação" : "avaliações"} — reputação tratada com cautela (a confiança cheia vem a partir de 200 avaliações).`,
+      `Nota baseada em ${h.aval.toLocaleString("pt-BR")} ${h.aval === 1 ? "avaliação" : "avaliações"} — a Nota AXIS pondera a reputação pelo volume de avaliações, sem ponto de corte.`,
     );
   if (h.diaria === null) ressalvas.push("Diária não encontrada nas fontes consultadas — o preço é cotado direto com a casa.");
   if (!h.site && !h.whats && !h.tel) ressalvas.push("Contato direto ainda não coletado para esta hospedagem.");
@@ -1716,13 +1719,22 @@ function notaHotel(
 // desenho original do documento, e as regras R4/R5 passam a descrever
 // apenas de onde sai o SINAL (faixa da casa e distância), não mais a nota.
 
-/** S_ext,10 do documento: reputação externa (0–5) ajustada pelo volume.
+/** S_ext,10: reputação externa (0–5) ajustada pelo volume.
  * Exige nota E volume coletados — sem um dos dois não há S_ext (R2).
- * N_ref é o volume de confiança cheia do documento: 150 para
- * estabelecimentos/passeios (padrão) e 200 para hospedagem. */
+ *
+ * DECISÃO DO PROPRIETÁRIO (14/12/2026, modelo "B50" após a simulação
+ * sobre o catálogo): a confiança deixou de ser o corte seco
+ * min(1, N/N_ref) — com N_ref 200 (hospedagem) / 150 (demais), acima do
+ * limite a Nota AXIS virava cópia exata da nota externa. A confiança
+ * agora é SUAVE e ÚNICA para hospedagem, restaurante e passeio:
+ *   C = N / (N + 50)
+ * que se aproxima de 1 sem nunca chegar — a nota tende à reputação real
+ * conforme o volume cresce, sem copiá-la. O parâmetro nRef permanece na
+ * assinatura por compatibilidade dos chamadores e é IGNORADO. */
 function sExt10(rExt: number | null, nAval: number | null, nRef = 150): number | null {
   if (rExt === null || nAval === null) return null;
-  const c = Math.min(1, nAval / nRef);
+  void nRef;
+  const c = nAval / (nAval + 50);
   const nAjustada = 3.5 * (1 - c) + rExt * c;
   return (nAjustada / 5) * 10;
 }
@@ -1757,20 +1769,30 @@ function avisoPerfilEstab(
   const band = ticketBandOf(e.ticket) ?? priceLevelBand(e.priceLevel ?? null);
   if (band === null || band === wantedBand) return null;
   return band > wantedBand
-    ? "Faixa de gasto acima da que você selecionou — a nota é só a reputação da casa e não muda por isso."
-    : "Faixa de gasto abaixo da que você selecionou — a nota é só a reputação da casa e não muda por isso.";
+    ? "Faixa de gasto acima da que você selecionou — a faixa é circunstância de quem procura e não entra na Nota AXIS, que parte da reputação de quem já foi, ponderada pelo volume de avaliações."
+    : "Faixa de gasto abaixo da que você selecionou — a faixa é circunstância de quem procura e não entra na Nota AXIS, que parte da reputação de quem já foi, ponderada pelo volume de avaliações.";
 }
 
-/** Nota AXIS (0–10) de estabelecimentos e passeios: desde a decisão do
- * proprietário de 12/12/2026 é SÓ a reputação externa ajustada pelo
- * volume (S_ext) — perfil de gasto e distância viraram ressalva/sinal
- * visível (avisoPerfilEstab no card e a linha fixa da busca por raio),
- * nunca punição no número. Retorna null quando não há S_ext: a casa
- * fica "em coleta" e não exibe nota pública. */
-function notaAxisScore(args: { rExt: number | null; nAval: number | null }): number | null {
+/** Fator de parceria da Nota AXIS (decisão do proprietário,
+ * 14/12/2026): casa marcada `parceiro` ganha ×1,05 sobre a reputação
+ * ajustada (teto 10); as demais, ×1,00 — bônus puro, ninguém perde.
+ * Parceiro de verdade hoje é SÓ a Bugaendrus (pousada + restaurante):
+ * o voucher existe para TODAS as casas (estatística de reservas) e
+ * NÃO é parceria. */
+const FATOR_PARCEIRO = 1.05;
+
+/** Nota AXIS (0–10) de estabelecimentos e passeios: a reputação externa
+ * ajustada pelo volume (S_ext, confiança suave B50) — perfil de gasto
+ * e distância viraram ressalva/sinal visível (avisoPerfilEstab no card
+ * e a linha fixa da busca por raio), nunca punição no número — vezes o
+ * fator de parceria (×1,05 só para a casa marcada parceira). Retorna
+ * null quando não há S_ext: a casa fica "em coleta" e não exibe nota
+ * pública. */
+function notaAxisScore(args: { rExt: number | null; nAval: number | null; parceiro?: boolean }): number | null {
   const sExt = sExt10(args.rExt, args.nAval);
   if (sExt === null) return null;
-  return Math.round(sExt * 100) / 100;
+  const f = args.parceiro ? FATOR_PARCEIRO : 1;
+  return Math.round(Math.min(10, sExt * f) * 100) / 100;
 }
 
 /** Indicador INTERNO de completude da ficha (R6): quanto do contato direto
@@ -1790,8 +1812,8 @@ function fichaContato(c: {
   return 3;
 }
 
-function notaEstab(e: { rExt: number | null; nAval: number | null }): number | null {
-  return notaAxisScore({ rExt: e.rExt, nAval: e.nAval });
+function notaEstab(e: { rExt: number | null; nAval: number | null; parceiro?: number | boolean | null }): number | null {
+  return notaAxisScore({ rExt: e.rExt, nAval: e.nAval, parceiro: e.parceiro === 1 || e.parceiro === true });
 }
 
 // Tours use the same rule as establishments: since the owner decision of
@@ -1800,7 +1822,7 @@ function notaEstab(e: { rExt: number | null; nAval: number | null }): number | n
 type TourRow = typeof schema.tours.$inferSelect;
 
 function notaTour(t: TourRow): { notaAxis: number | null; ressalvas: string[] } {
-  const notaAxis = notaAxisScore({ rExt: t.rExt, nAval: t.nAval });
+  const notaAxis = notaAxisScore({ rExt: t.rExt, nAval: t.nAval, parceiro: t.parceiro === 1 });
   const ressalvas: string[] = [];
   // R7: never print "(0 avaliações)" when the volume was simply not
   // collected — the two absences (rating, volume) are told apart.
@@ -1814,7 +1836,7 @@ function notaTour(t: TourRow): { notaAxis: number | null; ressalvas: string[] } 
     );
   else if (t.nAval < 150)
     ressalvas.push(
-      `Nota baseada em ${t.nAval.toLocaleString("pt-BR")} avaliações — reputação tratada com cautela (a confiança cheia vem a partir de 150 avaliações).`,
+      `Nota baseada em ${t.nAval.toLocaleString("pt-BR")} avaliações — a Nota AXIS pondera a reputação pelo volume de avaliações, sem ponto de corte.`,
     );
   if (t.preco === null) ressalvas.push("Preço não publicado pela operadora — cotação no contato direto.");
   if (t.precoTipo === "veiculo") ressalvas.push("Preço publicado por veículo, não por pessoa.");
@@ -2594,6 +2616,57 @@ async function fixInstallmentTexts(db: Db): Promise<{ fixed: boolean; ids: numbe
   return { fixed: ids.length > 0, ids };
 }
 
+// ---------------------------------------------------------------------------
+// Correção ÚNICA de dado — a régua de PARCERIA da Nota AXIS (decisão do
+// proprietário, 14/12/2026): parceiro de verdade é SÓ a Bugaendrus —
+// Pousada Bugaendrus (hospedagem) e Restaurante da Pousada Bugaendrus.
+// "Não existe mais parceiro": o Restaurante Joais do Nordeste e o
+// Restaurante da Pousada Ilha do Vento, que estavam marcados
+// parceiro: true nas fichas, voltam a 0. O voucher NÃO muda: ele entra
+// para TODOS os estabelecimentos (estatística de reservas), sem virar
+// parceria. Os seeds já nascem corrigidos; esta passagem acerta as
+// linhas que a produção já tem (os loaders são INSERT-only). A coluna
+// hotels.parceiro é criada pelo ensureTables (db.ts) antes desta
+// passagem rodar. Guardada pelo marcador "parceiro_bugaendrus_v1".
+const PARCEIRO_BUGAENDRUS_KEY = "parceiro_bugaendrus_v1";
+
+async function fixParceiroBugaendrus(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, PARCEIRO_BUGAENDRUS_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const ids: number[] = [];
+  const hotelRows = await db
+    .select()
+    .from(schema.hotels)
+    .where(eq(schema.hotels.name, "Pousada Bugaendrus"));
+  for (const row of hotelRows) {
+    if (row.parceiro === 1) continue;
+    await db.update(schema.hotels).set({ parceiro: 1 }).where(eq(schema.hotels.id, row.id));
+    ids.push(row.id);
+  }
+  const restRows = await db
+    .select()
+    .from(schema.establishments)
+    .where(eq(schema.establishments.name, "Restaurante da Pousada Bugaendrus"));
+  for (const row of restRows) {
+    if (row.parceiro === 1) continue;
+    await db.update(schema.establishments).set({ parceiro: 1 }).where(eq(schema.establishments.id, row.id));
+    ids.push(row.id);
+  }
+  for (const name of ["Restaurante Joais do Nordeste", "Restaurante da Pousada Ilha do Vento"]) {
+    const rows = await db
+      .select()
+      .from(schema.establishments)
+      .where(eq(schema.establishments.name, name));
+    for (const row of rows) {
+      if (row.parceiro === 0) continue;
+      await db.update(schema.establishments).set({ parceiro: 0 }).where(eq(schema.establishments.id, row.id));
+      ids.push(row.id);
+    }
+  }
+  await setSetting(db, PARCEIRO_BUGAENDRUS_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
+}
+
 // Correção ÚNICA de dado — IDs da carga da Argentina (13/12/2026). A
 // carga original (argentina_v1) usou os ids "bar" (Bariloche), "cor"
 // (Córdoba) e "sal" (Salta), que JÁ eram Barra dos Coqueiros/SE,
@@ -3147,7 +3220,7 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
     );
   else if (e.nAval < 150)
     ressalvas.push(
-      `Nota baseada em ${e.nAval.toLocaleString("pt-BR")} avaliações — reputação tratada com cautela (a confiança cheia vem a partir de 150 avaliações).`,
+      `Nota baseada em ${e.nAval.toLocaleString("pt-BR")} avaliações — a Nota AXIS pondera a reputação pelo volume de avaliações, sem ponto de corte.`,
     );
   if (menu.length === 0) ressalvas.push("Cardápio a confirmar com a casa — nenhum prato/preço publicado foi coletado para esta casa.");
   else if (menu.every((m) => m.preco === null && !m.precoExt)) ressalvas.push("Pratos publicados sem preços — valores sob consulta com a casa.");
@@ -8232,6 +8305,11 @@ export const Actions = {
         // mentions come out of the ficha texts — Axis Viaje does not
         // sell or finance anything. Guarded by its own settings marker.
         await fixInstallmentTexts(db);
+        // One-time data correction (owner decision, 14/12/2026): the
+        // partnership flag of the Nota AXIS factor — partner is ONLY
+        // Bugaendrus (pousada + restaurante); Joais and Ilha do Vento
+        // come back to 0. Guarded by its own settings marker.
+        await fixParceiroBugaendrus(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         // One-time data correction (13/12/2026): the Argentina load's
@@ -8323,6 +8401,7 @@ export const Actions = {
           aval: h.aval ?? null,
           fonteNota: h.fonteNota ?? null,
           voucher: h.voucher ?? null,
+          parceiro: h.parceiro ? 1 : 0,
           apelidos: h.apelidos ?? null,
           site: h.site ?? null,
           reserva: h.reserva ?? null,
@@ -8415,6 +8494,11 @@ export const Actions = {
       // branch: on a fresh seed the ficha texts are already clean, so
       // this only records its marker.
       await fixInstallmentTexts(db);
+      // Same one-time partnership correction as the existing-db
+      // branch: on a fresh seed the fichas already carry the decided
+      // flags (Bugaendrus pousada + restaurante = parceiro; Joais and
+      // Ilha do Vento = não), so this only records its marker.
+      await fixParceiroBugaendrus(db);
       const loaded = await seedToursMenus(db);
       // Same one-time Argentina-ids correction as the existing-db
       // branch, AFTER seedToursMenus on purpose (the correction inserts
