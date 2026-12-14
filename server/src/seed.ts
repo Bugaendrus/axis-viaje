@@ -2735,6 +2735,9 @@ export const SEED: SeedData = {
   "tou": [
    {
     "nome": "Restaurante da Pousada Bugaendrus",
+    "horarioTxt": "Seg a Dom · 10h–19h",
+    "abreAlmoco": true,
+    "abreJantar": true,
     "tipo": "Restaurante · Touros",
     "rExt": 4.6,
     "nAval": 210,
