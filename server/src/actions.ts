@@ -11282,10 +11282,24 @@ export const Actions = {
         null;
 
       const tourRows = await db.select().from(schema.tours).where(eq(schema.tours.destId, args.destId));
-      const tourPool = tourRows
+      const tourPoolOrdenado = tourRows
         .filter((t) => t.ativo === 1)
         .map((t) => publicTour(t))
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
+      // PASSEIO NÃO REPETE NO ROTEIRO (regra de Adelci, 14/12/2026):
+      // o pool é deduplicado pelo NOME NORMALIZADO (sem acento, caixa
+      // e espaços, via norm()) logo na montagem — se o destino tiver
+      // duas fichas do mesmo passeio com IDs diferentes, só a de maior
+      // Nota AXIS (a primeira depois da ordenação) entra no pool, e o
+      // controle de usados do nextTour (IDs + nomes) garante que ela
+      // nunca seja sorteada duas vezes no mesmo roteiro.
+      const seenTourNames = new Set<string>();
+      const tourPool = tourPoolOrdenado.filter((t) => {
+        const key = norm(t.name);
+        if (seenTourNames.has(key)) return false;
+        seenTourNames.add(key);
+        return true;
+      });
       const estabRows = await db
         .select()
         .from(schema.establishments)
@@ -11537,16 +11551,18 @@ export const Actions = {
         return m !== null && Number(m[1]) >= 18;
       };
       const usedTourIds = new Set<number>();
+      const usedTourNames = new Set<string>();
       const nextTour = (slot: string) => {
         if (toursOrdered.length === 0) return null;
         const daytimeSlot = slot === "manha" || slot === "tarde";
         const scan = (allowNight: boolean) => {
           for (let k = 0; k < toursOrdered.length; k += 1) {
             const t = toursOrdered[(tourIdx + k) % toursOrdered.length];
-            if (!t || usedTourIds.has(t.id)) continue;
+            if (!t || usedTourIds.has(t.id) || usedTourNames.has(norm(t.name))) continue;
             if (daytimeSlot && !allowNight && isNightTour(t)) continue;
             tourIdx += k + 1;
             usedTourIds.add(t.id);
+            usedTourNames.add(norm(t.name));
             return t;
           }
           return null;
@@ -11554,16 +11570,14 @@ export const Actions = {
         // Turno do dia: primeiro os passeios diurnos ainda não usados,
         // na ordem da nota; se só restarem noturnos, entra o melhor
         // noturno (um show no turno vale mais que turno sem passeio).
-        // Pool esgotado: volta a ciclar pela ordem, como antes.
-        return (
-          scan(false) ??
-          scan(true) ??
-          (() => {
-            const t = toursOrdered[tourIdx % toursOrdered.length];
-            tourIdx += 1;
-            return t ?? null;
-          })()
-        );
+        // Pool esgotado (todos os passeios já usados neste roteiro):
+        // devolve null e o turno fica LIVRE — passeio NUNCA repete no
+        // mesmo roteiro (regra de Adelci, 14/12/2026). Era o fallback
+        // que ciclava o pool ignorando os usados e repetia o passeio:
+        // em Touros (só 2 passeios na base), o roteiro de 3 diárias
+        // caía com os parrachos de Perobas no dia 1 à tarde e de novo
+        // no dia 3 de manhã.
+        return scan(false) ?? scan(true);
       };
       const nextRest = () => {
         if (rotationPool.length === 0) return null;
