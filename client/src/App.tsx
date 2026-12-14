@@ -1187,6 +1187,28 @@ function SearchSection({
     );
   };
   const showHotelsFor = (destId: string) => openCity(destId, "hospedagem");
+  // "Pesquisar este destino" nas linhas do painel de resultados
+  // (correção de 13/12/2026, relato do Adelci): no painel INICIAL,
+  // tocar num destino o coloca na caixa de pesquisa (pickCatalog-
+  // Destination); no painel dos RESULTADOS, o toque abria a página da
+  // cidade e a caixa continuava com o destino anterior — ele tentou
+  // sair de Bariloche para Maceió clicando no cartão e a caixa não
+  // mudou "para mandar pesquisar". O botão faz aqui o mesmo que o
+  // painel inicial: carrega o destino na caixa, na vocação dele, e
+  // volta ao formulário para a pessoa pesquisar.
+  const pickDestinationFromResults = (r: TripResult) => {
+    const d = catalogDestinations.find((x) => x.id === r.destId);
+    const name = d?.name ?? r.name;
+    setMicroText(name);
+    setPickedDestText(name);
+    setDestMode("destino");
+    if (d?.vocacao) setMotivation(d.vocacao.id);
+    setShowAllOptions(false);
+    window.setTimeout(
+      () => searchFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      80,
+    );
+  };
   const renderDestinationRow = (r: TripResult) => (
     <DestinationRow
       key={r.destId}
@@ -1196,6 +1218,7 @@ function SearchSection({
       isSelected={r.destId === selectedDest}
       onShowHotels={() => showHotelsFor(r.destId)}
       onOpenCity={() => openCity(r.destId, "geral")}
+      onPickDestination={() => pickDestinationFromResults(r)}
     />
   );
 
@@ -1903,7 +1926,7 @@ function SearchSection({
                   >
                     <h4 className="font-display text-lg font-semibold text-[var(--accent-2)]">{label}</h4>
                     <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
-                      {items.length} {items.length === 1 ? "destino" : "destinos"}, do melhor para o menos viável nesta viagem. Toque no nome ou na foto de um destino para abrir as fotos reais dele.
+                      {items.length} {items.length === 1 ? "destino" : "destinos"}, do melhor para o menos viável nesta viagem. Toque no nome ou na foto de um destino para abrir as fotos reais dele — ou em “Pesquisar este destino” para colocá-lo na caixa de pesquisa, lá em cima, e pesquisar a sua viagem para ele.
                     </p>
                     <div className="space-y-3">{items.map(renderDestinationRow)}</div>
                   </section>
@@ -2523,6 +2546,7 @@ function DestinationRow({
   isSelected,
   onShowHotels,
   onOpenCity,
+  onPickDestination,
 }: {
   result: TripResult;
   isBest: boolean;
@@ -2530,6 +2554,7 @@ function DestinationRow({
   isSelected: boolean;
   onShowHotels: () => void;
   onOpenCity: () => void;
+  onPickDestination?: () => void;
 }) {
   const img = result.img ? IMAGES[result.img] : undefined;
   // Nome e foto são a porta da PÁGINA DA CIDADE: tocar abre a página dela,
@@ -2592,6 +2617,9 @@ function DestinationRow({
       <div className="mt-2 flex flex-wrap gap-2">
         <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
         <GhostButton onClick={onShowHotels}>Ver hospedagens de {result.name}</GhostButton>
+        {onPickDestination ? (
+          <GhostButton onClick={onPickDestination}>Pesquisar este destino</GhostButton>
+        ) : null}
       </div>
     </div>
   );
