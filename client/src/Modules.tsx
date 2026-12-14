@@ -1263,7 +1263,7 @@ export function ItinerarySection({
 
   return (
     <div className="mt-10">
-      <SectionTitle sub={`O dia a dia da sua viagem a ${destName}: ${nights} ${nights === 1 ? "diária" : "diárias"}, na sua motivação e dentro do seu teto — com hospedagem, passeios e restaurantes do catálogo, sem encher o dia. É uma sugestão editável: troque, remova e reserve direto em cada item.`}>
+      <SectionTitle sub={`O dia a dia da sua viagem a ${destName}: ${nights} ${nights === 1 ? "diária" : "diárias"}, na sua motivação${teto > 0 ? " e dentro do seu teto" : ""} — com hospedagem, passeios e restaurantes do catálogo, sem encher o dia. É uma sugestão editável: troque, remova e reserve direto em cada item.`}>
         Roteiro da viagem
       </SectionTitle>
       <form
