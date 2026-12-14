@@ -1596,7 +1596,7 @@ function SearchSection({
             <h3 className="font-display text-xl font-semibold text-[var(--accent-2)]">Explore outros destinos</h3>
             {showCatalogHome && (
               <GhostButton onClick={() => setShowCatalogHome(false)} aria-expanded={true}>
-                Recolher
+                Fechar ✕
               </GhostButton>
             )}
           </div>
@@ -1610,6 +1610,14 @@ function SearchSection({
             </GhostButton>
           ) : (
             <>
+              {/* Correção de 14/12/2026 (relato do Adelci): a lista aberta
+                  dominava a página e o botão de fechar ficava longe, no
+                  topo — fechar era difícil e a rolagem da página sofria.
+                  Agora a lista rola DENTRO de uma área com altura máxima:
+                  o cabeçalho com o "Fechar ✕" nunca sai da tela, há outro
+                  "Fechar ✕" no fim da lista, e escolher um destino já
+                  recolhe o painel sozinho (pickCatalogDestination). */}
+              <div className="max-h-[62vh] overflow-y-auto pr-1">
               <div className="mb-4 flex gap-2" role="group" aria-label="Área do catálogo">
                 {(
                   [
@@ -1698,6 +1706,10 @@ function SearchSection({
                     </div>
                   </section>
                 ))}
+              <div className="mt-4 text-center">
+                <GhostButton onClick={() => setShowCatalogHome(false)}>Fechar ✕</GhostButton>
+              </div>
+              </div>
             </>
           )}
         </div>
@@ -1846,13 +1858,17 @@ function SearchSection({
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <h3 className="font-display text-xl font-semibold text-[var(--accent-2)]">Explore outros destinos</h3>
                 <GhostButton onClick={() => setShowAllOptions(false)} aria-expanded={true}>
-                  Mostrar só os destaques
+                  Fechar ✕
                 </GhostButton>
               </div>
               <p className="mb-2 text-sm text-[var(--dim)]">
                 Duas áreas: no <strong className="text-[var(--text)]">Brasil</strong>, os destinos se agrupam por estado; no{" "}
                 <strong className="text-[var(--text)]">Internacional</strong>, por país. Toque numa área e num grupo para abrir.
               </p>
+              {/* Mesmo ajuste do painel inicial (14/12/2026): lista em
+                  área de rolagem própria com altura máxima, cabeçalho e
+                  "Fechar ✕" sempre visíveis e outro fechar no fim. */}
+              <div className="max-h-[62vh] overflow-y-auto pr-1">
               <div className="mb-4 flex gap-2" role="group" aria-label="Área do catálogo">
                 {(
                   [
@@ -1931,6 +1947,10 @@ function SearchSection({
                     <div className="space-y-3">{items.map(renderDestinationRow)}</div>
                   </section>
                 ))}
+              <div className="mt-4 text-center">
+                <GhostButton onClick={() => setShowAllOptions(false)}>Fechar ✕</GhostButton>
+              </div>
+              </div>
             </div>
           )}
           <p className="mt-4 text-xs text-[var(--dim)]">{SNAPSHOT_NOTE}</p>
