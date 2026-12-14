@@ -993,6 +993,21 @@ export function NearbyRestaurantsSection({
   );
 }
 
+// Resumo da pesquisa que gerou este roteiro (parcelas DO GRUPO vindas
+// da resposta do searchTrip): é a base do bloco FECHAMENTO DA VIAGEM —
+// o somatório do roteiro precisa fechar com o total que a pesquisa
+// mostrou, com cada diferença explicada (decisão de Adelci, 14/12/2026).
+export type SearchSummary = {
+  people: number;
+  transpGrupo: number;
+  hospGrupo: number;
+  alimGrupo: number;
+  passeiosGrupo: number;
+  taxasGrupo: number;
+  totalGrupo: number;
+  hospInfo: "incluida" | "sob-consulta";
+};
+
 export function ItinerarySection({
   destId,
   destName,
@@ -1004,6 +1019,7 @@ export function ItinerarySection({
   hotels,
   pinnedHotelId,
   token,
+  searchSummary,
 }: {
   destId: string;
   destName: string;
@@ -1017,6 +1033,10 @@ export function ItinerarySection({
   hotels: Hotel[];
   pinnedHotelId: number | null;
   token: string | null;
+  // Componentes da pesquisa que gerou o roteiro (opcional): sem eles —
+  // ou com nº de pessoas diferente do da pesquisa — o bloco de
+  // fechamento não aparece (não inventar números).
+  searchSummary?: SearchSummary | null;
 }) {
   const [people, setPeople] = useState(String(initialPeople ?? 2));
   const [startDate, setStartDate] = useState("");
@@ -1069,6 +1089,111 @@ export function ItinerarySection({
   // NÃO é R$ 0, é "a confirmar com as casas". Itens livres têm custo 0 e
   // não contam como preço.
   const hasAnyPrice = diaria !== null || items.some((i) => i.cost !== null && i.cost > 0);
+
+  // FECHAMENTO DA VIAGEM (decisão de Adelci, 14/12/2026): o somatório
+  // do roteiro fecha com o total da pesquisa. Total da viagem pelo
+  // roteiro = total do roteiro (hospedagem + itens com preço, reagindo
+  // às trocas e sugestões) + deslocamento da pesquisa + alimentação
+  // estimada das refeições "a confirmar" + taxas da pesquisa. Refeição
+  // com preço real entra pelo preço (já está no total do roteiro);
+  // refeição "a confirmar" entra pela estimativa da pesquisa —
+  // estimativa por refeição do grupo = alimGrupo ÷ (2 × diárias) —
+  // sem dupla contagem. Sem NENHUM item de restaurante no roteiro mas
+  // com alimGrupo > 0 (ex.: modo lanches), a alimentação entra inteira
+  // pela estimativa. A diferença para a pesquisa é decomposta nas
+  // causas presentes (passeios pelo preço real, refeições pelo preço
+  // real, hospedagem diferente da pesquisa), cada uma nomeada em
+  // linguagem simples. O bloco só existe com os componentes da
+  // pesquisa no estado e o mesmo nº de pessoas dela — roteiro
+  // reaberto sem esse contexto não mostra o bloco.
+  const fechamento = (() => {
+    if (!data || !searchSummary || !hasAnyPrice) return null;
+    if (data.people !== searchSummary.people) return null;
+    const restItems = items.filter((i) => i.kind === "restaurante");
+    const pricedMeals = restItems.filter((i) => i.cost !== null);
+    const unpricedMeals = restItems.length - pricedMeals.length;
+    const estPorRefeicao = searchSummary.alimGrupo > 0 && data.nights > 0 ? searchSummary.alimGrupo / (2 * data.nights) : 0;
+    let alimEstimada = 0;
+    let alimLabel: string | null = null;
+    if (restItems.length === 0) {
+      if (searchSummary.alimGrupo > 0) {
+        alimEstimada = searchSummary.alimGrupo;
+        alimLabel = "Alimentação (estimativa da pesquisa)";
+      }
+    } else if (unpricedMeals > 0 && estPorRefeicao > 0) {
+      alimEstimada = unpricedMeals * estPorRefeicao;
+      alimLabel = `Alimentação estimada (${unpricedMeals} ${unpricedMeals === 1 ? "refeição" : "refeições"} a confirmar)`;
+    }
+    const taxas = searchSummary.taxasGrupo > 0 ? searchSummary.taxasGrupo : 0;
+    const totalViagem = total + searchSummary.transpGrupo + alimEstimada + taxas;
+    const pesquisaTotal = searchSummary.totalGrupo;
+    const diferenca = totalViagem - pesquisaTotal;
+
+    // Decomposição da diferença — só causas com |valor| ≥ R$ 1.
+    const pricedTours = items.filter((i) => i.kind === "passeio" && i.cost !== null && i.cost > 0);
+    const passeiosRoteiro = items.filter((i) => i.kind === "passeio").reduce((a, i) => a + (i.cost ?? 0), 0);
+    const vPasseios = passeiosRoteiro - searchSummary.passeiosGrupo;
+    const refeicoesPrecoReal = pricedMeals.reduce((a, i) => a + (i.cost ?? 0), 0);
+    const vRefeicoes = refeicoesPrecoReal - pricedMeals.length * estPorRefeicao;
+    const vHospedagem = (hotelTotal ?? 0) - searchSummary.hospGrupo;
+    const vResto = diferenca - vPasseios - vRefeicoes - vHospedagem;
+
+    const causas: { valor: number; texto: string }[] = [];
+    if (Math.abs(vPasseios) >= 1) {
+      let texto: string;
+      if (vPasseios > 0 && searchSummary.passeiosGrupo === 0) {
+        texto =
+          pricedTours.length >= 1 && pricedTours.length <= 3
+            ? `são os passeios com preço real (${pricedTours.map((t) => t.title).join(", ")}), que na pesquisa estavam “sob consulta”`
+            : "são os passeios com preço real do roteiro, que na pesquisa estavam “sob consulta”";
+      } else if (vPasseios > 0) {
+        texto = "são os passeios do roteiro, que entraram pelos preços reais acima do que a pesquisa contou";
+      } else {
+        texto = "são os passeios do roteiro, que somaram menos que o que a pesquisa contou";
+      }
+      causas.push({ valor: vPasseios, texto });
+    }
+    if (Math.abs(vRefeicoes) >= 1) {
+      let texto: string;
+      if (vRefeicoes > 0) {
+        texto =
+          pricedMeals.length === 1
+            ? `a refeição com preço real (${pricedMeals[0]?.title ?? ""}) entrou acima da estimativa da pesquisa`
+            : "as refeições com preço real entraram acima da estimativa da pesquisa";
+      } else {
+        texto =
+          pricedMeals.length === 1
+            ? `a refeição com preço real (${pricedMeals[0]?.title ?? ""}) entrou abaixo da estimativa da pesquisa`
+            : "as refeições com preço real entraram abaixo da estimativa da pesquisa";
+      }
+      causas.push({ valor: vRefeicoes, texto });
+    }
+    if (Math.abs(vHospedagem) >= 1) {
+      let texto: string;
+      if (vHospedagem > 0) {
+        texto =
+          searchSummary.hospInfo === "sob-consulta"
+            ? "é a hospedagem do roteiro — na pesquisa ela estava sob consulta, fora do total"
+            : "é a hospedagem do roteiro, acima da que a pesquisa contou";
+      } else {
+        texto =
+          diaria === null
+            ? "é a hospedagem, que ficou a confirmar no roteiro — na pesquisa ela entrava no total"
+            : "é a hospedagem do roteiro, abaixo da que a pesquisa contou";
+      }
+      causas.push({ valor: vHospedagem, texto });
+    }
+    if (Math.abs(vResto) >= 1) {
+      causas.push({
+        valor: vResto,
+        texto:
+          vResto > 0
+            ? "o roteiro tem refeições a mais do que a estimativa da pesquisa contava"
+            : "o roteiro tem refeições a menos do que a estimativa da pesquisa contava",
+      });
+    }
+    return { alimEstimada, alimLabel, taxas, totalViagem, pesquisaTotal, diferenca, causas };
+  })();
 
   const save = useMutation({
     mutationFn: () =>
@@ -1528,6 +1653,65 @@ export function ItinerarySection({
               </p>
             )}
           </div>
+
+          {fechamento && (
+            <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+              <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">FECHAMENTO DA VIAGEM</p>
+              <div className="mt-3 space-y-1 text-sm">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span>Total do roteiro</span>
+                  <span className="font-medium">{fmtBRL(total)}</span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span>+ Deslocamento (da pesquisa)</span>
+                  <span className="font-medium">{fmtBRL(searchSummary?.transpGrupo ?? 0)}</span>
+                </div>
+                {fechamento.alimLabel && fechamento.alimEstimada > 0 && (
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span>+ {fechamento.alimLabel}</span>
+                    <span className="font-medium">{fmtBRL(fechamento.alimEstimada)}</span>
+                  </div>
+                )}
+                {fechamento.taxas > 0 && (
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span>+ Taxas do destino (da pesquisa)</span>
+                    <span className="font-medium">{fmtBRL(fechamento.taxas)}</span>
+                  </div>
+                )}
+                <div className="flex items-baseline justify-between gap-3 border-t border-[var(--border)] pt-2">
+                  <span className="font-medium">Total da viagem pelo roteiro</span>
+                  <span className="font-display text-xl font-bold text-[var(--accent-2)]">{fmtBRL(fechamento.totalViagem)}</span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 text-[var(--dim)]">
+                  <span>Total que a pesquisa mostrou</span>
+                  <span>{fmtBRL(fechamento.pesquisaTotal)}</span>
+                </div>
+              </div>
+              {Math.abs(fechamento.diferenca) < 1 ? (
+                <p className="mt-3 text-sm text-[var(--dim)]">
+                  Fecha com a pesquisa: o total da viagem pelo roteiro é o mesmo que a pesquisa mostrou.
+                </p>
+              ) : (
+                <div className="mt-3">
+                  <p className="text-sm">
+                    Diferença para a pesquisa:{" "}
+                    <strong className="text-[var(--accent-2)]">
+                      {fmtBRL(Math.abs(fechamento.diferenca))} {fechamento.diferenca > 0 ? "a mais" : "a menos"}
+                    </strong>
+                  </p>
+                  {fechamento.causas.length > 0 && (
+                    <ul className="mt-1 space-y-1">
+                      {fechamento.causas.map((c) => (
+                        <li key={c.texto} className="text-xs text-[var(--dim)]">
+                          {fmtBRL(Math.abs(c.valor))} {c.valor > 0 ? "a mais" : "a menos"} — {c.texto}.
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
