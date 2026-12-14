@@ -10846,7 +10846,7 @@ export const Actions = {
       nights: z.number().int().min(1).max(14),
       motivation: z.string().min(1).max(40),
       profile: z.string().min(1).max(20),
-      teto: z.number().min(300).max(200000),
+      teto: z.number().min(0).max(200000),
       people: z.number().int().min(1).max(10),
       hotelId: z.number().int().positive().nullable(),
     }),
@@ -10976,6 +10976,9 @@ export const Actions = {
         "Roteiro é uma sugestão editável, não uma promessa: troque ou remova itens, e confirme preço e disponibilidade no contato direto de cada casa.",
         `Custos estimados para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}: hospedagem por diária do quarto, passeios pelo preço publicado (por pessoa ou por veículo, como indicado) e restaurantes pelo ticket médio cadastrado. Transporte até o destino e gastos pessoais não entram.`,
       ];
+      if (args.teto <= 0) {
+        notes.push("Esta pesquisa foi feita no modo destino (sem teto definido): o roteiro mostra o custo estimado da viagem, sem comparação com um teto.");
+      }
       if (tourPool.length === 0) {
         notes.push("Este destino ainda não tem passeios cadastrados na base — os horários livres ficam para você preencher, e a equipe cadastra os passeios na Área do Proprietário.");
       }
@@ -11175,7 +11178,7 @@ export const Actions = {
       nights: z.number().int().min(1).max(14),
       motivation: z.string().min(1).max(40),
       profile: z.string().min(1).max(20),
-      teto: z.number().min(300).max(200000),
+      teto: z.number().min(0).max(200000),
       totalEstimado: z.number().min(0).max(1000000).nullable(),
       itemsJson: z.string().min(2).max(20000),
     }),
