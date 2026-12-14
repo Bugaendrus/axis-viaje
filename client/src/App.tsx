@@ -2392,10 +2392,15 @@ type EvNearbyTarget =
 
 function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
   const [data, setData] = useState<NearbyEvStationsData | null>(null);
+  // Recolhível como a seção-irmã do caminho (padrão de 14/12/2026 —
+  // toda lista pode recuar): nasce fechada, só com o título e a
+  // contagem; cada nova busca (novo alvo) volta a nascer fechada.
+  const [open, setOpen] = useState(false);
   const requestKey =
     target.kind === "gps" ? `gps:${target.lat},${target.lon}` : `texto:${target.text}`;
   useEffect(() => {
     let alive = true;
+    setOpen(false);
     setData(null);
     const promise =
       target.kind === "gps"
@@ -2420,15 +2425,39 @@ function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
 
   return (
     <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
-      <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">
-        {isGps ? "ELETROPOSTOS PERTO DE VOCÊ" : "ELETROPOSTOS PERTO DESTE ENDEREÇO"}
-      </p>
-      {!isGps && refLabel && (
-        <p className="mb-2 text-sm text-[var(--dim)]">
-          Perto de: <strong className="text-[var(--text)]">{refLabel}</strong>
-        </p>
-      )}
-      {data === null ? (
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+        >
+          <span className="text-xs font-semibold tracking-wide text-[var(--dim)]">
+            {isGps ? "ELETROPOSTOS PERTO DE VOCÊ" : "ELETROPOSTOS PERTO DESTE ENDEREÇO"} ({data ? data.stations.length : "…"}){open ? "" : " — toque para ver"}
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
+            {open ? "▴" : "▾"}
+          </span>
+        </button>
+        {open && (
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-expanded={true}
+            className="btn-like inline-flex items-center justify-center rounded-[8px] border border-[var(--border)] px-3 py-1.5 text-xs font-medium"
+          >
+            Fechar ✕
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="mt-3 max-h-[62vh] overflow-y-auto pr-1">
+          {!isGps && refLabel && (
+            <p className="mb-2 text-sm text-[var(--dim)]">
+              Perto de: <strong className="text-[var(--text)]">{refLabel}</strong>
+            </p>
+          )}
+          {data === null ? (
         <p className="text-sm text-[var(--dim)]">
           {isGps
             ? "Procurando eletropostos perto de você…"
@@ -2462,7 +2491,12 @@ function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
             ))}
           </ul>
           <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{EV_LIMITS_TEXT}</p>
-        </>
+          </>
+          )}
+          <div className="mt-4 text-center">
+            <GhostButton onClick={() => setOpen(false)}>Fechar ✕</GhostButton>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -4179,7 +4213,21 @@ function RouteSection({
                 O mapa não pôde ser exibido neste aparelho — a rota, a distância e o passo a passo estão logo abaixo.
               </p>
             )}
-            <ol className="mt-4 space-y-2">
+            {/* Passo a passo recolhível (padrão de 14/12/2026): a lista
+                de instruções pode passar de 40 itens numa rota longa —
+                nasce aberta (a pessoa acabou de traçar a rota), em área
+                limitada com rolagem própria e "Fechar ✕" no cabeçalho e
+                no fim. Rota nova reabre a lista (resetKey). O destaque
+                do passo atual na navegação é só visual — nada de estado
+                mora dentro da lista. */}
+            <CollapsibleListSection
+              className="mt-4"
+              title="Passo a passo da rota"
+              count={data.steps.length}
+              defaultOpen={true}
+              resetKey={`${data.originLabel}->${data.destLabel}:${data.distanceKm ?? ""}`}
+            >
+            <ol className="space-y-2">
               {data.steps.map((s, i) => (
                 <li
                   key={`${i}-${s.text}`}
@@ -4194,6 +4242,7 @@ function RouteSection({
                 </li>
               ))}
             </ol>
+            </CollapsibleListSection>
           </div>
         )}
       </div>
@@ -4299,6 +4348,14 @@ function AirportSection({
   const [detected, setDetected] = useState<string | null>(null);
   const [userPos, setUserPos] = useState<{ lat: number; lon: number } | null>(null);
   const [category, setCategory] = useState<string | null>(null);
+  // Lista de lugares recolhível (padrão de 14/12/2026): nasce aberta
+  // quando a categoria é pedida, em área limitada com rolagem própria
+  // e "Fechar ✕" no cabeçalho e no fim; trocar de categoria ou de
+  // aeroporto reabre a lista.
+  const [resultsOpen, setResultsOpen] = useState(true);
+  useEffect(() => {
+    setResultsOpen(true);
+  }, [category, hubIata]);
   const hub = AIRPORT_HUBS.find((h) => h.iata === hubIata) ?? AIRPORT_HUBS[0];
 
   const search = useMutation({
@@ -4363,6 +4420,7 @@ function AirportSection({
 
   if (!hub) return null;
   const data = search.data;
+  const categoryLabel = AIRPORT_CATEGORIES.find((c) => c.id === category)?.label ?? null;
   const showResults = category !== null && (search.isPending || search.isError || data !== undefined);
 
   return (
@@ -4413,18 +4471,45 @@ function AirportSection({
 
         {showResults && (
           <div className="mt-4">
-            {search.isPending && <p className="text-sm text-[var(--dim)]">Procurando dentro do aeroporto…</p>}
-            {search.isError && (
-              <p className="text-sm text-[var(--bad)]">
-                Não consegui consultar os lugares do aeroporto agora. Confira a conexão e toque na categoria de novo.
-              </p>
-            )}
-            {data && data.places.length === 0 && data.aviso && <p className="text-sm text-[var(--dim)]">{data.aviso}</p>}
-            {data && data.places.length > 0 && (
-              <div className="space-y-4">
-                {data.places.map((p) => (
-                  <AirportPlaceCard key={`${p.name}-${p.lat}-${p.lng}`} place={p} hub={hub} userPos={userPos} onGoNow={onGoNow} />
-                ))}
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setResultsOpen((value) => !value)}
+                aria-expanded={resultsOpen}
+                className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+              >
+                <span className="font-display text-lg font-semibold">
+                  {categoryLabel ?? "Lugares"} no aeroporto ({data ? data.places.length : "…"}){resultsOpen ? "" : " — toque para ver"}
+                </span>
+                <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
+                  {resultsOpen ? "▴" : "▾"}
+                </span>
+              </button>
+              {resultsOpen && (
+                <GhostButton onClick={() => setResultsOpen(false)} aria-expanded={true}>
+                  Fechar ✕
+                </GhostButton>
+              )}
+            </div>
+            {resultsOpen && (
+              <div className="mt-3 max-h-[62vh] overflow-y-auto pr-1">
+                {search.isPending && <p className="text-sm text-[var(--dim)]">Procurando dentro do aeroporto…</p>}
+                {search.isError && (
+                  <p className="text-sm text-[var(--bad)]">
+                    Não consegui consultar os lugares do aeroporto agora. Confira a conexão e toque na categoria de novo.
+                  </p>
+                )}
+                {data && data.places.length === 0 && data.aviso && <p className="text-sm text-[var(--dim)]">{data.aviso}</p>}
+                {data && data.places.length > 0 && (
+                  <div className="space-y-4">
+                    {data.places.map((p) => (
+                      <AirportPlaceCard key={`${p.name}-${p.lat}-${p.lng}`} place={p} hub={hub} userPos={userPos} onGoNow={onGoNow} />
+                    ))}
+                  </div>
+                )}
+                <div className="mt-4 text-center">
+                  <GhostButton onClick={() => setResultsOpen(false)}>Fechar ✕</GhostButton>
+                </div>
               </div>
             )}
           </div>
