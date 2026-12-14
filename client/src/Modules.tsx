@@ -484,6 +484,7 @@ function RestaurantCard({
             </p>
           )}
           {estab.endereco && <p className="text-sm text-[var(--dim)]">{estab.endereco}</p>}
+          {estab.horarioTxt && <p className="text-sm text-[var(--dim)]">Horário de funcionamento: {estab.horarioTxt}</p>}
           <button
             type="button"
             onClick={() => setDetailOpen(!detailOpen)}
@@ -1227,7 +1228,7 @@ export function ItinerarySection({
   const swapItem = (item: ItineraryItem, value: string) => {
     if (!data) return;
     if (value === "livre") {
-      setItems(items.map((i) => (i.id === item.id ? { ...i, kind: "livre", refId: null, title: "Horário livre", subtitle: "Tempo seu, sem compromisso marcado.", cost: 0, site: null, whats: null, tel: null, sugestoes: [] } : i)));
+      setItems(items.map((i) => (i.id === item.id ? { ...i, kind: "livre", refId: null, title: "Horário livre", subtitle: "Tempo seu, sem compromisso marcado.", cost: 0, site: null, whats: null, tel: null, horarioTxt: null, horarioAviso: false, sugestoes: [] } : i)));
       return;
     }
     const [kind, idTxt] = value.split(":");
@@ -1248,6 +1249,8 @@ export function ItinerarySection({
                 site: t.site,
                 whats: t.whats,
                 tel: t.tel,
+                horarioTxt: null,
+                horarioAviso: false,
                 sugestoes: [],
               }
             : i,
@@ -1257,6 +1260,10 @@ export function ItinerarySection({
       const r = data.restaurantPool.find((x) => x.id === id);
       if (!r) return;
       const label = item.slot === "noite" ? "Jantar" : item.slot === "tarde" ? "Almoço" : "Refeição";
+      // Horário da casa trocada NESTE turno: mesma regra do servidor —
+      // texto confirmado vai no item; sem texto e sem a flag do turno
+      // confirmada, o item carrega o aviso de confirmar o horário.
+      const flagTurno = item.slot === "noite" ? r.abreJantar : item.slot === "tarde" ? r.abreAlmoco : null;
       setItems(
         items.map((i) =>
           i.id === item.id
@@ -1270,6 +1277,8 @@ export function ItinerarySection({
                 site: r.site,
                 whats: r.whats,
                 tel: r.tel,
+                horarioTxt: r.horarioTxt,
+                horarioAviso: r.horarioTxt === null && flagTurno === null,
                 sugestoes: [],
               }
             : i,
@@ -1287,6 +1296,9 @@ export function ItinerarySection({
   const applySugestao = (item: ItineraryItem, s: ItineraryItem["sugestoes"][number]) => {
     const kind = item.kind === "restaurante" ? "restaurante" : "passeio";
     const label = item.slot === "noite" ? "Jantar" : item.slot === "tarde" ? "Almoço" : "Refeição";
+    // Horário da casa sugerida NESTE turno (só restaurante tem): mesma
+    // regra do servidor e da troca manual acima.
+    const flagTurno = item.slot === "noite" ? s.abreJantar : item.slot === "tarde" ? s.abreAlmoco : null;
     setItems(
       items.map((i) =>
         i.id === item.id
@@ -1300,6 +1312,8 @@ export function ItinerarySection({
               site: s.site,
               whats: s.whats,
               tel: s.tel,
+              horarioTxt: kind === "restaurante" ? s.horarioTxt : null,
+              horarioAviso: kind === "restaurante" && s.horarioTxt === null && flagTurno === null,
               sugestoes: [],
             }
           : i,
@@ -1531,6 +1545,12 @@ export function ItinerarySection({
                             {item.cost === null ? "a confirmar" : item.cost === 0 ? "—" : fmtBRL(item.cost)}
                           </p>
                         </div>
+                        {item.kind === "restaurante" && item.horarioTxt && (
+                          <p className="mt-2 text-xs text-[var(--dim)]">Horário de funcionamento: {item.horarioTxt}</p>
+                        )}
+                        {item.kind === "restaurante" && item.horarioAviso && (
+                          <p className="mt-2 text-xs font-medium text-[var(--warn)]">⚠ Confirmar o horário de funcionamento</p>
+                        )}
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           <select
                             className="min-w-52 flex-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2 py-2 text-sm"
