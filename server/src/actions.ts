@@ -3471,16 +3471,144 @@ const RNSUL_DEST_IDS = ["baia-formosa", "barra-do-cunhau"] as const;
 const AR_DEST_IDS = ["brc", "vla", "ush", "ecf", "mdz", "cba", "sla", "igr", "elc", "pmy"] as const;
 const UY_DEST_IDS = ["mvd", "pdp", "jin", "col", "carm", "cpo", "pdd", "lpa", "pira", "day"] as const;
 
-// Câmbio de REFERÊNCIA do ROTEIRO (decisão expressa de Adelci,
-// 14/12/2026): o custo do dia e o total do roteiro passam a refletir os
+// Câmbio do ROTEIRO — REGRA DA COTAÇÃO DO DIA (decisão expressa de
+// Adelci, 14/12/2026): o custo do dia e o total do roteiro refletem os
 // preços PUBLICADOS de passeios e restaurantes mesmo em moeda
-// estrangeira, convertidos por esta tabela (cotações comerciais de
-// 14/12/2026). Vale SÓ para o buildItinerary — a BUSCA (searchTrip)
-// continua sem converter, e a ficha de cada item continua exibindo o
-// preço oficial na moeda original. Quando a tabela envelhecer, atualizar
-// os valores E a data juntos.
+// estrangeira, convertidos pela cotação DO DIA em que o roteiro é
+// montado — nada de taxa congelada. getFxRates() resolve as taxas de
+// cada montagem em cascata: (1) cache do dia em settings
+// ("fx_cache_v1"); (2) busca fresca numa API pública sem chave, que
+// alimenta o cache; (3) o cache mais recente, mesmo vencido; (4) a
+// tabela estática abaixo, ÚLTIMO fallback (cotações comerciais de
+// 14/12/2026), só para um banco que nunca buscou nem cacheou. Vale SÓ
+// para o buildItinerary — a BUSCA (searchTrip) continua sem converter,
+// e a ficha de cada item continua exibindo o preço oficial na moeda
+// original.
 const FX_BRL = { USD: 5.77, EUR: 6.26, ARS: 0.00353, UYU: 0.139 } as const;
 const FX_DATE = "14/12/2026";
+
+type FxRates = { USD: number; EUR: number; ARS: number; UYU: number };
+
+// Faixas sãs de cada taxa (R$ por 1 unidade da moeda): uma cotação fora
+// da faixa é tratada como inválida e a cascata de fallback assume —
+// protege contra resposta corrompida da API ou cache adulterado.
+const FX_SANE: Record<keyof FxRates, readonly [number, number]> = {
+  USD: [3, 10],
+  EUR: [3, 12],
+  ARS: [0.001, 0.01],
+  UYU: [0.05, 0.3],
+};
+
+export function fxRatesSane(r: unknown): r is FxRates {
+  if (typeof r !== "object" || r === null) return false;
+  const rec = r as Record<string, unknown>;
+  return (Object.keys(FX_SANE) as (keyof FxRates)[]).every((k) => {
+    const v = rec[k];
+    const faixa = FX_SANE[k];
+    return typeof v === "number" && Number.isFinite(v) && v >= faixa[0] && v <= faixa[1];
+  });
+}
+
+// Converte a resposta de https://open.er-api.com/v6/latest/USD —
+// { result: "success", rates: { BRL, EUR, ARS, UYU, ... } }, com as
+// taxas POR 1 USD — para "R$ por 1 unidade de cada moeda": a taxa de X
+// é rates.BRL / rates.X (e a do próprio USD é rates.BRL). Qualquer
+// desvio de formato ou taxa fora da faixa sã devolve null.
+export function fxRatesFromApiPayload(payload: unknown): FxRates | null {
+  if (typeof payload !== "object" || payload === null) return null;
+  const p = payload as { result?: unknown; rates?: unknown };
+  if (p.result !== "success") return null;
+  if (typeof p.rates !== "object" || p.rates === null) return null;
+  const r = p.rates as Record<string, unknown>;
+  const num = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+  const brl = num(r.BRL);
+  const eur = num(r.EUR);
+  const ars = num(r.ARS);
+  const uyu = num(r.UYU);
+  if (brl === null || eur === null || ars === null || uyu === null) return null;
+  const rates: FxRates = { USD: brl, EUR: brl / eur, ARS: brl / ars, UYU: brl / uyu };
+  return fxRatesSane(rates) ? rates : null;
+}
+
+// Data de hoje (AAAA-MM-DD) no fuso do usuário, America/Fortaleza — é
+// ela que decide se o cache do câmbio ainda é "do dia".
+export function fxTodayISO(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Fortaleza",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+// "2026-12-14" → "14/12/2026" (rótulo da data exibido na nota do roteiro).
+function fxDateLabelBR(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function fmtFx(v: number, digits: number): string {
+  return v.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+const FX_CACHE_KEY = "fx_cache_v1";
+
+interface FxCache {
+  date: string; // AAAA-MM-DD (America/Fortaleza)
+  rates: FxRates;
+}
+
+function parseFxCache(raw: string | null): FxCache | null {
+  if (!raw) return null;
+  try {
+    const j = JSON.parse(raw) as { date?: unknown; rates?: unknown };
+    if (typeof j.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(j.date)) return null;
+    if (!fxRatesSane(j.rates)) return null;
+    return { date: j.date, rates: j.rates };
+  } catch {
+    return null;
+  }
+}
+
+// Taxas EFETIVAS de uma montagem de roteiro, com o rótulo da data a que
+// elas pertencem (DD/MM/AAAA). Nunca lança: qualquer falha de rede,
+// formato ou banco cai para o próximo degrau da cascata descrita no
+// cabeçalho desta seção.
+async function getFxRates(db: Db): Promise<{ rates: FxRates; dateLabel: string }> {
+  const today = fxTodayISO();
+  const cache = parseFxCache(await getSetting(db, FX_CACHE_KEY));
+  if (cache && cache.date === today) {
+    return { rates: cache.rates, dateLabel: fxDateLabelBR(cache.date) };
+  }
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    let payload: unknown;
+    try {
+      const res = await fetch("https://open.er-api.com/v6/latest/USD", { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`fx http ${res.status}`);
+      payload = await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+    const rates = fxRatesFromApiPayload(payload);
+    if (!rates) throw new Error("fx payload inválido");
+    // Alimenta o cache do dia; se a gravação falhar, as taxas frescas
+    // desta montagem continuam valendo.
+    try {
+      await setSetting(db, FX_CACHE_KEY, JSON.stringify({ date: today, rates } satisfies FxCache));
+    } catch {
+      // segue com as taxas frescas
+    }
+    return { rates, dateLabel: fxDateLabelBR(today) };
+  } catch {
+    if (cache) return { rates: cache.rates, dateLabel: fxDateLabelBR(cache.date) };
+    return { rates: { ...FX_BRL }, dateLabel: FX_DATE };
+  }
+}
 
 function seedDestRow(d: SeedDest) {
   return {
@@ -11052,10 +11180,16 @@ export const Actions = {
             ? "UYU"
             : null;
 
+      // COTAÇÃO DO DIA (regra de Adelci, 14/12/2026): as taxas efetivas
+      // DESTA montagem — cache do dia, busca fresca ou fallbacks (ver
+      // getFxRates). precoEmReais e a nota de transparência usam estas
+      // taxas e a data delas, nunca uma tabela congelada.
+      const fx = await getFxRates(db);
+
       // Preço do item do ROTEIRO em reais, com a origem marcada:
       // (a) o numérico cadastrado; (b) o texto simples em R$ (precoDeExt);
-      // (c) o texto em moeda estrangeira, convertido pela tabela de
-      // referência FX_BRL (decisão de Adelci, 14/12/2026 — o roteiro de
+      // (c) o texto em moeda estrangeira, convertido pela cotação do dia
+      // (fx acima; decisão de Adelci, 14/12/2026 — o roteiro de
       // Buenos Aires mostrava o dia só com a diária, e o do Uruguai não
       // somava os restaurantes em US$/UYU, embora todos tivessem preço
       // publicado). Marcadores: "US$"→USD, "ARS"→ARS, "€"→EUR,
@@ -11074,7 +11208,7 @@ export const Actions = {
         if (!ext) return { valor: null, convertido: false };
         if (/R\$/.test(ext)) return { valor: precoDeExt(ext), convertido: false };
         const texto = ext.trim();
-        let moedaFx: keyof typeof FX_BRL | null = null;
+        let moedaFx: keyof FxRates | null = null;
         if (/US\$/.test(texto)) moedaFx = "USD";
         else if (/ARS/.test(texto)) moedaFx = "ARS";
         else if (/€/.test(texto) || /\bEUR\b/.test(texto)) moedaFx = "EUR";
@@ -11090,7 +11224,7 @@ export const Actions = {
         else if (/^\d{1,3}(\.\d{3})+$/.test(bruto)) numero = Number(bruto.replace(/\./g, ""));
         else numero = Number(bruto);
         if (!Number.isFinite(numero) || numero <= 0) return { valor: null, convertido: false };
-        return { valor: Math.round(numero * FX_BRL[moedaFx] * 100) / 100, convertido: true };
+        return { valor: Math.round(numero * fx.rates[moedaFx] * 100) / 100, convertido: true };
       };
 
       const hotelRows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, args.destId));
@@ -11107,7 +11241,7 @@ export const Actions = {
         // Houses "em coleta" (notaAxis null) go last (R2).
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
       // Diária computável = numérica, texto em R$ OU texto em moeda
-      // estrangeira conversível pela tabela de referência (precoEmReais):
+      // estrangeira conversível pela cotação do dia (precoEmReais):
       // casa com diária publicada em US$/ARS/UYU/€ conta como precificada
       // no roteiro (decisão de 14/12/2026).
       const diariaComputavel = (x: (typeof hotelsRanked)[number]) =>
@@ -11449,16 +11583,18 @@ export const Actions = {
       }
 
       // Diária do hotel escolhido em reais (numérica, texto em R$ ou
-      // convertida da moeda original pela tabela de referência).
+      // convertida da moeda original pela cotação do dia).
       const hotelPreco = chosenHotel
         ? precoEmReais(chosenHotel.h.diaria, chosenHotel.h.diariaExt, moedaDoDestino)
         : null;
       if (hotelPreco?.convertido) usouConversaoFx = true;
       // Transparência do câmbio: UMA nota única quando qualquer preço
-      // do roteiro (diária, passeio ou restaurante) foi convertido.
+      // do roteiro (diária, passeio ou restaurante) foi convertido —
+      // sempre com as taxas e a data EFETIVAMENTE usadas nesta montagem
+      // (a cotação do dia, ou a do cache/fallback quando ela assumiu).
       if (usouConversaoFx) {
         notes.push(
-          `Valores publicados em moeda estrangeira foram convertidos pela cotação de referência de ${FX_DATE} (US$ 1 = R$ 5,77 · € 1 = R$ 6,26 · ARS 1 = R$ 0,00353 · $U 1 = R$ 0,139). O preço oficial é sempre o da moeda original, exibido na ficha de cada item.`,
+          `Valores publicados em moeda estrangeira foram convertidos pela cotação de referência de ${fx.dateLabel} (US$ 1 = R$ ${fmtFx(fx.rates.USD, 2)} · € 1 = R$ ${fmtFx(fx.rates.EUR, 2)} · ARS 1 = R$ ${fmtFx(fx.rates.ARS, 5)} · $U 1 = R$ ${fmtFx(fx.rates.UYU, 3)}). O preço oficial é sempre o da moeda original, exibido na ficha de cada item.`,
         );
       }
 
