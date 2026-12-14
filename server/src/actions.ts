@@ -11321,6 +11321,35 @@ export const Actions = {
         }))
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
 
+      // FILTRO DE PERFIL DE GASTO DOS RESTAURANTES (decisão de Adelci,
+      // 14/12/2026): a rotação automática do roteiro só usa casas com
+      // ticket POR PESSOA compatível com o perfil escolhido — teto de
+      // R$ 100 no Econômico (band 0) e de R$ 250 no Intermediário
+      // (band 1); Premium (band 2) não tem teto. Sem isto, o roteiro
+      // Intermediário de Buenos Aires caía com o jantar do Don Julio
+      // (menú largo ARS 271.000 ≈ R$ 955 por pessoa) para quem declarou
+      // querer economizar. O ticket é o valor já em reais de
+      // precoEmReais (numérico, texto em R$ ou convertido pela cotação
+      // do dia) — a mesma base do custo que o restItem soma. Casa SEM
+      // preço publicado PERMANECE na rotação: não dá para saber o valor
+      // e ela não soma custo ("a confirmar"). Se o filtro esvaziar a
+      // rotação (todas as casas precificadas acima do teto), volta o
+      // pool completo — melhor sugerir restaurante fora da faixa do
+      // que nenhum. O filtro vale SÓ para a montagem automática: o
+      // restaurantPool devolvido na resposta (troca manual pelo
+      // viajante) e as fichas seguem completos.
+      const tetoTicketPerfil = band === 0 ? 100 : band === 1 ? 250 : null;
+      const rotationPool =
+        tetoTicketPerfil === null
+          ? restaurantPool
+          : (() => {
+              const dentro = restaurantPool.filter((r) => {
+                const tk = precoEmReais(r.ticket, r.ticketExt, moedaDoDestino).valor;
+                return tk === null || tk <= tetoTicketPerfil;
+              });
+              return dentro.length > 0 ? dentro : restaurantPool;
+            })();
+
       const notes: string[] = [
         "Roteiro é uma sugestão editável, não uma promessa: troque ou remova itens, e confirme preço e disponibilidade no contato direto de cada casa.",
         `Custos estimados para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}: hospedagem por diária do quarto, passeios pelo preço publicado (por pessoa ou por veículo, como indicado) e restaurantes pelo ticket médio cadastrado. Transporte até o destino e gastos pessoais não entram.`,
@@ -11411,8 +11440,8 @@ export const Actions = {
         );
       };
       const nextRest = () => {
-        if (restaurantPool.length === 0) return null;
-        const r = restaurantPool[restIdx % restaurantPool.length];
+        if (rotationPool.length === 0) return null;
+        const r = rotationPool[restIdx % rotationPool.length];
         restIdx += 1;
         return r ?? null;
       };
