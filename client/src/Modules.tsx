@@ -1064,6 +1064,11 @@ export function ItinerarySection({
   const total = (hotelTotal ?? 0) + itemsTotal;
   const tetoTotal = data?.tetoTotal ?? teto * peopleNum;
   const hasUnknownCost = diaria === null || items.some((i) => i.cost === null);
+  // NENHUM componente com preço computável (diária a confirmar e itens
+  // todos sem preço em R$ — ex.: preços só em moeda estrangeira): o total
+  // NÃO é R$ 0, é "a confirmar com as casas". Itens livres têm custo 0 e
+  // não contam como preço.
+  const hasAnyPrice = diaria !== null || items.some((i) => i.cost !== null && i.cost > 0);
 
   const save = useMutation({
     mutationFn: () =>
@@ -1419,7 +1424,11 @@ export function ItinerarySection({
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <p className="text-sm text-[var(--dim)]">Total estimado do roteiro ({peopleNum} {peopleNum === 1 ? "pessoa" : "pessoas"}, {data.nights} diárias)</p>
-                <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{fmtBRL(total)}</p>
+                {hasAnyPrice ? (
+                  <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{fmtBRL(total)}</p>
+                ) : (
+                  <p className="font-display text-3xl font-bold text-[var(--accent-2)]">Total a confirmar com as casas</p>
+                )}
               </div>
               {tetoTotal > 0 ? (
                 <p className="text-sm text-[var(--dim)]">
