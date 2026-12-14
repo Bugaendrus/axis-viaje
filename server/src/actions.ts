@@ -688,6 +688,11 @@ async function isOwner(ctx: Ctx, token: string | null | undefined): Promise<bool
 // the score aggregation — the note now measures only the experience
 // (6 factors, k = 6, anchors V1·V5) and the budget became a separate,
 // always-visible signal next to the seal (see budgetSignal in searchTrip).
+// Later the same day (21h) the owner approved the MODEL RECIPE on top:
+// per-destination motivation adequation + vocation, environment read by
+// motivation, trip time by the displacement÷stay ratio, and the seal born
+// from the Destination Note at the evaluated motivation (see the RECEITA
+// block above v3Ambiente and seloDoDestino).
 
 interface DestData {
   id: string;
@@ -838,7 +843,7 @@ interface AutoResult {
   snapUsed: boolean;
 }
 
-function autoCalc(
+export function autoCalc(
   d: DestData,
   origin: { id: string | null; lat: number; lon: number },
   diarias: number,
@@ -1017,7 +1022,20 @@ interface ScoreResult {
   pd: number;
   cr: number;
   iamx: number;
-  status: "APROVADO" | "ALERTA" | "REJEITADO";
+  // O SELO da avaliação (receita aprovada pelo proprietário em
+  // 13/12/2026, 21h): nasce da Nota do Destino NA MOTIVAÇÃO AVALIADA
+  // (régua 7,2/5,0), com rebaixamento de um degrau quando a razão
+  // deslocamento÷permanência passa de 0,20 e piso em RESERVA para
+  // destino ≥ 5,0 — NÃO nasce mais da Nota da Viagem. Null quando a Nota
+  // do Destino está em coleta (insumo faltando): sem nota, sem selo.
+  status: "APROVADO" | "ALERTA" | "REJEITADO" | null;
+  // Nota do Destino na motivação avaliada (0–10), a razão r desta rota e
+  // a recomendação de permanência — devolvidos para a pesquisa montar o
+  // cartão sem recalcular nada.
+  destNote: number | null;
+  ratio: number;
+  rebaixado: boolean;
+  recDias: { min: number; ideal: number } | null;
   ip: number;
   reasons: { kind: "positivo" | "negativo" | "neutro"; text: string }[];
 }
@@ -1058,28 +1076,233 @@ function v3Tranquilidade(pop: number, desloc: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// Nota da Viagem (IAM-X) — pacote aprovado pelo proprietário em 13/12/2026
-// (avaliação prévia em avaliacao_v2_fora_2026-12-13.md, sobre 31 casos com
-// o código real): o orçamento (V2) SAIU da agregação. A nota mede só a
-// experiência, sobre os 6 fatores restantes (k = 6):
-//   FN = média de V1, V3, V4, V5, V6, V7
-//   PD = max(0, 1 − Dreal/√6), Dreal = distância euclidiana ao ideal de uns
-//   CR = √(V1·V5) — as âncoras que restam são caminho e retorno
-//   IAM-X = 0,40·FN + 0,30·PD + 0,30·CR
-// O V2 continua CALCULADO e devolvido (ip/v em ScoreResult): ele alimenta
-// o sinal de orçamento ao lado do selo (searchTrip) e a Área do
-// Proprietário — só não entra mais na nota. Selos na régua nova, aprovada
-// junto: ≥ 0,72 APROVADO · ≥ 0,50 ALERTA · < 0,50 REJEITADO. Com CR = 0
-// (caminho ≥ 8h zera o V1), o teto estrutural é ≈ 0,511: nenhuma viagem
-// de pilar zerado aprova, como a avaliação demonstrou.
-function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: string): ScoreResult {
-  const v1 = clamp01(1 - (auto.tempo - 1) / 7);
+// RECEITA DO MODELO — pacote aprovado pelo proprietário em 13/12/2026
+// (21h), simulado antes sobre réplica validada das fórmulas
+// (simulacao_final_receita_2026-12-13.md; âncoras com erro 0,000). São
+// QUATRO decisões, nesta ordem de aplicação:
+//
+// 1. ADEQUAÇÃO (abaixo): cada destino tem motivações ADEQUADAS (fit ≥
+//    0,60, mínimo as 2 maiores) e uma VOCAÇÃO (a maior fit; empatadas, a
+//    de maior Nota do Destino já com esta equação) — tudo derivado dos
+//    fits da ficha, sem editar seed nenhum.
+// 2. O AMBIENTE (V3) lê a motivação avaliada: tranquilidade para
+//    Descanso/Praia/Hotel/Aventura, OFERTA para Cultura/Gastronomia,
+//    meio-termo para Curtir a Região — nas DUAS notas. E o cansaço
+//    (V5/V6) pesa metade em Cultura/Gastronomia/Região.
+// 3. A VIAGEM entra pela RAZÃO deslocamento ÷ permanência (V1′ e CR′ em
+//    calcScore) e o SELO nasce da Nota do Destino na motivação avaliada,
+//    com rebaixamento estreito pela razão e recomendação de dias nos
+//    motivos (seloDoDestino/recDiasDe, abaixo).
+// 4. FORA DA VOCAÇÃO não há selo: a pesquisa (searchTrip) devolve o
+//    bloco de redirecionamento com a nota da vocação, em vez de um
+//    veredito para um combo que o destino não é.
+
+const MOTIVATION_ORDER = Object.keys(SEED.motivations);
+
+function motivationLabel(id: string): string {
+  return SEED.motivations[id] ?? id;
+}
+
+// Nome curto da motivação para as frases de redirecionamento ("não é
+// destino de praia"): os rótulos do catálogo são títulos de campo e não
+// servem dentro da frase.
+const MOTIVATION_SHORT: Record<string, string> = {
+  descanso: "descanso",
+  praia: "praia",
+  gastronomia: "gastronomia",
+  cultura: "cultura e história",
+  aventura: "natureza e aventura",
+  hotel: "curtir o hotel",
+  regiao: "curtir a região",
+};
+
+function motivationShort(id: string): string {
+  return MOTIVATION_SHORT[id] ?? motivationLabel(id).toLowerCase();
+}
+
+// OFERTA — o outro sinal do ambiente: onde a tranquilidade lê população
+// como agito, a oferta lê população como programa (museus, restaurantes,
+// vida na rua). Mesma curva suave e mesma meia-saturação da
+// tranquilidade (pop/(pop+3)), com o sinal trocado.
+function v3Oferta(pop: number): number {
+  return pop / (pop + 3);
+}
+
+// Regime do ambiente por motivação avaliada.
+function ambienteRegime(motivation: string): "tranquilidade" | "oferta" | "meio" {
+  if (motivation === "cultura" || motivation === "gastronomia") return "oferta";
+  if (motivation === "regiao") return "meio";
+  return "tranquilidade";
+}
+
+// V3 PELA MOTIVAÇÃO: a mesma cidade é agito para descansar e programa
+// para cultura — o fator muda de leitura, não de destino.
+export function v3Ambiente(pop: number, desloc: number, motivation: string): number {
+  const regime = ambienteRegime(motivation);
+  if (regime === "oferta") return v3Oferta(pop);
+  const tranq = v3Tranquilidade(pop, desloc);
+  if (regime === "meio") return (tranq + v3Oferta(pop)) / 2;
+  return tranq;
+}
+
+// Cansaço pesa pouco em Cultura/Gastronomia/Região: a fricção do retorno
+// (V5) e a recuperação (V6) são puxados metade do caminho ao ideal — o
+// cansaço de ir a uma cidade não pesa como o de voltar de uma trilha.
+function cansacoPuxado(motivation: string): boolean {
+  return motivation === "cultura" || motivation === "gastronomia" || motivation === "regiao";
+}
+
+// Motivações ADEQUADAS de um destino (tabela de adequação aprovada em
+// 13/12/2026, adequacao_motivacoes_237_2026-12-13.md): fit ≥ 0,60,
+// garantindo no mínimo as 2 maiores fits do destino. Devolvidas na ordem
+// canônica das motivações.
+export function adequadasDe(d: DestData): string[] {
+  const present = MOTIVATION_ORDER.filter(
+    (m) => typeof d.fit[m] === "number" && Number.isFinite(d.fit[m]),
+  );
+  const ok = new Set(present.filter((m) => (d.fit[m] as number) >= 0.6));
+  const byFit = [...present].sort(
+    (a, b) =>
+      (d.fit[b] as number) - (d.fit[a] as number) ||
+      MOTIVATION_ORDER.indexOf(a) - MOTIVATION_ORDER.indexOf(b),
+  );
+  for (const m of byFit.slice(0, 2)) ok.add(m);
+  return MOTIVATION_ORDER.filter((m) => ok.has(m));
+}
+
+// VOCAÇÃO do destino (decisão 4): a maior fit; empatadas no topo, vence
+// a de MAIOR Nota do Destino (já com a equação nova — calcDestNote);
+// persistindo o empate, a primeira na ordem canônica. `empatadas` lista
+// todas as que dividiram o topo, para a conferência do proprietário.
+export function vocacaoDe(d: DestData): { id: string; label: string; empatadas: string[] } | null {
+  const present = MOTIVATION_ORDER.filter(
+    (m) => typeof d.fit[m] === "number" && Number.isFinite(d.fit[m]),
+  );
+  if (present.length === 0) return null;
+  const maxFit = Math.max(...present.map((m) => d.fit[m] as number));
+  const tied = present.filter((m) => (d.fit[m] as number) === maxFit);
+  let chosen = tied[0] as string;
+  if (tied.length > 1) {
+    let bestNote = Number.NEGATIVE_INFINITY;
+    for (const m of tied) {
+      const n = calcDestNote(d, m);
+      const v = n === null ? Number.NEGATIVE_INFINITY : n;
+      if (v > bestNote + 1e-9) {
+        bestNote = v;
+        chosen = m;
+      }
+    }
+  }
+  return { id: chosen, label: motivationLabel(chosen), empatadas: tied };
+}
+
+// Razão deslocamento ÷ permanência desta rota: quanto da viagem o
+// caminho consome, ida e volta somadas, contra o tempo de permanência.
+export function tripRatio(auto: AutoResult, diarias: number): number {
+  return (2 * auto.tempo) / (Math.max(1, diarias) * 24);
+}
+
+// Recomendação de permanência (adendo aprovado em 13/12/2026): só
+// existe quando a proporção aperta (r > 0,10). Mínimo = menor nº de
+// diárias com r ≤ 0,20 (sai da zona de rebaixamento); ideal = menor nº
+// com r ≤ 0,10 (a proporção em que o V1′ volta a ≈ 0,71 — a viagem em
+// sua plenitude). Das fórmulas: mínimo = ⌈tempo/2,4⌉, ideal = ⌈tempo/1,2⌉.
+export function recDiasDe(auto: AutoResult, diarias: number): { min: number; ideal: number } | null {
+  if (tripRatio(auto, diarias) <= 0.1) return null;
+  return {
+    min: Math.ceil(auto.tempo / 2.4 - 1e-9),
+    ideal: Math.ceil(auto.tempo / 1.2 - 1e-9),
+  };
+}
+
+type SeloStatus = "APROVADO" | "ALERTA" | "REJEITADO";
+
+// O SELO (decisão 3 da receita): nasce da Nota do Destino na motivação
+// avaliada, régua 7,2/5,0 lida sobre a nota exibida (1 casa decimal). A
+// viagem interfere por um canal estreito só: razão ≥ 0,20 rebaixa UM
+// degrau — e o piso segura em RESERVA (ALERTA) todo destino com nota
+// ≥ 5,0: destino bom naquilo que ele é nunca vira REJEITADO só pela
+// proporção da viagem.
+export function seloDoDestino(
+  destNote: number | null,
+  r: number,
+): { status: SeloStatus; rebaixado: boolean; piso: boolean } | null {
+  if (destNote === null) return null;
+  let status: SeloStatus = destNote >= 7.2 ? "APROVADO" : destNote >= 5 ? "ALERTA" : "REJEITADO";
+  let rebaixado = false;
+  let piso = false;
+  if (r >= 0.2) {
+    if (status === "APROVADO") {
+      status = "ALERTA";
+      rebaixado = true;
+    } else if (status === "ALERTA") {
+      // Sem o piso, o rebaixamento levaria a REJEITADO: a nota do
+      // destino é quem segura a reserva.
+      piso = true;
+    }
+  }
+  return { status, rebaixado, piso };
+}
+
+// Tempo de deslocamento por trecho no formato das frases ("10h30").
+function fmtTempoTrecho(t: number): string {
+  const h = Math.floor(t);
+  const m = Math.round((t - h) * 60);
+  if (m === 0) return `${h}h`;
+  if (m === 60) return `${h + 1}h`;
+  return `${h}h${String(m).padStart(2, "0")}`;
+}
+
+function fmtNota1(v: number): string {
+  return v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+// ---------------------------------------------------------------------------
+// Nota da Viagem (IAM-X) — estrutura de pilares da avaliação de
+// 13/12/2026 (o orçamento/V2 fora da agregação; k = 6), com a RECEITA
+// aprovada pelo proprietário em 13/12/2026 (21h) por cima:
+//   V1′ = clamp01(1 − r/0,35), r = (2 × tempo) ÷ (diárias × 24) — o
+//         tempo absoluto (1 − (tempo−1)/7) saiu: o que pesa é a fatia da
+//         permanência que o deslocamento consome. É por isso que esta
+//         função agora recebe as diárias.
+//   V3  = o ambiente PELA MOTIVAÇÃO avaliada (v3Ambiente).
+//   V5′/V6′ = fricção e recuperação, puxados metade do caminho ao ideal
+//         em Cultura/Gastronomia/Região (cansacoPuxado).
+//   FN = média de V1′, V3, V4, V5′, V6′, V7
+//   PD = max(0, 1 − Dreal/√6), Dreal = distância euclidiana ao ideal
+//   CR′ = √(V1′·V5′) — caminho e retorno, os dois já na receita
+//   IAM-X = 0,40·FN + 0,30·PD + 0,30·CR′
+// O V2 continua CALCULADO e devolvido (ip/v em ScoreResult): alimenta o
+// sinal de orçamento ao lado do selo (searchTrip) e a Área do
+// Proprietário — nunca a nota. E o SELO não nasce mais desta nota: nasce
+// da Nota do Destino na mesma motivação (seloDoDestino), com a Nota da
+// Viagem como informação ao lado — o defeito que a receita corrige era a
+// viagem longa condenar o lugar (Paris a 12 diárias "reprovada").
+// Âncoras de regressão da Nota da Viagem (4 diárias, motivação Descanso —
+// a das âncoras históricas), modelo anterior × esta equação:
+//   Recife → Noronha     0,805 × 0,832 · Natal → Noronha    0,813 × 0,835
+//   Fortaleza → Palmas   0,586 × 0,674 · Fortaleza → Gramado 0,373 × 0,473
+// (o selo dessas rotas, agora pelo destino: APROVADO, APROVADO, RESERVA
+// pela nota 6,1 de Palmas e RESERVA de Gramado — destino 8,1 rebaixado
+// pela razão 0,302; antes, REJEITADO pela viagem.)
+export function calcScore(
+  d: DestData,
+  auto: AutoResult,
+  teto: number,
+  motivation: string,
+  diarias: number,
+): ScoreResult {
+  const r = tripRatio(auto, diarias);
+  const v1 = clamp01(1 - r / 0.35);
   const ip = teto > 0 ? auto.custo / teto : 99;
   const v2 = ip <= 1 ? 1 - 0.5 * ip : ip <= 2 ? Math.max(0, 0.5 * (2 - ip)) : 0;
-  const v3 = v3Tranquilidade(d.pop ?? 0, d.desloc ?? 0);
+  const v3 = v3Ambiente(d.pop ?? 0, d.desloc ?? 0, motivation);
   const v4 = clamp01((d.nota ?? 0) / 10);
-  const v5 = clamp01(1 - (auto.fr - 1) / 4);
-  const v6 = Math.max(0, 1 - auto.hrec / 12);
+  const pull = cansacoPuxado(motivation);
+  const v5cru = clamp01(1 - (auto.fr - 1) / 4);
+  const v6cru = Math.max(0, 1 - auto.hrec / 12);
+  const v5 = pull ? (v5cru + 1) / 2 : v5cru;
+  const v6 = pull ? (v6cru + 1) / 2 : v6cru;
   const v7 = clamp01(d.fit[motivation] ?? 0.6);
   const v = [v1, v2, v3, v4, v5, v6, v7];
   // Agregação SEM o V2: o vetor da nota tem os outros seis fatores.
@@ -1089,7 +1312,12 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
   const pd = Math.max(0, 1 - dreal / Math.sqrt(6));
   const cr = Math.sqrt(Math.max(0, v1 * v5));
   const iamx = 0.4 * fn + 0.3 * pd + 0.3 * cr;
-  const status = iamx >= 0.72 ? "APROVADO" : iamx >= 0.5 ? "ALERTA" : "REJEITADO";
+  // O selo nasce da Nota do Destino NESTA motivação (a mesma que rege o
+  // V3/V7 acima), com o canal estreito da razão — ver seloDoDestino.
+  const destNote = calcDestNote(d, motivation);
+  const selo = seloDoDestino(destNote, r);
+  const status = selo?.status ?? null;
+  const recDias = recDiasDe(auto, diarias);
 
   // Plain-language explanation — the market never sees the equations, only
   // what weighed for or against IN THE EXPERIENCE. Since 13/12/2026 the
@@ -1105,11 +1333,31 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
       kind: "negativo",
       text: `A viagem de carro dura cerca de ${tempoTxt}h porta a porta${auto.roadKm ? ` (${Math.round(auto.roadKm).toLocaleString("pt-BR")} km de estrada)` : ""} — vai causar cansaço, principalmente na volta.`,
     });
-  } else if (v1 < 0.45) {
-    reasons.push({
-      kind: "negativo",
-      text: `O deslocamento porta a porta é longo (cerca de ${tempoTxt}h), o que consome uma fatia grande de uma viagem curta.`,
-    });
+  }
+  // Recomendação de permanência (receita, 13/12/2026): quando a
+  // proporção aperta, o motivo NÃO é "o deslocamento é longo" — é
+  // "longo PARA POUCOS DIAS", com o mínimo e o ideal calculados desta
+  // rota. Três variantes, conforme o efeito no selo: caiu um degrau
+  // (rebaixado), o piso segurou a reserva, ou é só o aviso.
+  if (recDias) {
+    const trecho = fmtTempoTrecho(auto.tempo);
+    const diasTxt = (n: number) => `${n} ${n === 1 ? "dia" : "dias"}`;
+    if (selo?.rebaixado && destNote !== null) {
+      reasons.push({
+        kind: "negativo",
+        text: `Viagem longa para poucos dias: são cerca de ${trecho} de deslocamento por trecho. Para este destino, o mínimo recomendado é ${diasTxt(recDias.min)} e o ideal, ${recDias.ideal} — com ${diasTxt(diarias)}, boa parte da viagem fica no caminho. É só por isso que o selo cai um degrau: a nota do destino continua ${fmtNota1(destNote)}.`,
+      });
+    } else if (selo?.piso && destNote !== null) {
+      reasons.push({
+        kind: "negativo",
+        text: `Viagem longa para poucos dias: são cerca de ${trecho} de deslocamento por trecho. Para este destino, o mínimo recomendado é ${diasTxt(recDias.min)} e o ideal, ${recDias.ideal} — com ${diasTxt(diarias)}, boa parte da viagem fica no caminho. O selo não cai mais um degrau porque a nota do destino (${fmtNota1(destNote)}) segura a reserva.`,
+      });
+    } else {
+      reasons.push({
+        kind: "negativo",
+        text: `Dá para ir, mas a viagem rende mais com mais tempo: são cerca de ${trecho} de deslocamento por trecho, e o ideal para este destino é ficar pelo menos ${diasTxt(recDias.ideal)} (mínimo ${recDias.min}). Com ${diasTxt(diarias)} o selo não muda — fica o aviso para você decidir.`,
+      });
+    }
   }
   if (auto.hrec >= 5) {
     reasons.push({
@@ -1117,17 +1365,26 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
       text: `A recuperação depois da volta é curta para o esforço: pede cerca de ${auto.hrec.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h de descanso — quem volta para trabalhar no dia seguinte sente esse peso.`,
     });
   }
-  if (v5 <= 0.25 && auto.mode === "voo") {
+  if (v5cru <= 0.25 && auto.mode === "voo") {
     reasons.push({
       kind: "negativo",
       text: "O retorno é o maior peso contra: a volta tem fricção alta (escalas longas ou pernoite no caminho), e isso derruba o conjunto mesmo com o resto em ordem.",
     });
   }
   if (v3 < 0.45) {
-    reasons.push({
-      kind: "negativo",
-      text: "É um destino urbano e movimentado: mais deslocamentos por dia e menos sensação de descanso.",
-    });
+    // O motivo do ambiente segue o regime da motivação avaliada: na
+    // tranquilidade, o peso é o agito; na oferta, é a oferta enxuta.
+    if (ambienteRegime(motivation) === "oferta") {
+      reasons.push({
+        kind: "negativo",
+        text: "A oferta local para esta motivação é enxuta: é um destino menor, com menos opções de programas e serviços naquilo que você procura.",
+      });
+    } else if (ambienteRegime(motivation) === "tranquilidade") {
+      reasons.push({
+        kind: "negativo",
+        text: "É um destino urbano e movimentado: mais deslocamentos por dia e menos sensação de descanso.",
+      });
+    }
   }
   if (v7 < 0.5) {
     reasons.push({
@@ -1157,7 +1414,12 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
   if (status !== "APROVADO" && !reasons.some((r) => r.kind === "negativo")) {
     const parts: [number, string][] = [
       [v1, `o deslocamento porta a porta de cerca de ${tempoTxt}h pesa para uma viagem deste tamanho`],
-      [v3, "o destino é movimentado e pede deslocamentos todos os dias"],
+      [
+        v3,
+        ambienteRegime(motivation) === "oferta"
+          ? "a oferta local para esta motivação é limitada"
+          : "o destino é movimentado e pede deslocamentos todos os dias",
+      ],
       [v4, "a hospedagem da região tem avaliação mediana de quem já foi"],
       [v5, "o retorno é o trecho mais cansativo do roteiro"],
       [v6, `a recuperação depois da volta pede cerca de ${auto.hrec.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h`],
@@ -1173,7 +1435,7 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
       text: "No conjunto, deslocamento, hospedagem e retorno se equilibram bem para o seu perfil nesta viagem.",
     });
   }
-  return { v, fn, pd, cr, iamx, status, ip, reasons };
+  return { v, fn, pd, cr, iamx, status, destNote, ratio: r, rebaixado: selo?.rebaixado ?? false, recDias, ip, reasons };
 }
 
 // ---------------------------------------------------------------------------
@@ -1190,8 +1452,15 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
 // excelentes. A Nota do Destino mede só O LUGAR, sem o efeito do caminho:
 // entram apenas os fatores que são do próprio destino, com as MESMAS
 // derivações que o calcScore usa hoje —
-//   V3 (tranquilidade): v3Tranquilidade(pop, desloc) — a forma SUAVE
-//                    (pop/(pop+3) + desloc/4 com teto), da ficha;
+//   V3 (ambiente):   v3Ambiente(pop, desloc, motivação) — desde a
+//                    receita de 13/12/2026 (21h), a leitura depende da
+//                    motivação avaliada: tranquilidade (a forma SUAVE,
+//                    pop/(pop+3) + desloc/4 com teto) para
+//                    Descanso/Praia/Hotel/Aventura, OFERTA (pop/(pop+3))
+//                    para Cultura/Gastronomia e a média das duas para
+//                    Curtir a Região. Antes era sempre a tranquilidade —
+//                    e era assim que a metrópole boa de cultura tirava
+//                    3–4 "de destino" na própria vocação;
 //   V4 (hospedagem): nota/10, da ficha;
 //   V7 (motivação):  fit da motivação da pesquisa; quando a ficha não tem
 //                    fit para ela (ou não há pesquisa), o melhor fit do
@@ -1209,14 +1478,23 @@ function calcScore(d: DestData, auto: AutoResult, teto: number, motivation: stri
 // nenhum fit gravado) → null: o cliente vê "em coleta" e NENHUM insumo é
 // inventado. Escala 0–10 com uma casa decimal — a mesma escala das Notas
 // AXIS de hospedagem e de estabelecimento já exibidas no app.
-function calcDestNote(d: DestData, motivation: string | null): number | null {
+export function calcDestNote(d: DestData, motivation: string | null): number | null {
   if (d.pop === null || d.desloc === null || d.nota === null) return null;
   const fitVals = Object.values(d.fit).filter((x) => typeof x === "number" && Number.isFinite(x));
   if (fitVals.length === 0) return null;
-  const v3 = v3Tranquilidade(d.pop, d.desloc);
+  // A motivação que rege o V7 rege TAMBÉM o ambiente (receita de
+  // 13/12/2026): a pedida; sem pedida (ou pedida sem fit na ficha), a do
+  // melhor fit do destino — a vocação por fit, como sempre foi fora da
+  // busca. O V3 sai de v3Ambiente: tranquilidade, oferta ou meio-termo
+  // conforme essa motivação, a MESMA leitura do calcScore.
+  const motAval =
+    motivation !== null && d.fit[motivation] !== undefined
+      ? motivation
+      : MOTIVATION_ORDER.find((m) => d.fit[m] === Math.max(...fitVals)) ?? null;
+  const v3 = v3Ambiente(d.pop, d.desloc, motAval ?? "");
   const v4 = clamp01(d.nota / 10);
   const v7 = clamp01(
-    motivation !== null && d.fit[motivation] !== undefined ? d.fit[motivation] : Math.max(...fitVals),
+    motAval !== null && d.fit[motAval] !== undefined ? d.fit[motAval] : Math.max(...fitVals),
   );
   const v = [v3, v4, v7];
   const fn = v.reduce((a, b) => a + b, 0) / 3;
@@ -1698,9 +1976,39 @@ const tripResultSchema = z.object({
   // os três números rotulados. Null = reputação ainda em coleta.
   notaMercado: z.number().nullable(),
   // Nota do Destino (0–10): a nota do lugar, sem o efeito da viagem e sem
-  // depender da origem (calcDestNote). Null = insumo ainda em coleta.
+  // depender da origem (calcDestNote), calculada NA MOTIVAÇÃO AVALIADA
+  // deste resultado (motivacaoAvaliada). Null = insumo ainda em coleta.
   notaDestino: z.number().nullable(),
-  status: z.string(),
+  // VOCAÇÃO do destino (receita de 13/12/2026): a motivação em que ele é
+  // mais forte, com o desempate pela maior nota — derivada dos fits da
+  // ficha no servidor. Null = ficha sem nenhum fit gravado.
+  vocacao: z.object({ id: z.string(), label: z.string() }).nullable(),
+  // Motivações ADEQUADAS deste destino (fit ≥ 0,60, mínimo as 2
+  // maiores): o leque que o cliente oferece no modo destino.
+  motivacoesAdequadas: z.array(z.string()),
+  // A motivação em que ESTE resultado foi de fato avaliado (a nota do
+  // destino, a nota da viagem e o selo são todos dela): a vocação, nos
+  // extras e nas alternativas do modo destino; a intenção de quem busca,
+  // na exploração; a escolhida (adequada) ou a vocação (no
+  // redirecionamento), no destino em foco.
+  motivacaoAvaliada: z.string(),
+  // Rótulo "avaliado para {motivação}" do cartão: presente quando a
+  // motivação avaliada NÃO é a que a pessoa pediu nesta busca (vocação
+  // automática) — a transparência de em que régua o destino foi julgado.
+  avaliadoLabel: z.string().nullable(),
+  // Fora da vocação (só no destino em foco, quando a pessoa pede uma
+  // motivação inadequada para ele): NÃO há selo (status null) — há este
+  // bloco de redirecionamento, com o texto pronto e a nota da vocação.
+  redirect: z
+    .object({ text: z.string(), notaVocacao: z.number().nullable(), vocacaoLabel: z.string() })
+    .nullable(),
+  // Recomendação de permanência desta rota (mínimo/ideal em diárias)
+  // quando a razão deslocamento÷permanência aperta (r > 0,10).
+  recDias: z.object({ min: z.number(), ideal: z.number() }).nullable(),
+  // O SELO (APROVADO / ALERTA = aprovado com reserva / REJEITADO): nasce
+  // da Nota do Destino na motivação avaliada (seloDoDestino). Null no
+  // redirecionamento fora-da-vocação e quando a nota está em coleta.
+  status: z.string().nullable(),
   reasons: z.array(z.object({ kind: z.string(), text: z.string() })),
 });
 
@@ -8618,13 +8926,26 @@ export const Actions = {
       micros: z.array(z.object({ id: z.string(), label: z.string(), macro: z.string() })),
       motivations: z.array(z.object({ id: z.string(), label: z.string() })),
       destinations: z.array(
-        z.object({ id: z.string(), name: z.string(), micro: z.string(), img: z.string().nullable(), alt: z.string().nullable() }),
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          micro: z.string(),
+          img: z.string().nullable(),
+          alt: z.string().nullable(),
+          // Adequação (receita de 13/12/2026): a vocação do destino e as
+          // motivações adequadas dele, derivadas dos fits no servidor —
+          // o cliente usa para, com um destino casado na caixa, abrir o
+          // campo de motivação já na vocação e oferecer o leque certo.
+          vocacao: z.object({ id: z.string(), label: z.string() }).nullable(),
+          motivacoesAdequadas: z.array(z.string()),
+        }),
       ),
       ownerConfigured: z.boolean(),
     }),
     async handler(ctx) {
       const db = ctx.db<typeof schema>();
-      const dests = await db.select().from(schema.destinations).orderBy(asc(schema.destinations.name));
+      const rows = await db.select().from(schema.destinations).orderBy(asc(schema.destinations.name));
+      const dests = rows.map(destFromRow);
       const ownerHash = await getSetting(db, "owner_hash");
       return {
         origins: Object.entries(SEED.origins).map(([id, o]) => ({ id, nome: o.nome, lat: o.lat, lon: o.lon })),
@@ -8634,7 +8955,18 @@ export const Actions = {
           macro: SEED.microMacro[id] ?? "nordeste",
         })),
         motivations: Object.entries(SEED.motivations).map(([id, label]) => ({ id, label })),
-        destinations: dests.map((d) => ({ id: d.id, name: d.name, micro: d.micro, img: d.img, alt: d.alt })),
+        destinations: dests.map((d) => {
+          const voc = vocacaoDe(d);
+          return {
+            id: d.id,
+            name: d.nome,
+            micro: d.micro,
+            img: d.img,
+            alt: d.alt,
+            vocacao: voc ? { id: voc.id, label: voc.label } : null,
+            motivacoesAdequadas: adequadasDe(d),
+          };
+        }),
         ownerConfigured: ownerHash !== null,
       };
     },
@@ -8788,7 +9120,7 @@ export const Actions = {
 
   searchTrip: defineAction({
     description:
-      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the macroregion of the traveler's own origin (the 'macro' arg carries a macroregion id from older clients, or the sentinel 'origem' — the form has no macroregion box since 13/12/2026 — asking the server to derive the effective macroregion from the resolved origin coordinates). Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. People count (13/12/2026): 'people' (1–8, default 2) — in 'orcamento' mode the teto is the GROUP total and the budget signal compares group cost × group teto; the response carries people + custoGrupo per result. Notes are identical for any people count by construction. Definitive totals model (13/12/2026): the engine computes the GROUP total — road displacement once per vehicle (flight per person), lodging = median of the published rates within the traveler's chosen category × nights × 1 room (always the 2-person base; 3+ people get the notice to confirm the whole group's lodging with the hotel), food per person × people, and exactly ONE tour (the destination's highlight tour with a published price; vehicle price once, per-person price × people); per-person cost = group ÷ people. A component with no published price (lodging category or tour) stays out of the total, flagged, never invented. Records the search on the server for the owner.",
+      "Runs a trip search from the single destination box: a typed state/region returns every option of that state ranked by the AXIS score with the most viable verdict; a typed destination or hotel/pousada name (typos tolerated) goes straight there with that destination/house presented first; an empty box falls back to the macroregion of the traveler's own origin (the 'macro' arg carries a macroregion id from older clients, or the sentinel 'origem' — the form has no macroregion box since 13/12/2026 — asking the server to derive the effective macroregion from the resolved origin coordinates). Two search modes (13/12/2026): 'orcamento' (the traveler has a ceiling — it becomes the budget signal beside the seal, never part of the note) and 'destino' (no ceiling; the answer highlights the itemized total needed). The 'monte sua viagem' options (includeTours, foodMode) change only the cost, never the note. People count (13/12/2026): 'people' (1–8, default 2) — in 'orcamento' mode the teto is the GROUP total and the budget signal compares group cost × group teto; the response carries people + custoGrupo per result. Notes are identical for any people count by construction. Definitive totals model (13/12/2026): the engine computes the GROUP total — road displacement once per vehicle (flight per person), lodging = median of the published rates within the traveler's chosen category × nights × 1 room (always the 2-person base; 3+ people get the notice to confirm the whole group's lodging with the hotel), food per person × people, and exactly ONE tour (the destination's highlight tour with a published price; vehicle price once, per-person price × people); per-person cost = group ÷ people. A component with no published price (lodging category or tour) stays out of the total, flagged, never invented. Motivation adequation (owner recipe, 13/12/2026): every destination carries adequate motivations (fit ≥ 0.60, at least its top 2) and a vocation (top fit, ties broken by the highest Destination Note under the new equation); each result is evaluated at ITS motivation — extras and destination-mode alternatives at their vocation (labeled 'avaliado para …'), the focused destination at the traveler's chosen adequate motivation (defaulting to its vocation in the client), exploration at the traveler's intention — and an inadequate motivation asked for a focused destination returns no seal, only a redirection block with the vocation note. The seal itself is born from the Destination Note at the evaluated motivation (7.2/5.0 ruler), downgraded one step only when the displacement÷stay ratio reaches 0.20, floored at reserve for destinations ≥ 5.0, with a minimum/ideal stay recommendation in the reasons when the ratio tightens. Records the search on the server for the owner.",
     request: z.object({
       token: z.string().max(200).nullable(),
       originId: z.string().max(20).nullable(),
@@ -9230,6 +9562,55 @@ export const Actions = {
       }
       const microMatched = mode !== "geral";
 
+      // MOTIVAÇÃO AVALIADA de cada destino (receita aprovada em
+      // 13/12/2026, 21h): a motivação deixou de ser uma só para a busca
+      // inteira — cada destino é avaliado na motivação certa para ele:
+      //  · EXTRAS (fora do escopo, o "Ver todas as opções"): na VOCAÇÃO
+      //    de cada destino — é o catálogo se apresentando pelo que cada
+      //    lugar tem de melhor, com o rótulo "avaliado para {vocação}";
+      //  · MODO DESTINO/CASA (há um destino em foco): o EM FOCO é
+      //    avaliado na motivação que a pessoa escolheu — o cliente abre
+      //    o campo já na vocação dele e oferece as adequadas; se a
+      //    escolhida for INADEQUADA para ele, não há selo: a avaliação
+      //    mostrada é a da vocação e o cartão ganha o bloco de
+      //    redirecionamento. Os DEMAIS destinos do escopo são
+      //    alternativas de comparação: cada um na sua vocação;
+      //  · EXPLORAÇÃO (região/geral/localidade): a motivação é a
+      //    INTENÇÃO de quem busca ("quero praia — onde?") e vale para
+      //    todo o escopo, como sempre foi.
+      const destModeFocus = (mode === "destino" || mode === "hotel") && focusDest ? focusDest : null;
+      const avaliacaoDe = (d: DestData, inScope: boolean): { mot: string; redirect: boolean } => {
+        const voc = vocacaoDe(d);
+        if (!inScope) return { mot: voc?.id ?? args.motivation, redirect: false };
+        if (destModeFocus) {
+          if (d.id === destModeFocus.id) {
+            if (adequadasDe(d).includes(args.motivation)) {
+              return { mot: args.motivation, redirect: false };
+            }
+            return { mot: voc?.id ?? args.motivation, redirect: true };
+          }
+          return { mot: voc?.id ?? args.motivation, redirect: false };
+        }
+        return { mot: args.motivation, redirect: false };
+      };
+      // Bloco de redirecionamento (fora da vocação): o texto pronto, no
+      // padrão dos textos da simulação aprovada — sem nota-veredito do
+      // combo pedido, com a nota da vocação ao lado.
+      const redirectFor = (
+        d: DestData,
+        notaVocacao: number | null,
+      ): { text: string; notaVocacao: number | null; vocacaoLabel: string } | null => {
+        const voc = vocacaoDe(d);
+        if (!voc) return null;
+        const pedida = motivationShort(args.motivation);
+        const notaTxt = notaVocacao !== null ? fmtNota1(notaVocacao) : "em coleta";
+        return {
+          text: `${d.nome} não é destino de ${pedida} — o forte dele é outra coisa. Na vocação dele (${motivationShort(voc.id)}), a Nota do Destino é ${notaTxt}. A avaliação de ${pedida} não se aplica a ele — quer ${pedida} de verdade? Veja os destinos de ${pedida} que aparecem nesta busca, a partir da sua origem.`,
+          notaVocacao,
+          vocacaoLabel: voc.label,
+        };
+      };
+
       const ranked = scopeDests
         .map((d) => {
           const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption, costOptsFor(d.id));
@@ -9237,8 +9618,9 @@ export const Actions = {
           // digitado é o total do grupo) — a semântica interna do ip fica
           // a de sempre; e, desde 13/12/2026, o orçamento nem entra na
           // nota: ele só alimenta o sinal ao lado do selo.
-          const score = calcScore(d, auto, tetoEff / people, args.motivation);
-          return { d, auto, score, inScope: true };
+          const av = avaliacaoDe(d, true);
+          const score = calcScore(d, auto, tetoEff / people, av.mot, args.diarias);
+          return { d, auto, score, inScope: true, motAval: av.mot, redirect: av.redirect };
         })
         .sort((a, b) => b.score.iamx - a.score.iamx);
 
@@ -9272,8 +9654,9 @@ export const Actions = {
         .filter((d) => !scopeDests.some((s) => s.id === d.id))
         .map((d) => {
           const auto = autoCalc(d, origin, args.diarias, args.transport, args.evRange, args.evConsumption, costOptsFor(d.id));
-          const score = calcScore(d, auto, tetoEff / people, args.motivation);
-          return { d, auto, score, inScope: false };
+          const av = avaliacaoDe(d, false);
+          const score = calcScore(d, auto, tetoEff / people, av.mot, args.diarias);
+          return { d, auto, score, inScope: false, motAval: av.mot, redirect: av.redirect };
         })
         .sort((a, b) => b.score.iamx - a.score.iamx);
       const allScored = [...scored, ...extraScored];
@@ -9319,7 +9702,10 @@ export const Actions = {
         focusHotelId,
         focusLabel,
         bestId: best?.d.id ?? null,
-        results: allScored.map(({ d, auto, score, inScope }) => ({
+        results: allScored.map(({ d, auto, score, inScope, motAval, redirect }) => {
+          const voc = vocacaoDe(d);
+          const redirectBlock = redirect ? redirectFor(d, score.destNote) : null;
+          return {
           destId: d.id,
           name: d.nome,
           micro: d.micro,
@@ -9360,10 +9746,28 @@ export const Actions = {
               : null,
           iamx: Math.round(score.iamx * 1000) / 1000,
           notaMercado: d.nota,
-          notaDestino: calcDestNote(d, args.motivation),
-          status: score.status,
+          // A Nota do Destino DESTA avaliação: na motivação avaliada
+          // (motAval) — no redirecionamento, é a nota da vocação, que é
+          // a que o bloco anuncia. É o mesmo número que o calcScore
+          // usou para o selo (score.destNote).
+          notaDestino: score.destNote,
+          // Adequação deste destino (receita): vocação, leque de
+          // adequadas e a motivação em que ele foi avaliado aqui.
+          vocacao: voc ? { id: voc.id, label: voc.label } : null,
+          motivacoesAdequadas: adequadasDe(d),
+          motivacaoAvaliada: motAval,
+          // "Avaliado para {motivação}" — só quando a avaliação não é a
+          // intenção que a pessoa digitou nesta busca (vocação
+          // automática dos extras e das alternativas do modo destino).
+          avaliadoLabel: motAval !== args.motivation ? motivationLabel(motAval) : null,
+          redirect: redirectBlock,
+          recDias: score.recDias,
+          // Fora da vocação não há selo — o cartão mostra o bloco de
+          // redirecionamento no lugar da pílula.
+          status: redirect ? null : score.status,
           reasons: score.reasons,
-        })),
+          };
+        }),
       };
     },
   }),
