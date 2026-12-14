@@ -11129,6 +11129,18 @@ export const Actions = {
           site: z.string().nullable(),
           whats: z.string().nullable(),
           tel: z.string().nullable(),
+          sugestoes: z.array(
+            z.object({
+              id: z.number(),
+              nome: z.string(),
+              custo: z.number(),
+              custoPessoa: z.number(),
+              subtitle: z.string(),
+              site: z.string().nullable(),
+              whats: z.string().nullable(),
+              tel: z.string().nullable(),
+            }),
+          ),
         }),
       ),
       tourPool: z.array(tourSchema),
@@ -11383,6 +11395,83 @@ export const Actions = {
               return dentro.length > 0 ? dentro : tourPool;
             })();
 
+      // RECOMENDAÇÕES DINÂMICAS ACIMA DO PERFIL (decisão de Adelci,
+      // 14/12/2026): quando o turno cai numa casa/passeio SEM preço
+      // publicado (custo null) — ou o turno de passeio fica livre por
+      // falta de opção — o roteiro não fica mudo: ele MOSTRA as
+      // alternativas precificadas logo acima da faixa do perfil, com o
+      // preço calculado, para a pessoa ESCOLHER se quiser gastar mais.
+      // São as fichas com preço por pessoa computável ACIMA do teto do
+      // perfil (justo as que o filtro tirou da rotação automática),
+      // ordenadas pelo preço por pessoa mais próximo do teto, até 3 por
+      // tipo. O custo enviado é o do GRUPO, na mesma base do item
+      // (ticket/preço × pessoas; passeio por veículo entra pelo valor
+      // do veículo) — o cliente aplica a troca com esse custo PRONTO,
+      // sem recalcular dos campos brutos da ficha (a troca manual pelos
+      // pools não converte moeda estrangeira; aqui a conversão pela
+      // cotação do dia já vai embutida). Premium não tem teto: as
+      // listas nascem vazias e nada muda. Os pools devolvidos na
+      // resposta (troca manual) seguem completos.
+      interface Sugestao {
+        id: number;
+        nome: string;
+        custo: number;
+        custoPessoa: number;
+        subtitle: string;
+        site: string | null;
+        whats: string | null;
+        tel: string | null;
+      }
+      const round2 = (v: number) => Math.round(v * 100) / 100;
+      let restSugestoes: Sugestao[] = [];
+      let restSugestoesFx = false;
+      let tourSugestoes: Sugestao[] = [];
+      let tourSugestoesFx = false;
+      if (tetoTicketPerfil !== null) {
+        const teto = tetoTicketPerfil;
+        const restsAcima = restaurantPool
+          .map((r) => ({ r, pr: precoEmReais(r.ticket, r.ticketExt, moedaDoDestino) }))
+          .filter((x) => x.pr.valor !== null && x.pr.valor > teto)
+          .sort((a, b) => (a.pr.valor as number) - (b.pr.valor as number))
+          .slice(0, 3);
+        restSugestoesFx = restsAcima.some((x) => x.pr.convertido);
+        restSugestoes = restsAcima.map(({ r, pr }) => {
+          const tk = pr.valor as number;
+          return {
+            id: r.id,
+            nome: r.name,
+            custo: round2(tk * args.people),
+            custoPessoa: round2(tk),
+            subtitle:
+              r.menu.length > 0
+                ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`
+                : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
+            site: r.site,
+            whats: r.whats,
+            tel: r.tel,
+          };
+        });
+        const toursAcima = tourPool
+          .map((t) => ({ t, pp: precoPessoaTour(t), pr: precoEmReais(t.preco, t.precoExt, moedaDoDestino) }))
+          .filter((x) => x.pp !== null && x.pp > teto)
+          .sort((a, b) => (a.pp as number) - (b.pp as number))
+          .slice(0, 3);
+        tourSugestoesFx = toursAcima.some((x) => x.pr.convertido);
+        tourSugestoes = toursAcima.map(({ t, pp, pr }) => {
+          const base = pr.valor as number;
+          return {
+            id: t.id,
+            nome: t.name,
+            custo: t.precoTipo === "veiculo" ? base : round2(base * args.people),
+            custoPessoa: round2(pp as number),
+            subtitle: [t.duracao, t.horarioSaida].filter(Boolean).join(" · ") || "Horário a combinar com a operadora",
+            site: t.site,
+            whats: t.whats,
+            tel: t.tel,
+          };
+        });
+      }
+
       const notes: string[] = [
         "Roteiro é uma sugestão editável, não uma promessa: troque ou remova itens, e confirme preço e disponibilidade no contato direto de cada casa.",
         `Custos estimados para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}: hospedagem por diária do quarto, passeios pelo preço publicado (por pessoa ou por veículo, como indicado) e restaurantes pelo ticket médio cadastrado. Transporte até o destino e gastos pessoais não entram.`,
@@ -11430,6 +11519,7 @@ export const Actions = {
         site: string | null;
         whats: string | null;
         tel: string | null;
+        sugestoes: Sugestao[];
       }
       const items: Item[] = [];
       let tourIdx = 0;
@@ -11488,6 +11578,10 @@ export const Actions = {
       const tourItem = (day: number, slot: string): Item => {
         const t = nextTour(slot);
         if (!t) {
+          // Turno de passeio livre por falta de opção: carrega as
+          // recomendações acima do perfil (quando existem), para a
+          // pessoa poder escolher um passeio mesmo assim.
+          if (tourSugestoes.length > 0 && tourSugestoesFx) usouConversaoFx = true;
           return {
             id: `d${day}-${slot}`,
             day,
@@ -11502,6 +11596,7 @@ export const Actions = {
             site: null,
             whats: null,
             tel: null,
+            sugestoes: tourSugestoes,
           };
         }
         const precoTourRes = precoEmReais(t.preco, t.precoExt, moedaDoDestino);
@@ -11509,6 +11604,10 @@ export const Actions = {
         const precoTour = precoTourRes.valor;
         const cost =
           precoTour === null ? null : t.precoTipo === "veiculo" ? precoTour : Math.round(precoTour * args.people * 100) / 100;
+        // Passeio sem preço publicado no turno: as recomendações acima
+        // do perfil acompanham o item (decisão de Adelci, 14/12/2026).
+        const sugestoesTour = cost === null ? tourSugestoes : [];
+        if (sugestoesTour.length > 0 && tourSugestoesFx) usouConversaoFx = true;
         return {
           id: `d${day}-${slot}`,
           day,
@@ -11521,6 +11620,7 @@ export const Actions = {
           site: t.site,
           whats: t.whats,
           tel: t.tel,
+          sugestoes: sugestoesTour,
         };
       };
       const restItem = (day: number, slot: string, label: string): Item => {
@@ -11538,8 +11638,18 @@ export const Actions = {
             site: null,
             whats: null,
             tel: null,
+            sugestoes: [],
           };
         }
+        const prRest = precoEmReais(r.ticket, r.ticketExt, moedaDoDestino);
+        if (prRest.convertido) usouConversaoFx = true;
+        const cost = prRest.valor === null ? null : Math.round(prRest.valor * args.people * 100) / 100;
+        // Casa sem preço publicado no turno: as recomendações acima do
+        // perfil acompanham o item (decisão de Adelci, 14/12/2026) —
+        // ex.: o jantar Intermediário em Buenos Aires mostra o Don
+        // Julio como escolha tocável em vez de ele simplesmente sumir.
+        const sugestoesRest = cost === null ? restSugestoes : [];
+        if (sugestoesRest.length > 0 && restSugestoesFx) usouConversaoFx = true;
         return {
           id: `d${day}-${slot}`,
           day,
@@ -11551,10 +11661,11 @@ export const Actions = {
             r.menu.length > 0
               ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`
               : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
-          cost: (() => { const pr = precoEmReais(r.ticket, r.ticketExt, moedaDoDestino); if (pr.convertido) usouConversaoFx = true; const tk = pr.valor; return tk === null ? null : Math.round(tk * args.people * 100) / 100; })(),
+          cost,
           site: r.site,
           whats: r.whats,
           tel: r.tel,
+          sugestoes: sugestoesRest,
         };
       };
       const freeItem = (day: number, slot: string, title: string, subtitle: string): Item => ({
@@ -11569,6 +11680,7 @@ export const Actions = {
         site: null,
         whats: null,
         tel: null,
+        sugestoes: [],
       });
 
       for (let day = 1; day <= args.nights; day += 1) {
