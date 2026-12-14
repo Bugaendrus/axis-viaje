@@ -1761,8 +1761,14 @@ function SearchSection({
             )}
           </div>
           <p className="mb-3 text-sm text-[var(--dim)]">
-            Todos os destinos da base, sem precisar pesquisar antes: no <strong className="text-[var(--text)]">Nacional (Brasil)</strong>, em abas por estado; no{" "}
-            <strong className="text-[var(--text)]">Internacional</strong>, em abas por país. Toque num destino e ele entra na pesquisa acima — aí você vê as três notas dele para a sua viagem.
+            {showCatalogHome ? (
+              <>
+                Todos os destinos da base, sem precisar pesquisar antes: no <strong className="text-[var(--text)]">Nacional (Brasil)</strong>, em abas por estado; no{" "}
+                <strong className="text-[var(--text)]">Internacional</strong>, em abas por país. Toque num destino e ele entra na pesquisa acima — aí você vê as três notas dele para a sua viagem.
+              </>
+            ) : (
+              "Todos os destinos do catálogo, por estado e por país, para comparar e pesquisar outro destino."
+            )}
           </p>
           {!showCatalogHome ? (
             <GhostButton onClick={() => setShowCatalogHome(true)} aria-expanded={false}>
@@ -1998,18 +2004,11 @@ function SearchSection({
                 <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[#0B1D33] p-4">
                   <h4 className="font-display text-lg font-semibold text-[var(--accent-2)]">Explore outros destinos</h4>
                   <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
-                    Todos os destinos, agrupados por estado — toque num estado para abrir.
+                    Todos os destinos do catálogo, por estado e por país, para comparar e pesquisar outro destino.
                   </p>
                   <GhostButton onClick={() => setShowAllOptions(true)} aria-expanded={false}>
                     Ver todas as opções ({orderedResults?.length ?? 0} destinos — Brasil em abas por estado, Internacional por país)
                   </GhostButton>
-                  <p className="mt-3 text-sm text-[var(--dim)]">
-                    Nas duas áreas, cada grupo vira uma aba, na ordem da melhor Nota AXIS dele nesta pesquisa
-                    {mainGroup
-                      ? `; o grupo do destino em destaque — ${mainGroup} — vem primeiro na área dele`
-                      : ""}
-                    . Você abre uma aba de cada vez — nada de uma fila única com tudo.
-                  </p>
                 </div>
               )}
             </div>
@@ -2024,6 +2023,11 @@ function SearchSection({
               <p className="mb-2 text-sm text-[var(--dim)]">
                 Duas áreas: no <strong className="text-[var(--text)]">Brasil</strong>, os destinos se agrupam por estado; no{" "}
                 <strong className="text-[var(--text)]">Internacional</strong>, por país. Toque numa área e num grupo para abrir.
+                Cada grupo vira uma aba, na ordem da melhor Nota AXIS dele nesta pesquisa
+                {mainGroup
+                  ? `; o grupo do destino em destaque — ${mainGroup} — vem primeiro na área dele`
+                  : ""}
+                . Você abre uma aba de cada vez — nada de uma fila única com tudo.
               </p>
               {/* Mesmo ajuste do painel inicial (14/12/2026): lista em
                   área de rolagem própria com altura máxima, cabeçalho e
@@ -2127,6 +2131,7 @@ function SearchSection({
             count={hotels.data ? hotels.data.hotels.length : undefined}
             defaultOpen={false}
             resetKey={selectedDest}
+            hint="As hospedagens do destino, da melhor nota para a menor, com reserva direta na casa."
           >
             {selected && (
               <p className="mb-4 text-sm text-[var(--dim)]">
@@ -2475,6 +2480,11 @@ function ChargingStationsSection({
           </button>
         )}
       </div>
+      {!open && (
+        <p className="px-4 py-3 text-sm text-[var(--dim)]">
+          Postos de recarga para carro elétrico perto de você, no caminho ou num endereço.
+        </p>
+      )}
       {open && (
         <div className="max-h-[62vh] overflow-y-auto px-4 py-3">
           {data === null ? (
@@ -2593,6 +2603,11 @@ function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
           </button>
         )}
       </div>
+      {!open && (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Postos de recarga para carro elétrico perto de você, no caminho ou num endereço.
+        </p>
+      )}
       {open && (
         <div className="mt-3 max-h-[62vh] overflow-y-auto pr-1">
           {!isGps && refLabel && (
@@ -3132,15 +3147,17 @@ function CityPage({
 
       {tab === "hospedagem" && (
         <section role="tabpanel" aria-label={`Hospedagem em ${result.name}`} className="mt-5">
-          {/* Aba escolhida de propósito: a lista nasce aberta, mas em
-              área de rolagem própria (62vh) com Fechar no cabeçalho e no
-              fim — fechar recolhe para o cabeçalho dentro da aba
-              (padrão de 14/12/2026). */}
+          {/* Aba escolhida de propósito, mas a lista nasce RECOLHIDA
+              dentro da aba (regra geral de 14/12/2026 20:29 — toda
+              área recolhe, com barra dourada e a linha explicativa);
+              aberta, rola em área própria (62vh) com Fechar no
+              cabeçalho e no fim. */}
           <CollapsibleListSection
             title={`Hospedagem em ${result.name}`}
             count={hotels.data ? hotelList.length : undefined}
-            defaultOpen={true}
+            defaultOpen={false}
             resetKey={result.destId}
+            hint="As hospedagens do destino, da melhor nota para a menor, com reserva direta na casa."
           >
             <p className="mb-4 text-sm text-[var(--dim)]">
               Estabelecimentos de {result.name}, ranqueados pela Nota AXIS. Toque no nome de uma casa para abrir o detalhe dela: informações completas, fotos reais verificadas (ou o aviso de coleta pendente) e reserva direta com a casa, sem intermediário.
@@ -3208,7 +3225,7 @@ function CityPage({
             setTicketBand={setTicketBand}
             token={token}
             onGoNow={onGoNow}
-            defaultOpen
+            defaultOpen={false}
           />
         </section>
       )}
@@ -3222,7 +3239,7 @@ function CityPage({
             ticketBand={ticketBand}
             token={token}
             onGoNow={onGoNow}
-            defaultOpen
+            defaultOpen={false}
           />
         </section>
       )}
@@ -4358,17 +4375,20 @@ function RouteSection({
             )}
             {/* Passo a passo recolhível (padrão de 14/12/2026): a lista
                 de instruções pode passar de 40 itens numa rota longa —
-                nasce aberta (a pessoa acabou de traçar a rota), em área
-                limitada com rolagem própria e "Fechar ✕" no cabeçalho e
-                no fim. Rota nova reabre a lista (resetKey). O destaque
-                do passo atual na navegação é só visual — nada de estado
-                mora dentro da lista. */}
+                nasce RECOLHIDA (regra geral de 14/12/2026 20:29 — toda
+                área recolhe, com a linha explicativa no cabeçalho);
+                aberta, fica em área limitada com rolagem própria e
+                "Fechar ✕" no cabeçalho e no fim. Rota nova volta a
+                nascer recolhida (resetKey). O destaque do passo atual
+                na navegação é só visual — nada de estado mora dentro
+                da lista. */}
             <CollapsibleListSection
               className="mt-4"
               title="Passo a passo da rota"
               count={data.steps.length}
-              defaultOpen={true}
+              defaultOpen={false}
               resetKey={`${data.originLabel}->${data.destLabel}:${data.distanceKm ?? ""}`}
+              hint="As instruções da rota, virada a virada, até chegar ao destino."
             >
             <ol className="space-y-2">
               {data.steps.map((s, i) => (
@@ -4491,14 +4511,16 @@ function AirportSection({
   const [detected, setDetected] = useState<string | null>(null);
   const [userPos, setUserPos] = useState<{ lat: number; lon: number } | null>(null);
   const [category, setCategory] = useState<string | null>(null);
-  // Lista de lugares recolhível (padrão de 14/12/2026): nasce aberta
-  // quando a categoria é pedida, em área limitada com rolagem própria
-  // e "Fechar ✕" no cabeçalho e no fim; trocar de categoria ou de
-  // aeroporto reabre a lista.
-  const [resultsOpen, setResultsOpen] = useState(true);
-  useEffect(() => {
-    setResultsOpen(true);
-  }, [category, hubIata]);
+  // Seção inteira recolhível (regra geral de 14/12/2026 20:29 — toda
+  // área recolhe): a seção nasce FECHADA atrás da barra dourada
+  // "Aeroporto", com a linha explicativa; o atalho externo (pick do
+  // "Ir agora") abre a seção, para o toque não cair numa área fechada.
+  const [sectionOpen, setSectionOpen] = useState(false);
+  // Lista de lugares recolhível (padrão de 14/12/2026): nasce FECHADA
+  // também — mesmo depois de tocar numa categoria, a lista espera o
+  // toque no cabeçalho dela; aberta, fica em área limitada com
+  // rolagem própria e "Fechar ✕" no cabeçalho e no fim.
+  const [resultsOpen, setResultsOpen] = useState(false);
   const hub = AIRPORT_HUBS.find((h) => h.iata === hubIata) ?? AIRPORT_HUBS[0];
 
   const search = useMutation({
@@ -4553,11 +4575,18 @@ function AirportSection({
     const fallback = AIRPORT_HUBS.find((h) => h.iata === hubIata) ?? AIRPORT_HUBS[0];
     const target = (pick.iata ? AIRPORT_HUBS.find((h) => h.iata === pick.iata) : undefined) ?? fallback;
     if (!target) return;
+    // Atalho externo: a pessoa tocou num cartão de aeroporto fora
+    // daqui — a seção ABRE (e a lista também, quando veio categoria),
+    // senão o toque cairia numa barra fechada, sem mostrar nada.
+    setSectionOpen(true);
     if (pick.iata) {
       setHubIata(target.iata);
       setDetected(null);
     }
-    if (pick.category) runCategory(target, pick.category);
+    if (pick.category) {
+      setResultsOpen(true);
+      runCategory(target, pick.category);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pick]);
 
@@ -4568,10 +4597,44 @@ function AirportSection({
 
   return (
     <section className="mb-12">
-      <SectionTitle sub="Escolha o aeroporto e o que você procura: a Axis Viaje mostra as opções aqui dentro e traça a rota no mapa do app.">
-        Dentro do aeroporto
-      </SectionTitle>
-      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      {/* Barra dourada da seção (regra geral de 14/12/2026 20:29 —
+          toda área recolhe): mesmo visual do CollapsibleListSection
+          (título + seta + filete dourado + "Fechar ✕" quando aberta),
+          com a linha explicativa visível no estado recolhido. O
+          conteúdo (seletor, categorias, resultados e o rodapé) só
+          monta quando a seção abre — todo o estado mora neste
+          componente, então fechar e reabrir não perde nada. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setSectionOpen((value) => !value)}
+          aria-expanded={sectionOpen}
+          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+        >
+          <span className="font-display text-2xl font-semibold text-[var(--text)]">
+            Aeroporto{sectionOpen ? "" : " — toque para ver"}
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
+            {sectionOpen ? "▴" : "▾"}
+          </span>
+        </button>
+        {sectionOpen && (
+          <GhostButton onClick={() => setSectionOpen(false)} aria-expanded={true}>
+            Fechar ✕
+          </GhostButton>
+        )}
+      </div>
+      {!sectionOpen && (
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Orientações de embarque e desembarque e lugares para comer, esperar e resolver imprevistos dentro do aeroporto.
+        </p>
+      )}
+      <div className="mt-3 h-px w-16 bg-[var(--accent)]" />
+      {sectionOpen && (
+      <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <p className="mb-4 text-sm text-[var(--dim)]">
+          Escolha o aeroporto e o que você procura: a Axis Viaje mostra as opções aqui dentro e traça a rota no mapa do app.
+        </p>
         <Field label="Aeroporto">
           <select
             className={inputCls}
@@ -4672,7 +4735,11 @@ function AirportSection({
             Portões e salas mudam: confirme o seu portão no cartão de embarque e nos painéis do aeroporto.
           </p>
         </div>
+        <div className="mt-4 text-center">
+          <GhostButton onClick={() => setSectionOpen(false)}>Fechar ✕</GhostButton>
+        </div>
       </div>
+      )}
     </section>
   );
 }
