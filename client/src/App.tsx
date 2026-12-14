@@ -731,6 +731,23 @@ function SearchSection({
     origin: EvOriginArgs | null;
   }>({ nights: 4, motivation: "descanso", teto: 6000, mode: "orcamento", includeTours: true, foodMode: "restaurantes", people: 2, tetoPessoa: 3000, origin: null });
   const [pinHotelId, setPinHotelId] = useState<number | null>(null);
+  // Resumo da ÚLTIMA pesquisa concluída (regra geral de áreas
+  // recolhidas, 14/12/2026): com resultado na tela, a área da pesquisa
+  // (origem + formulário) recolhe para uma barrinha montada com estes
+  // valores — os EFETIVAMENTE pesquisados, fotografados no onSuccess da
+  // busca, nunca os campos ainda sendo editados.
+  const [searchedSummary, setSearchedSummary] = useState<{
+    originLabel: string;
+    destLabel: string;
+    people: number;
+    nights: number;
+    profile: string;
+  } | null>(null);
+  // A pessoa tocou na barrinha para alterar a pesquisa: o formulário
+  // reabre inteiro, com todos os valores preservados — a área nunca é
+  // desmontada, só fica oculta (keepMounted). Nova pesquisa concluída
+  // volta a recolher (o onSuccess zera esta flag).
+  const [searchFormOpen, setSearchFormOpen] = useState(false);
   const [searchInfo, setSearchInfo] = useState<{
     mode: "regiao" | "destino" | "hotel" | "localidade" | "geral";
     scopeLabel: string | null;
@@ -992,6 +1009,22 @@ function SearchSection({
         tetoPessoa: budgetMode === "destino" ? 0 : (Number(teto) || 6000) / (Number(people) || 2),
         origin: originArgs,
       });
+      // Regra geral de áreas recolhidas (14/12/2026): pesquisa
+      // concluída recolhe a área da pesquisa para a barrinha-resumo.
+      // A flag de reabertura manual zera e o resumo fotografa os
+      // valores EFETIVAMENTE pesquisados: a origem enviada ao
+      // searchTrip, o destino/escopo resolvido pelo servidor (a casa
+      // ou o destino pedido; sem destino, o escopo/região avaliado),
+      // pessoas, diárias e o perfil enviado.
+      setSearchFormOpen(false);
+      setSearchedSummary({
+        originLabel: originArgs.originLabel,
+        destLabel:
+          res.focusLabel ?? res.scopeLabel ?? (microText.trim() || "destinos da região da origem"),
+        people: Number(people) || 2,
+        nights: Number(diarias) || 4,
+        profile,
+      });
       // The house the client named in the box comes first in the leque.
       setPinHotelId(res.focusHotelId);
       const focus =
@@ -1148,6 +1181,10 @@ function SearchSection({
     setMicroText(name);
     setPickedDestText(name);
     setDestMode("destino");
+    // Destino carregado na caixa: o formulário precisa estar ABERTO
+    // para a pessoa ver a caixa preenchida e apertar Pesquisar (regra
+    // geral de áreas recolhidas, 14/12/2026).
+    setSearchFormOpen(true);
     // Adequação (13/12/2026): destino escolhido explicitamente abre a
     // busca já avaliado na VOCAÇÃO dele — é o padrão do modo destino.
     const picked = catalogDestinations.find((d) => d.name === name);
@@ -1221,6 +1258,9 @@ function SearchSection({
     setDestMode("destino");
     if (d?.vocacao) setMotivation(d.vocacao.id);
     setShowAllOptions(false);
+    // Idem ao painel inicial: destino carregado na caixa reabre o
+    // formulário (regra geral de áreas recolhidas, 14/12/2026).
+    setSearchFormOpen(true);
     window.setTimeout(
       () => searchFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
       80,
@@ -1239,11 +1279,57 @@ function SearchSection({
     />
   );
 
+  // Reabrir a área da pesquisa a partir da barrinha-resumo: todos os
+  // valores continuam nos estados (a área só estava oculta), então a
+  // pessoa altera só o que quiser e pesquisa de novo.
+  const openSearchForm = () => {
+    setSearchFormOpen(true);
+    window.setTimeout(
+      () => searchFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      80,
+    );
+  };
+  // Regra geral de áreas recolhidas (14/12/2026): com resultado na tela
+  // e nenhuma edição em curso, a área da pesquisa fica recolhida na
+  // barrinha. Pesquisa em andamento (isPending) ou com erro mantém o
+  // formulário aberto — a pessoa precisa ver o que corrigir.
+  const searchAreaCollapsed =
+    results !== null && searchedSummary !== null && !searchFormOpen && !search.isPending && !error;
+  const searchSummaryProfile = searchedSummary
+    ? (PROFILES.find((p) => p.id === searchedSummary.profile)?.label.split(" — ")[0] ??
+      searchedSummary.profile)
+    : null;
+  const searchSummaryText = searchedSummary
+    ? `${searchedSummary.originLabel} → ${searchedSummary.destLabel} · ${searchedSummary.people} ${searchedSummary.people === 1 ? "pessoa" : "pessoas"} · ${searchedSummary.nights} ${searchedSummary.nights === 1 ? "diária" : "diárias"} · ${searchSummaryProfile}`
+    : null;
+
   return (
     <section className="mb-12">
       <SectionTitle sub="Uma caixa só para dizer para onde você quer ir, de dois jeitos: se você só sabe o estado ou a região, mostramos todas as opções de lá; se já sabe a localidade — ou já tem um hotel ou pousada em mente —, digite na mesma caixa e vamos direto para lá, com o que você procurou em primeiro lugar.">
         Pesquisar a viagem
       </SectionTitle>
+
+      {searchAreaCollapsed && searchSummaryText && (
+        <button
+          type="button"
+          onClick={openSearchForm}
+          aria-expanded={false}
+          aria-label={`Pesquisa atual: ${searchSummaryText}. Toque para alterar a pesquisa.`}
+          className="mb-5 flex w-full items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] px-4 py-3 text-left"
+        >
+          <span className="min-w-0 text-sm">
+            <span className="font-medium">{searchSummaryText}</span>{" "}
+            <span className="text-[var(--dim)]">— toque para alterar a pesquisa</span>
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">▾</span>
+        </button>
+      )}
+
+      {/* Área da pesquisa (origem + formulário): NUNCA desmonta — com
+          a barrinha-resumo na tela ela só fica oculta (keepMounted),
+          para nenhum valor, sugestão ou estado local se perder ao
+          recolher e reabrir. */}
+      <div className={searchAreaCollapsed ? "hidden" : undefined}>
 
       <div className="mb-5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <p className="mb-2 text-sm font-medium">De onde você sai?</p>
@@ -1598,6 +1684,7 @@ function SearchSection({
           </GoldButton>
         </div>
       </form>
+      </div>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
 
       {/* Painel inicial "Explore outros destinos" (correção de
