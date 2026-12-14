@@ -11036,17 +11036,39 @@ export const Actions = {
 
       const hotelRows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, args.destId));
       const hotelsRanked = hotelRows
-        .map((h) => ({ h, notaAxis: notaHotel(h, args.profile).notaAxis }))
+        // band = a faixa que o RESTANTE do sistema atribui à casa:
+        // notaHotel devolve priceBand(diaria numérica) — a mesma regra
+        // da busca (mediana das diárias dentro da categoria, em
+        // searchTrip) e do aviso de perfil dos cartões. Nenhuma régua
+        // nova é inventada aqui.
+        .map((h) => {
+          const s = notaHotel(h, args.profile);
+          return { h, notaAxis: s.notaAxis, band: s.band };
+        })
         // Houses "em coleta" (notaAxis null) go last (R2).
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
+      const diariaComputavel = (x: (typeof hotelsRanked)[number]) =>
+        (x.h.diaria ?? precoDeExt(x.h.diariaExt)) !== null;
       const chosenHotel =
+        // 0) A escolha explícita de quem pesquisou fica acima de tudo.
         hotelsRanked.find((x) => x.h.id === args.hotelId) ??
-        // Sem escolha explícita, prefere a casa mais bem ranqueada COM
-        // diária computável em R$: a de maior nota pode ter diária só em
-        // moeda estrangeira (Buenos Aires: Four Seasons, "US$ 865") e o
-        // roteiro mostraria total R$ 0 mesmo havendo diárias em R$
-        // publicadas no destino.
-        hotelsRanked.find((x) => (x.h.diaria ?? precoDeExt(x.h.diariaExt)) !== null) ??
+        // 1) Dentro da faixa do perfil pedido E com diária computável
+        //    em R$: é a casa que conversa com a hospedagem que a BUSCA
+        //    calculou (mediana da mesma faixa). Sem esta etapa, o
+        //    roteiro de Buenos Aires com perfil Intermediário escolhia
+        //    o Up Barrio Norte (R$ 231, faixa Econômica) enquanto a
+        //    busca mostrava R$ 264 (Grand King, Intermediária).
+        hotelsRanked.find((x) => x.band === band && diariaComputavel(x)) ??
+        // 2) Dentro da faixa, mesmo sem diária computável em R$.
+        hotelsRanked.find((x) => x.band === band) ??
+        // 3) Com diária computável em R$, fora da faixa (ou sem faixa
+        //    atribuída): preserva a correção anterior — a casa de
+        //    maior nota pode ter diária só em moeda estrangeira
+        //    (Buenos Aires: Four Seasons, "US$ 865") e o roteiro
+        //    mostraria total R$ 0 mesmo havendo diárias em R$
+        //    publicadas no destino.
+        hotelsRanked.find((x) => diariaComputavel(x)) ??
+        // 4) A mais bem ranqueada, como no comportamento original.
         hotelsRanked[0] ??
         null;
 
@@ -11150,11 +11172,46 @@ export const Actions = {
       const items: Item[] = [];
       let tourIdx = 0;
       let restIdx = 0;
-      const nextTour = () => {
+      // Passeio NOTURNO: cena-show/show de tango pelo nome, ou o
+      // primeiro horário HH:MM do horarioSaida a partir das 18:00.
+      // Um show às 22:00 não pode cair no turno da manhã — em Buenos
+      // Aires, La Ventana (show 22:00) e El Querandí (cena 19:30)
+      // abriam as manhãs dos dias 2 e 4 do roteiro gastronômico só
+      // porque a escolha era cega ao turno (só a nota mandava).
+      const isNightTour = (t: (typeof toursOrdered)[number]): boolean => {
+        const name = t.name.toLowerCase();
+        if (name.includes("cena-show") || name.includes("cena show") || name.includes("show de tango")) return true;
+        const m = (t.horarioSaida ?? "").match(/(\d{1,2}):(\d{2})/);
+        return m !== null && Number(m[1]) >= 18;
+      };
+      const usedTourIds = new Set<number>();
+      const nextTour = (slot: string) => {
         if (toursOrdered.length === 0) return null;
-        const t = toursOrdered[tourIdx % toursOrdered.length];
-        tourIdx += 1;
-        return t ?? null;
+        const daytimeSlot = slot === "manha" || slot === "tarde";
+        const scan = (allowNight: boolean) => {
+          for (let k = 0; k < toursOrdered.length; k += 1) {
+            const t = toursOrdered[(tourIdx + k) % toursOrdered.length];
+            if (!t || usedTourIds.has(t.id)) continue;
+            if (daytimeSlot && !allowNight && isNightTour(t)) continue;
+            tourIdx += k + 1;
+            usedTourIds.add(t.id);
+            return t;
+          }
+          return null;
+        };
+        // Turno do dia: primeiro os passeios diurnos ainda não usados,
+        // na ordem da nota; se só restarem noturnos, entra o melhor
+        // noturno (um show no turno vale mais que turno sem passeio).
+        // Pool esgotado: volta a ciclar pela ordem, como antes.
+        return (
+          scan(false) ??
+          scan(true) ??
+          (() => {
+            const t = toursOrdered[tourIdx % toursOrdered.length];
+            tourIdx += 1;
+            return t ?? null;
+          })()
+        );
       };
       const nextRest = () => {
         if (restaurantPool.length === 0) return null;
@@ -11163,7 +11220,7 @@ export const Actions = {
         return r ?? null;
       };
       const tourItem = (day: number, slot: string): Item => {
-        const t = nextTour();
+        const t = nextTour(slot);
         if (!t) {
           return {
             id: `d${day}-${slot}`,
