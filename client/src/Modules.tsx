@@ -1421,24 +1421,33 @@ export function ItinerarySection({
                 <p className="text-sm text-[var(--dim)]">Total estimado do roteiro ({peopleNum} {peopleNum === 1 ? "pessoa" : "pessoas"}, {data.nights} diárias)</p>
                 <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{fmtBRL(total)}</p>
               </div>
-              <p className="text-sm text-[var(--dim)]">
-                Seu teto: {fmtBRL(teto)} por pessoa · {fmtBRL(tetoTotal)} no total
-                <span className={`block font-medium ${total <= tetoTotal ? "text-[var(--ok)]" : "text-[var(--bad)]"}`}>
-                  {total <= tetoTotal
-                    ? `Dentro do teto, com ${fmtBRL(tetoTotal - total)} de folga`
-                    : `Acima do teto em ${fmtBRL(total - tetoTotal)} — troque ou remova itens para caber`}
-                </span>
-              </p>
+              {tetoTotal > 0 ? (
+                <p className="text-sm text-[var(--dim)]">
+                  Seu teto: {fmtBRL(teto)} por pessoa · {fmtBRL(tetoTotal)} no total
+                  <span className={`block font-medium ${total <= tetoTotal ? "text-[var(--ok)]" : "text-[var(--bad)]"}`}>
+                    {total <= tetoTotal
+                      ? `Dentro do teto, com ${fmtBRL(tetoTotal - total)} de folga`
+                      : `Acima do teto em ${fmtBRL(total - tetoTotal)} — troque ou remova itens para caber`}
+                  </span>
+                </p>
+              ) : (
+                <p className="text-sm text-[var(--dim)]">
+                  Sem teto definido nesta pesquisa
+                  <span className="block font-medium text-[var(--accent-2)]">Vale o total estimado ao lado — monte o roteiro no seu ritmo</span>
+                </p>
+              )}
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden="true">
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${Math.min(100, tetoTotal > 0 ? (total / tetoTotal) * 100 : 0)}%`,
-                  background: total <= tetoTotal ? "var(--ok)" : "var(--bad)",
-                }}
-              />
-            </div>
+            {tetoTotal > 0 && (
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden="true">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${Math.min(100, (total / tetoTotal) * 100)}%`,
+                    background: total <= tetoTotal ? "var(--ok)" : "var(--bad)",
+                  }}
+                />
+              </div>
+            )}
             {hasUnknownCost && (
               <p className="mt-2 text-xs text-[var(--warn)]">
                 Ressalva: algum item está sem preço publicado (ou a diária está a confirmar) — o total acima não inclui esse valor.
