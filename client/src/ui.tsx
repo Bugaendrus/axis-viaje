@@ -1271,12 +1271,24 @@ export function SectionTitle({ children, sub }: { children: ReactNode; sub?: str
  * obrigado a rolar uma lista infinita para chegar às outras seções.
  * `defaultOpen` define como a seção nasce; quando `resetKey` muda
  * (troca de destino/resultado), ela volta a nascer nesse estado.
+ *
+ * Extensão de 14/12/2026 (ordem do proprietário: TODA lista pode
+ * recuar — passeios, restaurantes, roteiro, tudo):
+ * - `keepMounted`: ao fechar, os filhos NÃO desmontam — a área só é
+ *   ocultada visualmente. É a variante do ROTEIRO: recolher não pode
+ *   destruir o estado montado (itens trocados, sugestões aplicadas,
+ *   mensagens de reserva, roteiro salvo).
+ * - `summary`: com a seção recolhida, o cabeçalho mostra
+ *   "Título — resumo" no lugar de "Título (N) — toque para ver"
+ *   (ex.: o roteiro recolhido: "Seu roteiro — 3 dias · Total R$ X").
  */
 export function CollapsibleListSection({
   title,
   count,
   defaultOpen = false,
   resetKey,
+  keepMounted = false,
+  summary,
   children,
   className,
 }: {
@@ -1284,6 +1296,8 @@ export function CollapsibleListSection({
   count?: number | null;
   defaultOpen?: boolean;
   resetKey?: string | number | null;
+  keepMounted?: boolean;
+  summary?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -1302,7 +1316,15 @@ export function CollapsibleListSection({
           className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
         >
           <span className="font-display text-2xl font-semibold text-[var(--text)]">
-            {title} ({count ?? "…"}){open ? "" : " — toque para ver"}
+            {summary != null && !open ? (
+              <>
+                {title} — {summary}
+              </>
+            ) : (
+              <>
+                {title} ({count ?? "…"}){open ? "" : " — toque para ver"}
+              </>
+            )}
           </span>
           <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
             {open ? "▴" : "▾"}
@@ -1315,8 +1337,11 @@ export function CollapsibleListSection({
         )}
       </div>
       <div className="mt-3 h-px w-16 bg-[var(--accent)]" />
-      {open && (
-        <div className="mt-4 max-h-[62vh] overflow-y-auto pr-1">
+      {(open || keepMounted) && (
+        <div
+          className={`mt-4 max-h-[62vh] overflow-y-auto pr-1${open ? "" : " hidden"}`}
+          aria-hidden={!open || undefined}
+        >
           {children}
           <div className="mt-4 text-center">
             <GhostButton onClick={() => setOpen(false)}>Fechar ✕</GhostButton>
