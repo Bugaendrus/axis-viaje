@@ -1453,7 +1453,7 @@ export function ItinerarySection({
         </Field>
         <Field label="Hospedagem do roteiro">
           <select className={inputCls} value={hotelId} onChange={(e) => setHotelId(e.target.value)} aria-label="Hospedagem do roteiro">
-            <option value="">A mais bem ranqueada do leque</option>
+            <option value="">A mesma da pesquisa (mesmo valor)</option>
             {hotels.slice(0, 30).map((h) => (
               <option key={h.id} value={h.id}>
                 {h.name}
