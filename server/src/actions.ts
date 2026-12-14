@@ -3471,6 +3471,17 @@ const RNSUL_DEST_IDS = ["baia-formosa", "barra-do-cunhau"] as const;
 const AR_DEST_IDS = ["brc", "vla", "ush", "ecf", "mdz", "cba", "sla", "igr", "elc", "pmy"] as const;
 const UY_DEST_IDS = ["mvd", "pdp", "jin", "col", "carm", "cpo", "pdd", "lpa", "pira", "day"] as const;
 
+// Câmbio de REFERÊNCIA do ROTEIRO (decisão expressa de Adelci,
+// 14/12/2026): o custo do dia e o total do roteiro passam a refletir os
+// preços PUBLICADOS de passeios e restaurantes mesmo em moeda
+// estrangeira, convertidos por esta tabela (cotações comerciais de
+// 14/12/2026). Vale SÓ para o buildItinerary — a BUSCA (searchTrip)
+// continua sem converter, e a ficha de cada item continua exibindo o
+// preço oficial na moeda original. Quando a tabela envelhecer, atualizar
+// os valores E a data juntos.
+const FX_BRL = { USD: 5.77, EUR: 6.26, ARS: 0.00353, UYU: 0.139 } as const;
+const FX_DATE = "14/12/2026";
+
 function seedDestRow(d: SeedDest) {
   return {
     id: d.id,
@@ -11020,18 +11031,66 @@ export const Actions = {
 
       // Preço numérico a partir do texto externo SOMENTE quando ele é um
       // valor simples em reais ("R$ 640", "R$ 1.234,56", com nota entre
-      // parênteses no fim). Tarifas em outra moeda ("US$ 600", "ARS ...",
-      // "$ 600.952") e faixas NÃO são convertidas aqui — seguem "a
-      // confirmar", como manda a regra de preço real (14/12/2026: roteiro
-      // de Montevidéu mostrava total R$ 0 com diária/passeio publicados
-      // em R$ no texto externo). Definido cedo porque a ESCOLHA do hotel
-      // do roteiro já depende dele (ver chosenHotel logo abaixo).
+      // parênteses no fim). Definido cedo porque a ESCOLHA do hotel do
+      // roteiro já depende dele (ver chosenHotel logo abaixo).
       const precoDeExt = (ext: string | null | undefined): number | null => {
         if (!ext) return null;
         const m = ext.trim().match(/^R\$\s*([\d.]+(?:,\d{2})?)\s*(?:\([^)]*\))?$/);
         if (!m) return null;
         const v = Number(m[1].replace(/\./g, "").replace(",", "."));
         return Number.isFinite(v) && v > 0 ? v : null;
+      };
+
+      // Moeda do destino, para desambiguar o "$" puro dos textos
+      // externos ("$ 189" em Montevidéu é peso uruguaio; na Argentina,
+      // peso argentino). Buenos Aires ("bue") é o piloto original e não
+      // está em AR_DEST_IDS (carga nova) — entra pela igualdade.
+      const moedaDoDestino: "ARS" | "UYU" | null =
+        args.destId === "bue" || (AR_DEST_IDS as readonly string[]).includes(args.destId)
+          ? "ARS"
+          : (UY_DEST_IDS as readonly string[]).includes(args.destId)
+            ? "UYU"
+            : null;
+
+      // Preço do item do ROTEIRO em reais, com a origem marcada:
+      // (a) o numérico cadastrado; (b) o texto simples em R$ (precoDeExt);
+      // (c) o texto em moeda estrangeira, convertido pela tabela de
+      // referência FX_BRL (decisão de Adelci, 14/12/2026 — o roteiro de
+      // Buenos Aires mostrava o dia só com a diária, e o do Uruguai não
+      // somava os restaurantes em US$/UYU, embora todos tivessem preço
+      // publicado). Marcadores: "US$"→USD, "ARS"→ARS, "€"→EUR,
+      // "$U"→UYU e "$" puro→moeda do destino (sem destino conhecido,
+      // USD). Do texto sai o PRIMEIRO valor numérico ("223.555",
+      // "1.234,56", "865"); faixa (dois ou mais valores fora de
+      // parênteses) e texto sem número seguem sem preço (null). Texto
+      // com "R$" que o precoDeExt recusou (ex.: faixa em R$) NÃO cai na
+      // conversão — é real, não moeda estrangeira.
+      const precoEmReais = (
+        numerico: number | null | undefined,
+        ext: string | null | undefined,
+        moeda: "ARS" | "UYU" | null,
+      ): { valor: number | null; convertido: boolean } => {
+        if (numerico !== null && numerico !== undefined) return { valor: numerico, convertido: false };
+        if (!ext) return { valor: null, convertido: false };
+        if (/R\$/.test(ext)) return { valor: precoDeExt(ext), convertido: false };
+        const texto = ext.trim();
+        let moedaFx: keyof typeof FX_BRL | null = null;
+        if (/US\$/.test(texto)) moedaFx = "USD";
+        else if (/ARS/.test(texto)) moedaFx = "ARS";
+        else if (/€/.test(texto) || /\bEUR\b/.test(texto)) moedaFx = "EUR";
+        else if (/\$U/.test(texto)) moedaFx = "UYU";
+        else if (texto.includes("$")) moedaFx = moeda ?? "USD";
+        if (moedaFx === null) return { valor: null, convertido: false };
+        const principal = (texto.split("(")[0] ?? texto).trim();
+        const tokens = principal.match(/\d[\d.,]*/g) ?? [];
+        if (tokens.length !== 1) return { valor: null, convertido: false };
+        const bruto = tokens[0] as string;
+        let numero: number;
+        if (bruto.includes(",")) numero = Number(bruto.replace(/\./g, "").replace(",", "."));
+        else if (/^\d{1,3}(\.\d{3})+$/.test(bruto)) numero = Number(bruto.replace(/\./g, ""));
+        else numero = Number(bruto);
+        if (!Number.isFinite(numero) || numero <= 0) return { valor: null, convertido: false };
+        return { valor: Math.round(numero * FX_BRL[moedaFx] * 100) / 100, convertido: true };
       };
 
       const hotelRows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, args.destId));
@@ -11047,25 +11106,29 @@ export const Actions = {
         })
         // Houses "em coleta" (notaAxis null) go last (R2).
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
+      // Diária computável = numérica, texto em R$ OU texto em moeda
+      // estrangeira conversível pela tabela de referência (precoEmReais):
+      // casa com diária publicada em US$/ARS/UYU/€ conta como precificada
+      // no roteiro (decisão de 14/12/2026).
       const diariaComputavel = (x: (typeof hotelsRanked)[number]) =>
-        (x.h.diaria ?? precoDeExt(x.h.diariaExt)) !== null;
+        precoEmReais(x.h.diaria, x.h.diariaExt, moedaDoDestino).valor !== null;
       const chosenHotel =
         // 0) A escolha explícita de quem pesquisou fica acima de tudo.
         hotelsRanked.find((x) => x.h.id === args.hotelId) ??
-        // 1) Dentro da faixa do perfil pedido E com diária computável
-        //    em R$: é a casa que conversa com a hospedagem que a BUSCA
+        // 1) Dentro da faixa do perfil pedido E com diária computável:
+        //    é a casa que conversa com a hospedagem que a BUSCA
         //    calculou (mediana da mesma faixa). Sem esta etapa, o
         //    roteiro de Buenos Aires com perfil Intermediário escolhia
         //    o Up Barrio Norte (R$ 231, faixa Econômica) enquanto a
         //    busca mostrava R$ 264 (Grand King, Intermediária).
         hotelsRanked.find((x) => x.band === band && diariaComputavel(x)) ??
-        // 2) Dentro da faixa, mesmo sem diária computável em R$.
+        // 2) Dentro da faixa, mesmo sem diária computável.
         hotelsRanked.find((x) => x.band === band) ??
-        // 3) Com diária computável em R$, fora da faixa (ou sem faixa
+        // 3) Com diária computável, fora da faixa (ou sem faixa
         //    atribuída): preserva a correção anterior — a casa de
         //    maior nota pode ter diária só em moeda estrangeira
         //    (Buenos Aires: Four Seasons, "US$ 865") e o roteiro
-        //    mostraria total R$ 0 mesmo havendo diárias em R$
+        //    mostraria total R$ 0 mesmo havendo diárias
         //    publicadas no destino.
         hotelsRanked.find((x) => diariaComputavel(x)) ??
         // 4) A mais bem ranqueada, como no comportamento original.
@@ -11219,6 +11282,10 @@ export const Actions = {
         restIdx += 1;
         return r ?? null;
       };
+      // Algum item do roteiro (ou a diária) teve o preço convertido de
+      // moeda estrangeira? Se sim, o retorno ganha a nota única de
+      // transparência do câmbio de referência (ver o fim do handler).
+      let usouConversaoFx = false;
       const tourItem = (day: number, slot: string): Item => {
         const t = nextTour(slot);
         if (!t) {
@@ -11238,7 +11305,9 @@ export const Actions = {
             tel: null,
           };
         }
-        const precoTour = t.preco ?? precoDeExt(t.precoExt);
+        const precoTourRes = precoEmReais(t.preco, t.precoExt, moedaDoDestino);
+        if (precoTourRes.convertido) usouConversaoFx = true;
+        const precoTour = precoTourRes.valor;
         const cost =
           precoTour === null ? null : t.precoTipo === "veiculo" ? precoTour : Math.round(precoTour * args.people * 100) / 100;
         return {
@@ -11283,7 +11352,7 @@ export const Actions = {
             r.menu.length > 0
               ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`
               : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
-          cost: (() => { const tk = r.ticket ?? precoDeExt(r.ticketExt); return tk === null ? null : Math.round(tk * args.people * 100) / 100; })(),
+          cost: (() => { const pr = precoEmReais(r.ticket, r.ticketExt, moedaDoDestino); if (pr.convertido) usouConversaoFx = true; const tk = pr.valor; return tk === null ? null : Math.round(tk * args.people * 100) / 100; })(),
           site: r.site,
           whats: r.whats,
           tel: r.tel,
@@ -11379,6 +11448,20 @@ export const Actions = {
         }
       }
 
+      // Diária do hotel escolhido em reais (numérica, texto em R$ ou
+      // convertida da moeda original pela tabela de referência).
+      const hotelPreco = chosenHotel
+        ? precoEmReais(chosenHotel.h.diaria, chosenHotel.h.diariaExt, moedaDoDestino)
+        : null;
+      if (hotelPreco?.convertido) usouConversaoFx = true;
+      // Transparência do câmbio: UMA nota única quando qualquer preço
+      // do roteiro (diária, passeio ou restaurante) foi convertido.
+      if (usouConversaoFx) {
+        notes.push(
+          `Valores publicados em moeda estrangeira foram convertidos pela cotação de referência de ${FX_DATE} (US$ 1 = R$ 5,77 · € 1 = R$ 6,26 · ARS 1 = R$ 0,00353 · $U 1 = R$ 0,139). O preço oficial é sempre o da moeda original, exibido na ficha de cada item.`,
+        );
+      }
+
       return {
         ok: true,
         error: null,
@@ -11391,7 +11474,7 @@ export const Actions = {
           ? {
               id: chosenHotel.h.id,
               name: chosenHotel.h.name,
-              diaria: chosenHotel.h.diaria ?? precoDeExt(chosenHotel.h.diariaExt),
+              diaria: hotelPreco?.valor ?? null,
               diariaExt: chosenHotel.h.diariaExt,
               notaAxis: chosenHotel.notaAxis,
               site: chosenHotel.h.site,
