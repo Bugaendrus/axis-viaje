@@ -2645,6 +2645,53 @@ async function fixBookingChannelsRn1(db: Db): Promise<{ fixed: boolean; ids: num
   return { fixed: ids.length > 0, ids };
 }
 
+// Contatos do mesmo lote RN-1 (pedido do Adelci, 14/12/2026): casa sem
+// motor de reservas entra com o contato que o SITE OFICIAL dela rotula
+// — WhatsApp só onde o site diz que é WhatsApp. A passagem só preenche
+// `whats` onde está vazio e troca a frase "WhatsApp NÃO confirmado" da
+// ficha pela confirmação com data, REGISTRANDO a divergência com o
+// telefone de coleta anterior em vez de apagá-lo.
+const BOOKING_CONTACTS_RN1_KEY = "booking_contacts_rn1_v1";
+
+const BOOKING_CONTACT_FIXES_RN1: { destId: string; name: string; whats: string; pqFrom: string; pqTo: string }[] = [
+  {
+    destId: "tou",
+    name: "Pousada Urca do Tubarão",
+    whats: "5584991129432",
+    pqFrom: "WhatsApp NÃO confirmado.",
+    pqTo: "WhatsApp (84) 99112-9432 confirmado no site oficial (14/12/2026); o telefone (84) 99408-1216 é de coleta anterior e diverge do número publicado no site — confirmar qual vale.",
+  },
+  {
+    destId: "tou",
+    name: "Pousada Paraíso do Brasil RN",
+    whats: "5584994137629",
+    pqFrom: "WhatsApp NÃO confirmado.",
+    pqTo: "WhatsApp (84) 99413-7629 confirmado no site oficial (14/12/2026), onde consta como 'tel. e whatsapp'; o telefone (84) 99108-4699 é de coleta anterior e diverge — confirmar qual vale.",
+  },
+];
+
+async function fixBookingContactsRn1(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, BOOKING_CONTACTS_RN1_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const ids: number[] = [];
+  for (const fix of BOOKING_CONTACT_FIXES_RN1) {
+    const rows = await db
+      .select()
+      .from(schema.hotels)
+      .where(and(eq(schema.hotels.destId, fix.destId), eq(schema.hotels.name, fix.name)));
+    for (const row of rows) {
+      const patch: { whats?: string; pq?: string } = {};
+      if (!row.whats) patch.whats = fix.whats;
+      if (row.pq && row.pq.includes(fix.pqFrom)) patch.pq = row.pq.replace(fix.pqFrom, fix.pqTo);
+      if (Object.keys(patch).length === 0) continue;
+      await db.update(schema.hotels).set(patch).where(eq(schema.hotels.id, row.id));
+      ids.push(row.id);
+    }
+  }
+  await setSetting(db, BOOKING_CONTACTS_RN1_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
+}
+
 const ARGENTINA_IDS_FIX_KEY = "argentina_ids_fix_v1";
 
 const ARGENTINA_ID_REMAP: { polluted: string; fresh: string }[] = [
@@ -7899,6 +7946,7 @@ export const Actions = {
         // preenche `reserva` só onde a ficha está sem canal. Guardado
         // pelo marcador booking_channels_rn1_v1.
         await fixBookingChannelsRn1(db);
+        await fixBookingContactsRn1(db);
         // One-time data correction (13/12/2026): the Rio Grande do Sul
         // load reused Sergipe's destination id "can" for Canela — the
         // destination was never created and its 27 fichas landed inside
@@ -8060,6 +8108,7 @@ export const Actions = {
       // (lote RN-1, 14/12/2026): on a fresh seed the Vila Galé ficha
       // already carries the channel, so this only records its marker.
       await fixBookingChannelsRn1(db);
+      await fixBookingContactsRn1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
