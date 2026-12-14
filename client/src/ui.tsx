@@ -1260,3 +1260,69 @@ export function SectionTitle({ children, sub }: { children: ReactNode; sub?: str
     </div>
   );
 }
+
+/**
+ * Lista recolhível no padrão aprovado pelo proprietário (14/12/2026, o
+ * mesmo dos eletropostos e dos painéis de resultados): cabeçalho sempre
+ * visível com título + contagem de itens, área de lista com altura
+ * máxima (62vh) e rolagem própria, "Fechar ✕" no cabeçalho — acessível
+ * enquanto a seção está aberta — e outro "Fechar ✕" no fim da lista.
+ * Fechar recolhe para o cabeçalho sem mover a página: ninguém é
+ * obrigado a rolar uma lista infinita para chegar às outras seções.
+ * `defaultOpen` define como a seção nasce; quando `resetKey` muda
+ * (troca de destino/resultado), ela volta a nascer nesse estado.
+ */
+export function CollapsibleListSection({
+  title,
+  count,
+  defaultOpen = false,
+  resetKey,
+  children,
+  className,
+}: {
+  title: ReactNode;
+  count?: number | null;
+  defaultOpen?: boolean;
+  resetKey?: string | number | null;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    setOpen(defaultOpen);
+  }, [resetKey, defaultOpen]);
+
+  return (
+    <div className={className}>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+        >
+          <span className="font-display text-2xl font-semibold text-[var(--text)]">
+            {title} ({count ?? "…"}){open ? "" : " — toque para ver"}
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
+            {open ? "▴" : "▾"}
+          </span>
+        </button>
+        {open && (
+          <GhostButton onClick={() => setOpen(false)} aria-expanded={true}>
+            Fechar ✕
+          </GhostButton>
+        )}
+      </div>
+      <div className="mt-3 h-px w-16 bg-[var(--accent)]" />
+      {open && (
+        <div className="mt-4 max-h-[62vh] overflow-y-auto pr-1">
+          {children}
+          <div className="mt-4 text-center">
+            <GhostButton onClick={() => setOpen(false)}>Fechar ✕</GhostButton>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
