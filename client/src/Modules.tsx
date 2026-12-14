@@ -8,6 +8,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { FIELDS } from "./fields";
 import { api } from "./api";
 import {
+CollapsibleListSection,
 Field,
 GhostButton,
 GoldButton,
@@ -68,12 +69,16 @@ export function ToursSection({
   ticketBand,
   token,
   onGoNow,
+  defaultOpen = false,
 }: {
   destId: string;
   destName: string;
   ticketBand: number;
   token: string | null;
   onGoNow: GoNow;
+  // Resultados: nasce recolhida; página do destino (aba escolhida):
+  // nasce aberta, mas limitada e com Fechar (padrão de 14/12/2026).
+  defaultOpen?: boolean;
 }) {
   const tours = useQuery({
     queryKey: ["tours", destId, ticketBand],
@@ -82,10 +87,16 @@ export function ToursSection({
   const list = tours.data?.tours ?? [];
 
   return (
-    <div className="mt-10">
-      <SectionTitle sub={`Passeios cadastrados pela equipe Axis Viaje em ${destName}, ranqueados pela Nota AXIS. Toque no nome de um passeio para ver fotos reais do lugar e os detalhes. Reserva direta com a operadora, sem intermediário.`}>
-        Passeios no destino
-      </SectionTitle>
+    <CollapsibleListSection
+      className="mt-10"
+      title="Passeios no destino"
+      count={tours.data ? list.length : undefined}
+      defaultOpen={defaultOpen}
+      resetKey={destId}
+    >
+      <p className="mb-4 text-sm text-[var(--dim)]">
+        Passeios cadastrados pela equipe Axis Viaje em {destName}, ranqueados pela Nota AXIS. Toque no nome de um passeio para ver fotos reais do lugar e os detalhes. Reserva direta com a operadora, sem intermediário.
+      </p>
       {tours.isPending && <p className="text-sm text-[var(--dim)]">Carregando os passeios…</p>}
       {tours.error && <p className="text-sm text-[var(--bad)]">Não consegui carregar os passeios agora. Tente de novo.</p>}
       {tours.data && list.length === 0 && (
@@ -98,7 +109,7 @@ export function ToursSection({
           <TourCard key={t.id} tour={t} token={token} destName={destName} onGoNow={onGoNow} />
         ))}
       </div>
-    </div>
+    </CollapsibleListSection>
   );
 }
 
@@ -316,6 +327,7 @@ export function RestaurantsSection({
   setTicketBand,
   token,
   onGoNow,
+  defaultOpen = false,
 }: {
   destId: string;
   destName: string;
@@ -323,6 +335,9 @@ export function RestaurantsSection({
   setTicketBand: (band: number) => void;
   token: string | null;
   onGoNow: GoNow;
+  // Resultados: nasce recolhida; página do destino (aba escolhida):
+  // nasce aberta, mas limitada e com Fechar (padrão de 14/12/2026).
+  defaultOpen?: boolean;
 }) {
   const estabs = useQuery({
     queryKey: ["estabs", destId, ticketBand],
@@ -331,10 +346,16 @@ export function RestaurantsSection({
   const list = estabs.data?.establishments ?? [];
 
   return (
-    <div className="mt-10">
-      <SectionTitle sub={`Casas de ${destName} ranqueadas pela Nota AXIS para a faixa de gasto escolhida, com cardápio publicado e reserva de mesa antecipada direto com a casa.`}>
-        Restaurantes e bares no destino
-      </SectionTitle>
+    <CollapsibleListSection
+      className="mt-10"
+      title="Restaurantes e bares no destino"
+      count={estabs.data ? list.length : undefined}
+      defaultOpen={defaultOpen}
+      resetKey={destId}
+    >
+      <p className="mb-4 text-sm text-[var(--dim)]">
+        Casas de {destName} ranqueadas pela Nota AXIS para a faixa de gasto escolhida, com cardápio publicado e reserva de mesa antecipada direto com a casa.
+      </p>
       <div className="mb-4 max-w-xs">
         <Field label="Faixa de gasto por pessoa">
           <select className={inputCls} value={ticketBand} onChange={(e) => setTicketBand(Number(e.target.value))} aria-label="Faixa de gasto por pessoa">
@@ -356,7 +377,7 @@ export function RestaurantsSection({
           <RestaurantCard key={e.id} estab={e} token={token} destName={destName} onGoNow={onGoNow} />
         ))}
       </div>
-    </div>
+    </CollapsibleListSection>
   );
 }
 
