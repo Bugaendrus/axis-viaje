@@ -842,10 +842,24 @@ export function NearbyRestaurantsSection({
 
   return (
     <section className="mb-12">
-      <SectionTitle sub="Está num lugar e quer comer perto? Procuramos os restaurantes da base ao redor de onde você está — 5 km por padrão, do mais perto para o mais longe, com a Nota AXIS para ajudar a escolher. O raio que você escolhe é respeitado à risca: só entra casa que esteja de verdade dentro dele.">
-        Restaurantes perto de você
-      </SectionTitle>
-      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      {/* Seção recolhível (padrão de 14/12/2026 — toda lista pode
+          recuar): na home ela nasce FECHADA, só com o cabeçalho e a
+          contagem, para não empurrar o "Ir agora" e o "Dentro do
+          aeroporto" para longe. Aberta, o conteúdo rola na área
+          limitada da seção, com "Fechar ✕" no cabeçalho e no fim. O
+          estado da busca (GPS, raio, resultado) mora neste componente,
+          não nos filhos — fechar e reabrir não perde a procura feita.
+          A leitura de GPS ao abrir a página continua acontecendo com
+          a seção montada, como antes. */}
+      <CollapsibleListSection
+        title="Restaurantes perto de você"
+        count={data?.ok ? list.length : undefined}
+        defaultOpen={false}
+      >
+        <p className="mb-4 text-sm text-[var(--dim)]">
+          Está num lugar e quer comer perto? Procuramos os restaurantes da base ao redor de onde você está — 5 km por padrão, do mais perto para o mais longe, com a Nota AXIS para ajudar a escolher. O raio que você escolhe é respeitado à risca: só entra casa que esteja de verdade dentro dele.
+        </p>
+        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <Field
           label="Onde você está"
           hint="Deixe vazio ou escreva “onde eu estou” / “minha localização” para usar o GPS — ou digite bairro, cidade ou endereço. O lugar em uso aparece logo abaixo, em “Sua localização atual”."
@@ -1011,6 +1025,7 @@ export function NearbyRestaurantsSection({
           )}
         </div>
       )}
+      </CollapsibleListSection>
     </section>
   );
 }
@@ -1064,6 +1079,9 @@ export function ItinerarySection({
   const [startDate, setStartDate] = useState("");
   const [hotelId, setHotelId] = useState<string>(pinnedHotelId ? String(pinnedHotelId) : "");
   const [data, setData] = useState<Itinerary | null>(null);
+  // Contador de montagens: é o resetKey da seção recolhível do roteiro —
+  // montar (ou remontar) reabre a seção mesmo se a pessoa a recolheu.
+  const [buildCount, setBuildCount] = useState(0);
   const [items, setItems] = useState<ItineraryItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [savedCode, setSavedCode] = useState<string | null>(null);
@@ -1093,6 +1111,7 @@ export function ItinerarySection({
       setRecordMsg({});
       setData(res);
       setItems(res.items);
+      setBuildCount((c) => c + 1);
     },
     onError: () => setError("Não consegui montar o roteiro agora. Tente de novo."),
   });
@@ -1507,7 +1526,23 @@ export function ItinerarySection({
       {guestGate.prompt}
 
       {data && (
-        <div className="mt-6">
+        // Roteiro recolhível (ordem do proprietário, 14/12/2026 — toda
+        // lista pode recuar, o roteiro também): nasce ABERTO, porque a
+        // pessoa acabou de pedir pelo botão; fica em área limitada com
+        // rolagem própria e "Fechar ✕" no cabeçalho e no fim. O
+        // cabeçalho recolhido resume: dias + total. keepMounted: fechar
+        // só OCULTA — itens trocados, sugestões aplicadas, mensagens de
+        // reserva e o salvar NÃO se perdem ao recolher e reabrir.
+        // Remontar (resetKey = buildCount) reabre a seção.
+        <CollapsibleListSection
+          className="mt-6"
+          title="Seu roteiro"
+          count={data.nights}
+          summary={`${data.nights} ${data.nights === 1 ? "dia" : "dias"} · ${hasAnyPrice ? `Total ${fmtBRL(total)}` : "Total a confirmar com as casas"}`}
+          defaultOpen={true}
+          keepMounted={true}
+          resetKey={buildCount}
+        >
           {data.hotel && (
             <article className="rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
               <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">HOSPEDAGEM DO ROTEIRO</p>
@@ -1753,7 +1788,7 @@ export function ItinerarySection({
               )}
             </div>
           )}
-        </div>
+        </CollapsibleListSection>
       )}
     </div>
   );
