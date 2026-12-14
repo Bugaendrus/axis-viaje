@@ -2151,6 +2151,13 @@ const establishmentSchema = z.object({
   lon: z.number().nullable(),
   cardapioFonte: z.string().nullable(),
   cardapioUrl: z.string().nullable(),
+  // Opening hours (owner decision, 14/12/2026): horarioTxt is the short
+  // display text; abreAlmoco/abreJantar are the per-slot flags (true =
+  // opens in the slot, false = does NOT open, null = hours not confirmed
+  // yet). All null until the hours collection fills them.
+  horarioTxt: z.string().nullable(),
+  abreAlmoco: z.boolean().nullable(),
+  abreJantar: z.boolean().nullable(),
   // Null while the house is "em coleta": no public Nota AXIS until the
   // external rating AND its volume are collected (correction R2, 12/12/2026).
   notaAxis: z.number().nullable(),
@@ -3063,6 +3070,10 @@ function publicTour(t: TourRow) {
 type EstabRow = typeof schema.establishments.$inferSelect;
 type MenuRow = typeof schema.menuItems.$inferSelect;
 
+// Stored integer flag (1/0) -> public boolean, keeping NULL as NULL
+// (hours not confirmed yet — see the establishments schema comment).
+const flagOuNull = (v: number | null): boolean | null => (v === null ? null : v === 1);
+
 // Public restaurant payload, shared by the destination list and the
 // "perto de você" radius search. Ressalvas are client-facing reasons only —
 // partnership/commission never appear here (owner rule, 11/12/2026).
@@ -3115,6 +3126,9 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
     lon: e.lon,
     cardapioFonte: e.cardapioFonte,
     cardapioUrl: e.cardapioUrl,
+    horarioTxt: e.horarioTxt,
+    abreAlmoco: flagOuNull(e.abreAlmoco),
+    abreJantar: flagOuNull(e.abreJantar),
     notaAxis: notaEstab(e),
     avisoPerfil: avisoPerfilEstab(e, ticketBand),
     pq: cleanPublicText(e.pq),
@@ -3240,6 +3254,9 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
             lon: e.lon ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lon ?? null,
             cardapioFonte: e.cardapioFonte ?? null,
             cardapioUrl: e.cardapioUrl ?? null,
+            horarioTxt: e.horarioTxt ?? null,
+            abreAlmoco: e.abreAlmoco == null ? null : e.abreAlmoco ? 1 : 0,
+            abreJantar: e.abreJantar == null ? null : e.abreJantar ? 1 : 0,
           })
           .returning();
         if (inserted) {
@@ -3256,6 +3273,13 @@ async function seedToursMenus(db: Db): Promise<{ tours: number; menuItems: numbe
       if (!row.endereco && e.endereco) patch.endereco = e.endereco;
       if (!row.cardapioFonte && e.cardapioFonte) patch.cardapioFonte = e.cardapioFonte;
       if (!row.cardapioUrl && e.cardapioUrl) patch.cardapioUrl = e.cardapioUrl;
+      // Opening hours (14/12/2026): fill-only, like the contact fields
+      // above — when the hours collection lands in the seed, a house
+      // whose stored hours are still unconfirmed receives them here;
+      // confirmed hours are never overwritten by this sync.
+      if (!row.horarioTxt && e.horarioTxt) patch.horarioTxt = e.horarioTxt;
+      if (row.abreAlmoco === null && e.abreAlmoco != null) patch.abreAlmoco = e.abreAlmoco ? 1 : 0;
+      if (row.abreJantar === null && e.abreJantar != null) patch.abreJantar = e.abreJantar ? 1 : 0;
       // Append the 11/12/2026 verification caveat where the seed carries one
       // and the stored text does not mention it yet.
       if (e.pq && e.pq.includes("11/12/2026") && !(row.pq ?? "").includes("11/12/2026")) {
@@ -3693,6 +3717,9 @@ function seedEstabRow(destId: string, e: SeedEstab) {
     lon: e.lon ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lon ?? null,
     cardapioFonte: e.cardapioFonte ?? null,
     cardapioUrl: e.cardapioUrl ?? null,
+    horarioTxt: e.horarioTxt ?? null,
+    abreAlmoco: e.abreAlmoco == null ? null : e.abreAlmoco ? 1 : 0,
+    abreJantar: e.abreJantar == null ? null : e.abreJantar ? 1 : 0,
     mediaJson: SEED.estabMedia[`${destId}|${e.nome}`]
       ? JSON.stringify(SEED.estabMedia[`${destId}|${e.nome}`])
       : null,
@@ -8286,6 +8313,9 @@ export const Actions = {
           lon: e.lon ?? ESTAB_COORDS[`${destId}|${e.nome}`]?.lon ?? null,
           cardapioFonte: e.cardapioFonte ?? null,
           cardapioUrl: e.cardapioUrl ?? null,
+          horarioTxt: e.horarioTxt ?? null,
+          abreAlmoco: e.abreAlmoco == null ? null : e.abreAlmoco ? 1 : 0,
+          abreJantar: e.abreJantar == null ? null : e.abreJantar ? 1 : 0,
           mediaJson: SEED.estabMedia[`${destId}|${e.nome}`]
             ? JSON.stringify(SEED.estabMedia[`${destId}|${e.nome}`])
             : null,
@@ -11129,6 +11159,14 @@ export const Actions = {
           site: z.string().nullable(),
           whats: z.string().nullable(),
           tel: z.string().nullable(),
+          // Opening hours of a restaurant item (owner decision,
+          // 14/12/2026): horarioTxt is the house's confirmed hours
+          // text (null when unconfirmed or not a restaurant);
+          // horarioAviso is true when the item is a restaurant whose
+          // hours are NOT confirmed for its slot — the client shows
+          // "Confirmar o horário de funcionamento" under the item.
+          horarioTxt: z.string().nullable(),
+          horarioAviso: z.boolean(),
           sugestoes: z.array(
             z.object({
               id: z.number(),
@@ -11139,6 +11177,12 @@ export const Actions = {
               site: z.string().nullable(),
               whats: z.string().nullable(),
               tel: z.string().nullable(),
+              // Hours of the suggested house (restaurants only; null
+              // for tours) so a swapped-in item keeps the same
+              // hours/warning behaviour as an auto-picked one.
+              horarioTxt: z.string().nullable(),
+              abreAlmoco: z.boolean().nullable(),
+              abreJantar: z.boolean().nullable(),
             }),
           ),
         }),
@@ -11377,6 +11421,9 @@ export const Actions = {
           lon: e.lon,
           cardapioFonte: e.cardapioFonte,
           cardapioUrl: e.cardapioUrl,
+          horarioTxt: e.horarioTxt,
+          abreAlmoco: flagOuNull(e.abreAlmoco),
+          abreJantar: flagOuNull(e.abreJantar),
           notaAxis: notaEstab(e),
           avisoPerfil: avisoPerfilEstab(e, band),
           pq: cleanPublicText(e.pq),
@@ -11481,6 +11528,11 @@ export const Actions = {
         site: string | null;
         whats: string | null;
         tel: string | null;
+        // Hours of the suggested house (restaurants only; null for
+        // tours) — see the sugestoes field of the response schema.
+        horarioTxt: string | null;
+        abreAlmoco: boolean | null;
+        abreJantar: boolean | null;
       }
       const round2 = (v: number) => Math.round(v * 100) / 100;
       let restSugestoes: Sugestao[] = [];
@@ -11509,6 +11561,9 @@ export const Actions = {
             site: r.site,
             whats: r.whats,
             tel: r.tel,
+            horarioTxt: r.horarioTxt,
+            abreAlmoco: r.abreAlmoco,
+            abreJantar: r.abreJantar,
           };
         });
         const toursAcima = tourPool
@@ -11528,6 +11583,9 @@ export const Actions = {
             site: t.site,
             whats: t.whats,
             tel: t.tel,
+            horarioTxt: null,
+            abreAlmoco: null,
+            abreJantar: null,
           };
         });
       }
@@ -11579,6 +11637,12 @@ export const Actions = {
         site: string | null;
         whats: string | null;
         tel: string | null;
+        // Restaurant opening hours (14/12/2026): the house's confirmed
+        // hours text, and the "confirmar o horário" warning flag when
+        // the house's hours are unconfirmed for the item's slot. Null /
+        // false for tours, free slots and the hotel.
+        horarioTxt: string | null;
+        horarioAviso: boolean;
         sugestoes: Sugestao[];
       }
       const items: Item[] = [];
@@ -11625,11 +11689,28 @@ export const Actions = {
         // no dia 3 de manhã.
         return scan(false) ?? scan(true);
       };
-      const nextRest = () => {
+      // HORÁRIOS DE FUNCIONAMENTO (decisão de Adelci, 14/12/2026): a
+      // rotação respeita o horário conhecido À RISCA — casa com
+      // abreJantar === false NUNCA entra no turno da noite e casa com
+      // abreAlmoco === false nunca entra no turno do almoço (tarde).
+      // Casa sem horário confirmado (flags null) entra normalmente: o
+      // item dela carrega o aviso "confirmar o horário de
+      // funcionamento" (ver restItem). A varredura anda a partir do
+      // restIdx, como a rotação sempre fez, só que pulando as casas
+      // fechadas naquele turno; se NENHUMA casa do pool abre no turno,
+      // devolve null e o turno segue o comportamento atual de falta de
+      // opção (item livre) — casa fechada nunca é forçada.
+      const nextRest = (slot: string) => {
         if (rotationPool.length === 0) return null;
-        const r = rotationPool[restIdx % rotationPool.length];
-        restIdx += 1;
-        return r ?? null;
+        const fechadaNoTurno = (r: (typeof rotationPool)[number]) =>
+          slot === "noite" ? r.abreJantar === false : slot === "tarde" ? r.abreAlmoco === false : false;
+        for (let k = 0; k < rotationPool.length; k += 1) {
+          const r = rotationPool[(restIdx + k) % rotationPool.length];
+          if (!r || fechadaNoTurno(r)) continue;
+          restIdx += k + 1;
+          return r;
+        }
+        return null;
       };
       // Algum item do roteiro (ou a diária) teve o preço convertido de
       // moeda estrangeira? Se sim, o retorno ganha a nota única de
@@ -11656,6 +11737,8 @@ export const Actions = {
             site: null,
             whats: null,
             tel: null,
+            horarioTxt: null,
+            horarioAviso: false,
             sugestoes: tourSugestoes,
           };
         }
@@ -11680,11 +11763,13 @@ export const Actions = {
           site: t.site,
           whats: t.whats,
           tel: t.tel,
+          horarioTxt: null,
+          horarioAviso: false,
           sugestoes: sugestoesTour,
         };
       };
       const restItem = (day: number, slot: string, label: string): Item => {
-        const r = nextRest();
+        const r = nextRest(slot);
         if (!r) {
           return {
             id: `d${day}-${slot}`,
@@ -11698,6 +11783,8 @@ export const Actions = {
             site: null,
             whats: null,
             tel: null,
+            horarioTxt: null,
+            horarioAviso: false,
             sugestoes: [],
           };
         }
@@ -11710,6 +11797,13 @@ export const Actions = {
         // Julio como escolha tocável em vez de ele simplesmente sumir.
         const sugestoesRest = cost === null ? restSugestoes : [];
         if (sugestoesRest.length > 0 && restSugestoesFx) usouConversaoFx = true;
+        // Horário da casa NESTE turno (14/12/2026): com o horário
+        // confirmado, o texto vai no item; sem texto confirmado E sem
+        // a flag do turno confirmada, o item carrega o aviso para o
+        // viajante confirmar o funcionamento antes de ir. (Casa com a
+        // flag do turno === false nem chega aqui: o nextRest a pula.)
+        const flagTurno = slot === "noite" ? r.abreJantar : slot === "tarde" ? r.abreAlmoco : null;
+        const horarioAviso = r.horarioTxt === null && flagTurno === null;
         return {
           id: `d${day}-${slot}`,
           day,
@@ -11725,6 +11819,8 @@ export const Actions = {
           site: r.site,
           whats: r.whats,
           tel: r.tel,
+          horarioTxt: r.horarioTxt,
+          horarioAviso,
           sugestoes: sugestoesRest,
         };
       };
@@ -11740,6 +11836,8 @@ export const Actions = {
         site: null,
         whats: null,
         tel: null,
+        horarioTxt: null,
+        horarioAviso: false,
         sugestoes: [],
       });
 
@@ -12523,6 +12621,9 @@ export const Actions = {
           lon: e.lon,
           cardapioFonte: e.cardapioFonte,
           cardapioUrl: e.cardapioUrl,
+          horarioTxt: e.horarioTxt,
+          abreAlmoco: flagOuNull(e.abreAlmoco),
+          abreJantar: flagOuNull(e.abreJantar),
           notaAxis: notaEstab(e),
           avisoPerfil: avisoPerfilEstab(e, 1),
           completudeContato: fichaContato(e),
