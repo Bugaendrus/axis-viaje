@@ -93,6 +93,11 @@ export const hotels = pgTable("hotels", {
   priceLevel: integer("price_level"),
   placesId: text("places_id"),
   voucher: text("voucher"),
+  // Partnership flag (owner decision, 14/12/2026): 1 only for a house
+  // with REAL partnership — today only Pousada Bugaendrus. The voucher
+  // above exists for EVERY house (reservation statistics) and is NOT
+  // partnership. The flag feeds the ×1,05 factor of the Nota AXIS.
+  parceiro: integer("parceiro").notNull().default(0),
   apelidos: text("apelidos"),
   site: text("site"),
   reserva: text("reserva"),
