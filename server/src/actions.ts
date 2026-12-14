@@ -11350,6 +11350,39 @@ export const Actions = {
               return dentro.length > 0 ? dentro : restaurantPool;
             })();
 
+      // FILTRO DE PERFIL DE GASTO DOS PASSEIOS (decisão de Adelci,
+      // 14/12/2026): a MESMA régua dos restaurantes (o mesmo
+      // tetoTicketPerfil: Econômico ≤ R$ 100, Intermediário ≤ R$ 250,
+      // Premium sem teto), aplicada à rotação automática dos passeios.
+      // Sem ela, o roteiro Intermediário de Buenos Aires caía com a
+      // Fiesta Gaucha (ARS 399.749 ≈ R$ 1.411 por pessoa) e os
+      // cena-shows (ARS 190.000 ≈ R$ 671 por pessoa) para quem declarou
+      // querer economizar. O preço POR PESSOA sai de precoEmReais
+      // (numérico, texto em R$ ou convertido pela cotação do dia) — a
+      // mesma base do custo que o tourItem soma: ficha "por veículo"
+      // divide pelo número de pessoas do roteiro; nos demais tipos o
+      // valor já é por pessoa. Passeio gratuito (R$ 0) permanece, e
+      // passeio SEM preço publicado PERMANECE ("a confirmar", não soma
+      // custo). Se o filtro esvaziar a rotação, volta o pool completo.
+      // Vale SÓ para a montagem automática (toursOrdered/nextTour): o
+      // tourPool devolvido na resposta (troca manual pelo viajante), as
+      // fichas e a busca (searchTrip) seguem como estão.
+      const precoPessoaTour = (t: (typeof tourPool)[number]): number | null => {
+        const pr = precoEmReais(t.preco, t.precoExt, moedaDoDestino).valor;
+        if (pr === null) return null;
+        return t.precoTipo === "veiculo" ? pr / args.people : pr;
+      };
+      const tourRotationPool =
+        tetoTicketPerfil === null
+          ? tourPool
+          : (() => {
+              const dentro = tourPool.filter((t) => {
+                const pp = precoPessoaTour(t);
+                return pp === null || pp <= tetoTicketPerfil;
+              });
+              return dentro.length > 0 ? dentro : tourPool;
+            })();
+
       const notes: string[] = [
         "Roteiro é uma sugestão editável, não uma promessa: troque ou remova itens, e confirme preço e disponibilidade no contato direto de cada casa.",
         `Custos estimados para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}: hospedagem por diária do quarto, passeios pelo preço publicado (por pessoa ou por veículo, como indicado) e restaurantes pelo ticket médio cadastrado. Transporte até o destino e gastos pessoais não entram.`,
@@ -11374,13 +11407,16 @@ export const Actions = {
       const restful = args.motivation === "descanso" || args.motivation === "hotel";
       const foodie = args.motivation === "gastronomia";
       const cultureFirst = args.motivation === "cultura";
+      // A rotação automática sorteia do pool JÁ filtrado pelo perfil
+      // de gasto (tourRotationPool); o tourPool completo segue na
+      // resposta para a troca manual.
       const toursOrdered = cultureFirst
-        ? [...tourPool].sort((a, b) => {
+        ? [...tourRotationPool].sort((a, b) => {
             const score = (t: (typeof tourPool)[number]) =>
               /visita|city|hist/i.test(`${t.tipo ?? ""} ${t.name}`) ? 0 : 1;
             return score(a) - score(b) || (b.notaAxis ?? -1) - (a.notaAxis ?? -1);
           })
-        : tourPool;
+        : tourRotationPool;
 
       interface Item {
         id: string;
