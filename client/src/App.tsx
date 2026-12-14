@@ -2276,8 +2276,10 @@ function ChargingStationsSection({
   destLon: number;
 }) {
   const [data, setData] = useState<EvStationsData | null>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let alive = true;
+    setOpen(false);
     setData(null);
     api
       .routeChargingStations({ ...origin, destLat, destLon })
@@ -2292,35 +2294,63 @@ function ChargingStationsSection({
     };
   }, [origin, destLat, destLon]);
 
+  const stationCount = data?.stations.length;
+
   return (
     <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
-      <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">ELETROPOSTOS NO CAMINHO</p>
-      {data === null ? (
-        <p className="text-sm text-[var(--dim)]">Procurando eletropostos no caminho…</p>
-      ) : data.aviso ? (
-        <p className="text-sm text-[var(--dim)]">{data.aviso}</p>
-      ) : data.stations.length === 0 ? (
-        <p className="text-sm text-[var(--dim)]">
-          Nenhum eletroposto encontrado neste corredor na base do Google. A cobertura pode estar incompleta:
-          vale confirmar as paradas de recarga num aplicativo de rede de recarga antes de sair.
-        </p>
-      ) : (
-        <>
-          <ul className="space-y-3">
-            {data.stations.map((s) => (
-              <EvStationRow
-                key={`${s.name}-${s.lat}-${s.lng}`}
-                name={s.name}
-                endereco={s.endereco}
-                lat={s.lat}
-                lng={s.lng}
-                distanceText={`a ~${fmtEvKm(s.kmFromOrigin)} km da origem`}
-                connectors={s.connectors}
-              />
-            ))}
-          </ul>
-          <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{EV_LIMITS_TEXT}</p>
-        </>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left text-sm font-semibold text-[var(--text)]"
+        >
+          <span>
+            ⚡ Eletropostos no caminho ({stationCount ?? "…"}){open ? "" : " — toque para ver"}
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
+            {open ? "▴" : "▾"}
+          </span>
+        </button>
+        {open && (
+          <GhostButton onClick={() => setOpen(false)} aria-expanded={true}>
+            Fechar ✕
+          </GhostButton>
+        )}
+      </div>
+      {open && (
+        <div className="mt-3 max-h-[62vh] overflow-y-auto pr-1">
+          {data === null ? (
+            <p className="text-sm text-[var(--dim)]">Procurando eletropostos no caminho…</p>
+          ) : data.aviso ? (
+            <p className="text-sm text-[var(--dim)]">{data.aviso}</p>
+          ) : data.stations.length === 0 ? (
+            <p className="text-sm text-[var(--dim)]">
+              Nenhum eletroposto encontrado neste corredor na base do Google. A cobertura pode estar incompleta:
+              vale confirmar as paradas de recarga num aplicativo de rede de recarga antes de sair.
+            </p>
+          ) : (
+            <>
+              <ul className="space-y-3">
+                {data.stations.map((s) => (
+                  <EvStationRow
+                    key={`${s.name}-${s.lat}-${s.lng}`}
+                    name={s.name}
+                    endereco={s.endereco}
+                    lat={s.lat}
+                    lng={s.lng}
+                    distanceText={`a ~${fmtEvKm(s.kmFromOrigin)} km da origem`}
+                    connectors={s.connectors}
+                  />
+                ))}
+              </ul>
+              <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{EV_LIMITS_TEXT}</p>
+            </>
+          )}
+          <div className="mt-4 text-center">
+            <GhostButton onClick={() => setOpen(false)}>Fechar ✕</GhostButton>
+          </div>
+        </div>
       )}
     </div>
   );
