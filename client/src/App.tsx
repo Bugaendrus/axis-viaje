@@ -2083,11 +2083,15 @@ function BudgetChip({ result }: { result: TripResult }) {
 }
 
 // Total discriminado da viagem (modelo definitivo de totais,
-// 13/12/2026): as parcelas são a fatia por pessoa de cada item do grupo
-// — deslocamento (o carro entra uma vez no grupo; o voo, por pessoa),
-// hospedagem (mediana da categoria escolhida × diárias × 1 quarto, base
-// de 2 pessoas), alimentação por pessoa, UM passeio (o destaque do
-// destino, nomeado na linha) e taxas. Parcela sem preço publicado fica
+// 13/12/2026): as parcelas exibidas são as DO GRUPO — o que de fato se
+// paga: deslocamento (o carro entra uma vez; o voo, por todas as
+// passagens), hospedagem (mediana da categoria escolhida × diárias ×
+// 1 quarto), alimentação de todos, UM passeio (o destaque do destino,
+// nomeado na linha) e taxas de todos. Os totais fecham com o total do
+// grupo e o por-pessoa. Correção de 13/12/2026 (relato do Adelci): as
+// linhas eram a fatia POR PESSOA e a hospedagem de Maceió (5 noites,
+// Intermediário) lia "R$ 845" — metade de um quarto de R$ 1.690 —
+// induzindo o planejamento ao erro. Parcela sem preço publicado fica
 // "sob consulta — fora do total", nunca inventada.
 function CostBreakdown({
   result,
@@ -2106,33 +2110,36 @@ function CostBreakdown({
   );
   return (
     <div className={`space-y-1.5 text-sm ${className ?? ""}`}>
-      {line("Deslocamento", fmtBRL(result.transp))}
+      {line("Deslocamento", fmtBRL(result.transpGrupo))}
       {line(
         "Hospedagem",
-        result.hospInfo === "sob-consulta" ? "sob consulta — fora do total" : fmtBRL(result.hosp),
+        result.hospInfo === "sob-consulta" ? "sob consulta — fora do total" : fmtBRL(result.hospGrupo),
       )}
       {line(
         foodMode === "lanches" ? "Alimentação: lanches e padaria (estimativa)" : "Alimentação (restaurantes)",
-        fmtBRL(result.alim),
+        fmtBRL(result.alimGrupo),
       )}
       {line(
         result.passeiosInfo === "incluidos" && result.passeiosNome
           ? `Passeio incluído: ${result.passeiosNome}`
           : "Passeios",
         result.passeiosInfo === "incluidos"
-          ? result.passeios === 0
+          ? result.passeiosGrupo === 0
             ? "grátis"
-            : fmtBRL(result.passeios)
+            : fmtBRL(result.passeiosGrupo)
           : result.passeiosInfo === "nao-incluidos"
             ? "não incluídos"
             : "sob consulta — fora do total",
       )}
-      {line("Taxas do destino", fmtBRL(result.taxas))}
+      {line("Taxas do destino", fmtBRL(result.taxasGrupo))}
       <div className="border-t border-[var(--border)] pt-1.5">
-        {line(result.people > 1 ? "Total estimado por pessoa" : "Total estimado", fmtBRL(result.custo), true)}
+        {line(
+          result.people > 1 ? `Total estimado para ${result.people} pessoas` : "Total estimado",
+          fmtBRL(result.custoGrupo),
+          true,
+        )}
       </div>
-      {result.people > 1 &&
-        line(`Total para ${result.people} pessoas`, fmtBRL(result.custoGrupo), true)}
+      {result.people > 1 && line("Total estimado por pessoa", fmtBRL(result.custo), true)}
       {result.hospGrupoAviso && (
         <p className="pt-1 text-xs leading-relaxed text-[var(--dim)]">
           A hospedagem foi calculada para 2 pessoas (1 quarto). Viajando em {result.people} pessoas, confirme o
@@ -2483,7 +2490,9 @@ function VerdictCard({
           </div>
         ) : (
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
-            <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">COMO O CUSTO SE DIVIDE</p>
+            <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--dim)]">
+              {result.people > 1 ? `COMO O CUSTO SE DIVIDE — TOTAL PARA ${result.people} PESSOAS` : "COMO O CUSTO SE DIVIDE"}
+            </p>
             <CostBreakdown result={result} foodMode={foodMode} />
           </div>
         )}
@@ -2767,7 +2776,9 @@ function CityPage({
                 ? result.people > 1
                   ? `VOCÊ PRECISA DE ${fmtBRL(result.custo)} POR PESSOA · ${fmtBRL(result.custoGrupo)} PARA ${result.people} PESSOAS — COMO O TOTAL SE DIVIDE`
                   : `VOCÊ PRECISA DE ${fmtBRL(result.custo)} — COMO O TOTAL SE DIVIDE`
-                : "COMO O CUSTO SE DIVIDE"}
+                : result.people > 1
+                  ? `COMO O CUSTO SE DIVIDE — TOTAL PARA ${result.people} PESSOAS`
+                  : "COMO O CUSTO SE DIVIDE"}
             </p>
             <CostBreakdown result={result} foodMode={searchedParams.foodMode} />
           </div>
