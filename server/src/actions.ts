@@ -2607,6 +2607,44 @@ async function fixInstallmentTexts(db: Db): Promise<{ fixed: boolean; ids: numbe
 //       carga (insertArgentinaDestinations).
 // Idempotente: numa base já corrigida (ou fresca, sem poluição) nada é
 // apagado e a inserção é integralmente pulada pelo dedupe.
+// Canais de reserva direta verificados (frente 1 do mapa × fila,
+// aprovado por Adelci em 14/12/2026): cada URL foi copiada do botão de
+// reserva do SITE OFICIAL da casa — nunca montada. A passagem só
+// preenche `reserva` onde a ficha está SEM canal (nunca sobrescreve um
+// canal existente) e é guardada por marcador próprio, um por lote.
+// Lote RN-1 (Touros, verificado em 14/12/2026): Vila Galé (motor
+// próprio da rede). As demais casas do lote não têm motor (Urca do
+// Tubarão e Paraíso do Brasil vendem por WhatsApp/telefone) ou não
+// abriram para verificar (Atlântica, Costa Prestige, Do Vozinho).
+const BOOKING_CHANNELS_RN1_KEY = "booking_channels_rn1_v1";
+
+const BOOKING_CHANNEL_FIXES_RN1: { destId: string; name: string; reserva: string }[] = [
+  {
+    destId: "tou",
+    name: "Vila Galé Resort Touros",
+    reserva: "https://reservas.vilagale.com/engine/search?hotel=32",
+  },
+];
+
+async function fixBookingChannelsRn1(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, BOOKING_CHANNELS_RN1_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const ids: number[] = [];
+  for (const fix of BOOKING_CHANNEL_FIXES_RN1) {
+    const rows = await db
+      .select()
+      .from(schema.hotels)
+      .where(and(eq(schema.hotels.destId, fix.destId), eq(schema.hotels.name, fix.name)));
+    for (const row of rows) {
+      if (row.reserva) continue;
+      await db.update(schema.hotels).set({ reserva: fix.reserva }).where(eq(schema.hotels.id, row.id));
+      ids.push(row.id);
+    }
+  }
+  await setSetting(db, BOOKING_CHANNELS_RN1_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
+}
+
 const ARGENTINA_IDS_FIX_KEY = "argentina_ids_fix_v1";
 
 const ARGENTINA_ID_REMAP: { polluted: string; fresh: string }[] = [
@@ -7857,6 +7895,10 @@ export const Actions = {
         // table is empty — running the correction first would suppress
         // that seed on a fresh/rebuilt database.
         await fixArgentinaIds(db);
+        // Canais de reserva direta verificados, lote RN-1 (14/12/2026):
+        // preenche `reserva` só onde a ficha está sem canal. Guardado
+        // pelo marcador booking_channels_rn1_v1.
+        await fixBookingChannelsRn1(db);
         // One-time data correction (13/12/2026): the Rio Grande do Sul
         // load reused Sergipe's destination id "can" for Canela — the
         // destination was never created and its 27 fichas landed inside
@@ -8014,6 +8056,10 @@ export const Actions = {
       // are already correct (brc/cba/sla) and no Brazilian destination
       // carries Argentine fichas, so this only records its marker.
       await fixArgentinaIds(db);
+      // Same booking-channels correction as the existing-db branch
+      // (lote RN-1, 14/12/2026): on a fresh seed the Vila Galé ficha
+      // already carries the channel, so this only records its marker.
+      await fixBookingChannelsRn1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
