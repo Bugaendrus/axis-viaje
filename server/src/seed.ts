@@ -37,6 +37,8 @@ import { AM_DEST_MEDIA, AM_DESTINATIONS, AM_ESTABLISHMENTS, AM_HOTELS, AM_HOTELS
 import { RNSUL_DEST_MEDIA, RNSUL_DESTINATIONS, RNSUL_ESTABLISHMENTS, RNSUL_HOTELS, RNSUL_MENUS, RNSUL_TOURS } from "./seed-rn-sul";
 import { AR_DEST_MEDIA, AR_DESTINATIONS, AR_ESTABLISHMENTS, AR_HOTELS, AR_MENUS, AR_TOURS } from "./seed-ar";
 import { UY_DEST_MEDIA, UY_DESTINATIONS, UY_ESTABLISHMENTS, UY_HOTELS, UY_MENUS, UY_TOURS } from "./seed-uy";
+import { MOS_DEST_MEDIA, MOS_DESTINATIONS, MOS_ESTABLISHMENTS, MOS_HOTELS, MOS_MENUS, MOS_TOURS } from "./seed-mos";
+import { ICA_DEST_MEDIA, ICA_DESTINATIONS, ICA_ESTABLISHMENTS, ICA_HOTELS, ICA_MENUS, ICA_TOURS } from "./seed-ica";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4786,6 +4788,49 @@ SEED.microLabels["uy-la-paloma"] = "Uruguai — La Paloma";
 SEED.microMacro["uy-la-paloma"] = "internacional";
 SEED.microLabels["uy-termas-dayman"] = "Uruguai — Termas del Daymán";
 SEED.microMacro["uy-termas-dayman"] = "internacional";
+
+// ── MOSSORÓ (RN) — DESTINO NOVO (seed-mos.ts) ────────────────────
+// 1 destino NOVO (`mos`, micro "rn-mossoro", macro "nordeste"):
+// 9 hospedagens, 10 restaurantes e 9 passeios/atrações, coletados em
+// 15/12/2026 (base_mossoro.md) e aprovados por Adelci em 15/12/2026.
+// Âncora: Hotel Thermas, com o canal direto HBook lido no site
+// oficial. No banco vivo, quem insere é a passagem guardada
+// loadMossoroIcapuiV1 (marcador "mossoro_icapui_v1") em actions.ts.
+for (const dest of MOS_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest; else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, MOS_HOTELS);
+Object.assign(SEED.establishments, MOS_ESTABLISHMENTS);
+Object.assign(SEED.tours, MOS_TOURS);
+for (const [destId, groups] of Object.entries(MOS_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, MOS_DEST_MEDIA);
+SEED.microLabels["rn-mossoro"] = "RN — Mossoró";
+SEED.microMacro["rn-mossoro"] = "nordeste";
+
+// ── ICAPUÍ (CE) — DESTINO NOVO (seed-ica.ts) ─────────────────────
+// 1 destino NOVO (`ica`, micro "ce-icapui", macro "nordeste"):
+// 10 hospedagens, 9 restaurantes e 8 passeios/atrações, coletados em
+// 15/12/2026 (base_icapi.md) e aprovados por Adelci em 15/12/2026.
+// Âncora: Hotel Casa do Mar, com o motor Omnibees lido na coleta (a
+// confirmação visual do href no site oficial ficou pendente — ver
+// ICA_PENDENCIAS). No banco vivo, quem insere é a mesma passagem
+// guardada loadMossoroIcapuiV1 (marcador "mossoro_icapui_v1").
+for (const dest of ICA_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest; else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, ICA_HOTELS);
+Object.assign(SEED.establishments, ICA_ESTABLISHMENTS);
+Object.assign(SEED.tours, ICA_TOURS);
+for (const [destId, groups] of Object.entries(ICA_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, ICA_DEST_MEDIA);
+SEED.microLabels["ce-icapui"] = "Ceará — Icapuí";
+SEED.microMacro["ce-icapui"] = "nordeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
