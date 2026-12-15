@@ -183,7 +183,8 @@ export const SEED: SeedData = {
     "aventura": 0.4,
     "hotel": 0.8,
     "regiao": 0.8
-   },
+   ,
+    "trabalho": 0.78},
    "snap": {
     "preco": 1479,
     "cia": "Azul",
@@ -230,7 +231,8 @@ export const SEED: SeedData = {
     "aventura": 0.5,
     "hotel": 0.8,
     "regiao": 0.9
-   },
+   ,
+    "trabalho": 0.89},
    "snap": {
     "preco": 894,
     "cia": "Azul",
@@ -277,7 +279,8 @@ export const SEED: SeedData = {
     "aventura": 0.5,
     "hotel": 0.7,
     "regiao": 0.8
-   },
+   ,
+    "trabalho": 0.79},
    "snap": {
     "preco": 1211,
     "cia": "LATAM",
@@ -581,7 +584,8 @@ export const SEED: SeedData = {
     "aventura": 0.5,
     "hotel": 0.9,
     "regiao": 1
-   },
+   ,
+    "trabalho": 0.9},
    "snap": {
     "preco": 4106,
     "cia": "LATAM",
@@ -658,7 +662,8 @@ export const SEED: SeedData = {
     "aventura": 0.6,
     "hotel": 0.8,
     "regiao": 1
-   },
+   ,
+    "trabalho": 0.95},
    "snap": null,
    "snapFr": null,
    "snapHrec": null,
@@ -728,7 +733,8 @@ export const SEED: SeedData = {
     "aventura": 1,
     "hotel": 0.7,
     "regiao": 0.8
-   },
+   ,
+    "trabalho": 0.92},
    "snap": null,
    "snapFr": null,
    "snapHrec": null,
@@ -3547,7 +3553,8 @@ export const SEED: SeedData = {
   "cultura": "Cultura e história",
   "aventura": "Natureza e aventura",
   "hotel": "Curtir o hotel / resort",
-  "regiao": "Curtir a região"
+  "regiao": "Curtir a região",
+  "trabalho": "Trabalho e negócios"
  },
  // Fotos reais verificadas em 11/12/2026 (Wikimedia Commons, licença livre,
  // autor/licença conferidos na página do arquivo; Parrachos: foto oficial da
