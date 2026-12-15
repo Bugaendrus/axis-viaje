@@ -1148,6 +1148,65 @@ function v3Oferta(pop: number): number {
   return pop / (pop + 3);
 }
 
+// OFERTA POR FAIXAS-ÂNCORA DE POPULAÇÃO (decisão do proprietário,
+// 15/12/2026; simulada antes em
+// simulacao_v3_cultura_faixas_populacao_2026-12-15.md, calibragem
+// MODERADA): em Cultura/Gastronomia a curva acima condenava a classe
+// inteira fora das metrópoles — com k fixo 3, uma cidade de 265 mil
+// habitantes lia V3 = 0,08 e a oferta cultural real dela (teatro,
+// museus, festas) não entrava em lugar nenhum; dos 61 destinos de
+// vocação Cultura, 37 nasciam REJEITADO na própria vocação. A correção
+// mantém a forma pop/(pop+k), mas o k — a população em que a oferta
+// chega à metade — desliza por FAIXAS-ÂNCORA de população: cidade
+// pequena satura cedo (a oferta dela não precisa de milhões de
+// moradores para existir) e, de 8 milhões para cima, k = 3 e a curva é
+// EXATAMENTE a anterior (metrópole intocada). Entre uma âncora e outra
+// o k desliza por interpolação em potência (k = k₀·(pop/pop₀)^β, β < 1
+// em todos os trechos; abaixo da primeira âncora, extrapola pelo
+// primeiro trecho) — faixa dura, sem transição, inverteria em toda
+// borda (a cidade logo acima pontuaria MENOS que a logo abaixo). A
+// curva resultante é monotônica e o V3 novo é ≥ o anterior em qualquer
+// população: nenhuma nota de Cultura/Gastronomia cai, em nenhum
+// destino (conferido na réplica da simulação e na conferência da
+// carga). ESCOPO: esta curva vale SÓ no regime "oferta"
+// (Cultura/Gastronomia); o meio-termo de Curtir a Região continua com a
+// v3Oferta original dentro da sua média — Região fica para decisão
+// separada do proprietário.
+const V3_OFERTA_ANCHORS: ReadonlyArray<readonly [number, number]> = [
+  [0.005, 0.011], // 5 mil
+  [0.01, 0.016], // 10 mil
+  [0.02, 0.028], // 20 mil
+  [0.05, 0.062], // 50 mil
+  [0.1, 0.115], // 100 mil
+  [0.3, 0.33], // 300 mil
+  [1, 1.05], // 1 milhão
+  [2, 1.95], // 2 milhões
+  [4, 2.75], // 4 milhões
+  [8, 3], // 8 milhões ou mais: k = 3, a curva anterior
+];
+
+function kOfertaFaixas(pop: number): number {
+  if (pop >= 8) return 3;
+  const first: readonly [number, number] = V3_OFERTA_ANCHORS[0] ?? [0.005, 0.011];
+  let i = 0;
+  if (pop >= first[0]) {
+    while (i < V3_OFERTA_ANCHORS.length - 2) {
+      const next = V3_OFERTA_ANCHORS[i + 1];
+      if (!next || pop < next[0]) break;
+      i++;
+    }
+  }
+  const [p0, k0] = V3_OFERTA_ANCHORS[i] ?? first;
+  const [p1, k1] = V3_OFERTA_ANCHORS[i + 1] ?? [p0, k0];
+  const beta = Math.log(k1 / k0) / Math.log(p1 / p0);
+  return k0 * Math.pow(pop / p0, beta);
+}
+
+function v3OfertaFaixas(pop: number): number {
+  if (!(pop > 0)) return 0;
+  return pop / (pop + kOfertaFaixas(pop));
+}
+
 // Regime do ambiente por motivação avaliada.
 function ambienteRegime(motivation: string): "tranquilidade" | "oferta" | "meio" {
   if (motivation === "cultura" || motivation === "gastronomia") return "oferta";
@@ -1156,13 +1215,27 @@ function ambienteRegime(motivation: string): "tranquilidade" | "oferta" | "meio"
 }
 
 // V3 PELA MOTIVAÇÃO: a mesma cidade é agito para descansar e programa
-// para cultura — o fator muda de leitura, não de destino.
-export function v3Ambiente(pop: number, desloc: number, motivation: string): number {
+// para cultura — o fator muda de leitura, não de destino. A curva
+// "faixas" (15/12/2026) vale no regime "oferta"; a curva "legado" é a
+// equação anterior inteira, preservada como referência da trava
+// anti-virada da vocação (vocacaoDe, abaixo). O meio-termo de Região
+// usa a v3Oferta original nas DUAS curvas — a recalibragem não toca
+// Região.
+function v3AmbienteCurva(
+  pop: number,
+  desloc: number,
+  motivation: string,
+  curva: "faixas" | "legado",
+): number {
   const regime = ambienteRegime(motivation);
-  if (regime === "oferta") return v3Oferta(pop);
+  if (regime === "oferta") return curva === "faixas" ? v3OfertaFaixas(pop) : v3Oferta(pop);
   const tranq = v3Tranquilidade(pop, desloc);
   if (regime === "meio") return (tranq + v3Oferta(pop)) / 2;
   return tranq;
+}
+
+export function v3Ambiente(pop: number, desloc: number, motivation: string): number {
+  return v3AmbienteCurva(pop, desloc, motivation, "faixas");
 }
 
 // Cansaço pesa pouco em Cultura/Gastronomia/Região: a fricção do retorno
@@ -1194,6 +1267,20 @@ export function adequadasDe(d: DestData): string[] {
 // a de MAIOR Nota do Destino (já com a equação nova — calcDestNote);
 // persistindo o empate, a primeira na ordem canônica. `empatadas` lista
 // todas as que dividiram o topo, para a conferência do proprietário.
+//
+// TRAVA ANTI-VIRADA (15/12/2026, junto da recalibragem do V3): a
+// correção da curva de oferta levanta a nota de Gastronomia/Cultura sem
+// o destino mudar em nada — e, no desempate por nota, isso trocaria a
+// IDENTIDADE de destinos empatados por oscilação pequena (Maceió, de
+// praias paradisíacas, viraria "gastronomia" por 7,3 × 7,2). Então: a
+// INCUMBENTE é quem vencia o desempate pela equação ANTERIOR à
+// recalibragem (curva "legado" — a vocação que o destino tem hoje), e a
+// desafiante só toma a vocação se a Nota do Destino dela vencer a da
+// incumbente, já na equação nova, por margem MAIOR que 0,5 ponto na
+// escala exibida (1 casa decimal): vantagem de exatos 0,5 não vira
+// (Campinas: gastronomia 6,8 × hotel 6,3 — fica hotel; Porto Alegre:
+// 7,7 × 7,7 — fica hotel; Maceió: 7,3 × 7,2 — fica praia). Virada de
+// verdade, com vantagem maior que 0,5, continua possível.
 export function vocacaoDe(d: DestData): { id: string; label: string; empatadas: string[] } | null {
   const present = MOTIVATION_ORDER.filter(
     (m) => typeof d.fit[m] === "number" && Number.isFinite(d.fit[m]),
@@ -1203,14 +1290,43 @@ export function vocacaoDe(d: DestData): { id: string; label: string; empatadas: 
   const tied = present.filter((m) => (d.fit[m] as number) === maxFit);
   let chosen = tied[0] as string;
   if (tied.length > 1) {
+    // Incumbente: o desempate pela equação anterior (curva "legado"),
+    // com a mesma regra de hoje (maior nota; persistindo, a primeira
+    // na ordem canônica).
+    let incumbent = tied[0] as string;
+    {
+      let bestNote = Number.NEGATIVE_INFINITY;
+      for (const m of tied) {
+        const n = calcDestNoteCurva(d, m, "legado");
+        const v = n === null ? Number.NEGATIVE_INFINITY : n;
+        if (v > bestNote + 1e-9) {
+          bestNote = v;
+          incumbent = m;
+        }
+      }
+    }
+    // A melhor pela equação nova — e a nota nova da incumbente, para a
+    // margem da trava.
+    let best = tied[0] as string;
     let bestNote = Number.NEGATIVE_INFINITY;
+    const newNotes = new Map<string, number | null>();
     for (const m of tied) {
       const n = calcDestNote(d, m);
+      newNotes.set(m, n);
       const v = n === null ? Number.NEGATIVE_INFINITY : n;
       if (v > bestNote + 1e-9) {
         bestNote = v;
-        chosen = m;
+        best = m;
       }
+    }
+    chosen = incumbent;
+    if (best !== incumbent) {
+      const incNote = newNotes.get(incumbent) ?? null;
+      const lead =
+        incNote === null || bestNote === Number.NEGATIVE_INFINITY
+          ? Number.POSITIVE_INFINITY
+          : Math.round((bestNote - incNote) * 10) / 10;
+      if (lead > 0.5) chosen = best;
     }
   }
   return { id: chosen, label: motivationLabel(chosen), empatadas: tied };
@@ -1495,9 +1611,14 @@ export function calcScore(
 //                    receita de 13/12/2026 (21h), a leitura depende da
 //                    motivação avaliada: tranquilidade (a forma SUAVE,
 //                    pop/(pop+3) + desloc/4 com teto) para
-//                    Descanso/Praia/Hotel/Aventura, OFERTA (pop/(pop+3))
-//                    para Cultura/Gastronomia e a média das duas para
-//                    Curtir a Região. Antes era sempre a tranquilidade —
+//                    Descanso/Praia/Hotel/Aventura, OFERTA para
+//                    Cultura/Gastronomia — desde 15/12/2026 pela curva
+//                    de faixas-âncora de população (v3OfertaFaixas; era
+//                    pop/(pop+3), que reprovava a classe inteira fora
+//                    das metrópoles) — e a média das duas para Curtir a
+//                    Região (a média segue com a curva original:
+//                    Região não entrou na recalibragem). Antes era
+//                    sempre a tranquilidade —
 //                    e era assim que a metrópole boa de cultura tirava
 //                    3–4 "de destino" na própria vocação;
 //   V4 (hospedagem): nota/10, da ficha;
@@ -1518,6 +1639,16 @@ export function calcScore(
 // inventado. Escala 0–10 com uma casa decimal — a mesma escala das Notas
 // AXIS de hospedagem e de estabelecimento já exibidas no app.
 export function calcDestNote(d: DestData, motivation: string | null): number | null {
+  return calcDestNoteCurva(d, motivation, "faixas");
+}
+
+// A mesma nota pela equação ANTERIOR à recalibragem do V3 (curva
+// "legado") — referência da trava anti-virada em vocacaoDe.
+function calcDestNoteCurva(
+  d: DestData,
+  motivation: string | null,
+  curva: "faixas" | "legado",
+): number | null {
   if (d.pop === null || d.desloc === null || d.nota === null) return null;
   const fitVals = Object.values(d.fit).filter((x) => typeof x === "number" && Number.isFinite(x));
   if (fitVals.length === 0) return null;
@@ -1530,7 +1661,7 @@ export function calcDestNote(d: DestData, motivation: string | null): number | n
     motivation !== null && d.fit[motivation] !== undefined
       ? motivation
       : MOTIVATION_ORDER.find((m) => d.fit[m] === Math.max(...fitVals)) ?? null;
-  const v3 = v3Ambiente(d.pop, d.desloc, motAval ?? "");
+  const v3 = v3AmbienteCurva(d.pop, d.desloc, motAval ?? "", curva);
   const v4 = clamp01(d.nota / 10);
   const v7 = clamp01(
     motAval !== null && d.fit[motAval] !== undefined ? d.fit[motAval] : Math.max(...fitVals),
