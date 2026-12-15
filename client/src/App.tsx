@@ -3721,13 +3721,21 @@ function RouteSection({
   const progressRef = useRef<{ sig: string; value: number }>({ sig: "", value: 0 });
   // Voice guidance (dono, 14/12/2026): on by default, toggle in the nav
   // panel. voiceStateRef tracks what was already announced — step index,
-  // distance bands per step ("idx:500" / "idx:150"), arrival, off-route —
-  // so each announcement fires exactly once; reset on start and whenever
-  // the route itself changes (e.g. after an off-route recalculation).
+  // distance bands per step ("idx:500" / "idx:150"), radar bands per
+  // radar ("distM:600" / "distM:200"), arrival, off-route — so each
+  // announcement fires exactly once; reset on start and whenever the
+  // route itself changes (e.g. after an off-route recalculation).
   const [voiceOn, setVoiceOn] = useState(true);
-  const voiceStateRef = useRef<{ stepIdx: number; bands: Set<string>; arrived: boolean; offRoute: boolean }>({
+  const voiceStateRef = useRef<{
+    stepIdx: number;
+    bands: Set<string>;
+    radarBands: Set<string>;
+    arrived: boolean;
+    offRoute: boolean;
+  }>({
     stepIdx: -1,
     bands: new Set<string>(),
+    radarBands: new Set<string>(),
     arrived: false,
     offRoute: false,
   });
@@ -3975,7 +3983,13 @@ function RouteSection({
     setNavMsg(null);
     setNavOn(true);
     progressRef.current = { sig: "", value: 0 };
-    voiceStateRef.current = { stepIdx: -1, bands: new Set<string>(), arrived: false, offRoute: false };
+    voiceStateRef.current = {
+      stepIdx: -1,
+      bands: new Set<string>(),
+      radarBands: new Set<string>(),
+      arrived: false,
+      offRoute: false,
+    };
     voiceRouteRef.current = "";
     lastNavRef.current = null;
     // Keep the screen awake while navigating, when the device allows it.
@@ -4068,12 +4082,32 @@ function RouteSection({
     return {
       remainingM,
       remainingMin,
+      totalPathM: totalPath,
       currentIdx,
       nextStep,
       distToNextM,
       offRoute: proj.distM > (mode === "driving" ? 90 : 60),
       arrived: distToDestM < 60 || remainingM < 50,
     };
+  })();
+
+  // Fixed radars on this route (crossed server-side from the DNIT /
+  // MapaRadar bases): the summary counts feed the line under the route
+  // info, and the next radar ahead of the live progress feeds the nav
+  // panel line and the voice announcements. Progress along the route
+  // is the total path length minus what is still remaining.
+  const radares = data?.ok ? data.radares : [];
+  const dnitRadarCount = radares.filter((r) => r.fonte === "DNIT").length;
+  const mapaRadarCount = radares.length - dnitRadarCount;
+  const radarCountsText = [
+    ...(dnitRadarCount > 0 ? [`${dnitRadarCount} do DNIT, fonte oficial`] : []),
+    ...(mapaRadarCount > 0 ? [`${mapaRadarCount} do MapaRadar, fonte comunitária`] : []),
+  ].join(" · ");
+  const navProgressM = navInfo ? navInfo.totalPathM - navInfo.remainingM : null;
+  const nextRadar = (() => {
+    if (navProgressM === null) return null;
+    const r = radares.find((x) => x.distM > navProgressM - 50);
+    return r ? { radar: r, distToM: Math.max(0, r.distM - navProgressM) } : null;
   })();
 
   // Voice announcements, driven by the navInfo primitives above so each
@@ -4087,6 +4121,9 @@ function RouteSection({
   const navNextStepText = navInfo?.nextStep?.text ?? null;
   const navArrivedFlag = navInfo?.arrived ?? false;
   const navOffRouteFlag = navInfo?.offRoute ?? false;
+  const navRadarDistM = nextRadar?.radar.distM ?? null;
+  const navRadarDistToM = nextRadar?.distToM ?? null;
+  const navRadarVel = nextRadar?.radar.vel ?? null;
   const navRouteKey = data?.ok ? `${data.originLabel}->${data.destLabel}:${data.distanceKm ?? ""}` : "";
   useEffect(() => {
     if (!navOn || !voiceOn) return;
@@ -4095,6 +4132,7 @@ function RouteSection({
       voiceRouteRef.current = navRouteKey;
       st.stepIdx = -1;
       st.bands = new Set<string>();
+      st.radarBands = new Set<string>();
       st.arrived = false;
       st.offRoute = false;
     }
@@ -4113,6 +4151,22 @@ function RouteSection({
       }
     } else if (st.offRoute) {
       st.offRoute = false;
+    }
+    // Fixed-radar announcements: bands at ~600 m and ~200 m ahead of
+    // each radar, once per band per radar. A radar announcement wins
+    // the cycle — the maneuver state below is left untouched, so the
+    // maneuver still speaks on the next cycle through its own
+    // triggers (and stays on the panel throughout).
+    if (navRadarDistM !== null && navRadarDistToM !== null) {
+      const crossed = [600, 200].filter(
+        (band) => navRadarDistToM <= band && !st.radarBands.has(`${navRadarDistM}:${band}`),
+      );
+      if (crossed.length > 0) {
+        for (const band of crossed) st.radarBands.add(`${navRadarDistM}:${band}`);
+        const band = Math.min(...crossed);
+        speakPt(`Radar em ${band} metros${navRadarVel !== null ? `, limite de ${navRadarVel}` : ""}.`);
+        return;
+      }
     }
     if (navStepIdx === null) return;
     const maneuver =
@@ -4144,7 +4198,19 @@ function RouteSection({
         }
       }
     }
-  }, [navOn, voiceOn, navRouteKey, navStepIdx, navDistToNextM, navNextStepText, navArrivedFlag, navOffRouteFlag]);
+  }, [
+    navOn,
+    voiceOn,
+    navRouteKey,
+    navStepIdx,
+    navDistToNextM,
+    navNextStepText,
+    navArrivedFlag,
+    navOffRouteFlag,
+    navRadarDistM,
+    navRadarDistToM,
+    navRadarVel,
+  ]);
 
   // "Dentro do aeroporto": when the origin or the destination is an airport
   // (typed, or picked from a suggestion), offer the in-app airport guide —
@@ -4411,6 +4477,18 @@ function RouteSection({
               <strong>{data.distanceKm?.toLocaleString("pt-BR")} km</strong> · cerca de <strong>{data.durationMin} min</strong>
               <span className="text-[var(--dim)]"> · de {data.originLabel} até {data.destLabel}</span>
             </p>
+            <p className="mt-2 text-sm text-[var(--dim)]">
+              {radares.length > 0 ? (
+                <>
+                  <strong className="text-[var(--text)]">
+                    {radares.length === 1 ? "1 radar fixo neste trajeto" : `${radares.length} radares fixos neste trajeto`}
+                  </strong>{" "}
+                  ({radarCountsText}). A base pode não ter todos os radares — vale sempre a placa da via.
+                </>
+              ) : (
+                "Nenhum radar fixo conhecido neste trajeto nas bases do DNIT e do MapaRadar — isso não garante que não haja fiscalização no caminho."
+              )}
+            </p>
             <div className="mt-4 grid gap-2">
               {!navOn ? (
                 <button
@@ -4460,6 +4538,14 @@ function RouteSection({
                         ? `Em ${fmtDistM(navInfo.distToNextM)}: ${navInfo.nextStep.text}`
                         : `Siga até ${data.destLabel}`}
                     </p>
+                    {nextRadar && nextRadar.distToM <= 1000 && (
+                      <p className="mt-1 text-base font-semibold text-[var(--warn)]">
+                        Radar em {fmtDistM(nextRadar.distToM)} —{" "}
+                        {nextRadar.radar.via ? `${nextRadar.radar.via} · ` : ""}
+                        {nextRadar.radar.fonte === "DNIT" ? "DNIT (oficial)" : "MapaRadar (comunitário)"}
+                        {nextRadar.radar.vel !== null && <> · limite de {nextRadar.radar.vel} km/h</>}
+                      </p>
+                    )}
                     <p className="mt-1 text-sm text-[var(--dim)]">
                       Faltam <strong className="text-[var(--text)]">{fmtDistM(navInfo.remainingM)}</strong>
                       {navInfo.remainingMin !== null && <> · cerca de <strong className="text-[var(--text)]">{fmtRemainingMin(navInfo.remainingMin)}</strong></>}
