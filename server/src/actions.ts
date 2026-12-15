@@ -3008,6 +3008,49 @@ async function backfillJacareMargemV1(db: Db): Promise<{ done: boolean; tours: n
   return { done: true, tours: tourRows.length };
 }
 
+// Reparo da foto da ficha da margem do Jacaré (15/12/2026): a ficha
+// entrou no ar SEM foto por causa da ordem dos uploads — cada arquivo
+// sobe num commit próprio e o Railway faz deploy a cada commit, então
+// a passagem backfillJacareMargemV1 rodou num deploy intermediário em
+// que o actions.ts já tinha a passagem, mas o seed.ts AINDA NÃO tinha
+// a entrada de mídia da ficha (SEED.tourMedia, chave "jpa|<nome>"): o
+// seedTourRow gravou mediaJson nulo, e o marcador jacare_margem_v1
+// impede a reinserção da ficha. O applySeedMedia também não resolve —
+// é guardado pelo marcador antigo media_seed_v1, já consumido.
+// Esta passagem grava a foto do SEED na ficha SOMENTE se ela existir
+// em `jpa` com o nome exato da ficha E estiver sem nenhuma foto — a
+// mesma ética do applySeedMedia: mídia já presente (inclusive editada
+// ou esvaziada pelo proprietário) nunca é sobrescrita. Guardado pelo
+// marcador "jacare_margem_media_v1". Roda DEPOIS de
+// backfillJacareMargemV1 nos dois ramos de init. Fail-soft: qualquer
+// erro é registrado e a passagem retorna SEM gravar o marcador (tenta
+// de novo na próxima subida), sem nunca quebrar o seedCatalog.
+const JACARE_MARGEM_MEDIA_KEY = "jacare_margem_media_v1";
+
+async function applyJacareMargemMediaV1(db: Db): Promise<{ done: boolean; filled: number }> {
+  try {
+    const marker = await getSetting(db, JACARE_MARGEM_MEDIA_KEY);
+    if (marker) return { done: false, filled: 0 };
+    const destId = "jpa";
+    const nome = JPA_JACARE_MARGEM_TOURS[0]?.nome;
+    const seedMedia = nome ? SEED.tourMedia[`${destId}|${nome}`] : undefined;
+    let filled = 0;
+    if (nome && seedMedia && seedMedia.length > 0) {
+      const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+      const row = existingTours.find((t) => t.name === nome);
+      if (row && parseMedia(row.mediaJson).length === 0) {
+        await db.update(schema.tours).set({ mediaJson: JSON.stringify(seedMedia) }).where(eq(schema.tours.id, row.id));
+        filled = 1;
+      }
+    }
+    await setSetting(db, JACARE_MARGEM_MEDIA_KEY, `${new Date().toISOString()}|f:${filled}`);
+    return { done: true, filled };
+  } catch (err) {
+    console.error("Falha no reparo da foto da ficha da margem do Jacaré:", err);
+    return { done: false, filled: 0 };
+  }
+}
+
 // Backfill de horários de funcionamento (coleta de 14/12/2026, aprovada
 // por Adelci): as fichas de Touros (seed.ts + seed-rn-rest.ts) e de
 // Buenos Aires (seed-bue.ts) ganharam horarioTxt/abreAlmoco/abreJantar,
@@ -8493,6 +8536,12 @@ export const Actions = {
         // (preco 0, grátis) — aprovada por Adelci. INSERT-only,
         // guardado pelo marcador jacare_margem_v1.
         await backfillJacareMargemV1(db);
+        // Reparo da foto da ficha da margem do Jacaré (15/12/2026):
+        // a ficha nasceu sem mediaJson num deploy intermediário (a
+        // passagem rodou antes de o seed.ts com a entrada de mídia
+        // subir). Fill-only — só grava se a ficha estiver sem foto —
+        // guardado pelo marcador jacare_margem_media_v1.
+        await applyJacareMargemMediaV1(db);
         // Horários de funcionamento coletados (14/12/2026): preenche
         // horarioTxt/abreAlmoco/abreJantar das fichas de Touros e
         // Buenos Aires onde ainda estão NULL. Fill-only, guardado
@@ -8690,6 +8739,11 @@ export const Actions = {
       // margin ficha (preco 0, dedupe by name) and records its
       // marker.
       await backfillJacareMargemV1(db);
+      // Same Jacaré margin media repair as the existing-db branch
+      // (15/12/2026): on a fresh seed the backfill above already
+      // inserts the ficha with its seed photo, so the repair finds
+      // media in place and only records its marker.
+      await applyJacareMargemMediaV1(db);
       // Same opening-hours backfill as the existing-db branch
       // (14/12/2026): on a fresh seed the rows just inserted already
       // carry the collected hours, so this only records its marker.
