@@ -212,16 +212,17 @@ export function MapViewer({ places, overlays, baseStyle, center, zoom, onUnavail
     if (!el || mapRef.current) return;
     try {
       const map = L.map(el, { scrollWheelZoom: false, attributionControl: true });
-      const tiles =
-        baseStyle === "dark"
-          ? L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-              maxZoom: 19,
-              attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-            })
-          : L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-              maxZoom: 19,
-              attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-            });
+      // Tiles: ALWAYS the standard OpenStreetMap layer, for every
+      // baseStyle. The CARTO dark basemap used here until 14/12/2026
+      // started answering with dark tiles watermarked "API KEY REQUIRED"
+      // (it now demands an API key) — that watermark was the "API" text
+      // the owner saw flickering behind the navigation map. Do not
+      // reintroduce a keyed basemap without a configured key.
+      void baseStyle;
+      const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      });
       tiles.addTo(map);
       layerRef.current = L.layerGroup().addTo(map);
       map.setView([0, 0], 2);
