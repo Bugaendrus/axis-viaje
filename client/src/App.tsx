@@ -38,6 +38,7 @@ type TripResult,
 } from "./ui";
 import { AIRPORT_CATEGORIES, AIRPORT_HUBS, airportShortName, airportSiteUrl, matchAirportHub, type AirportHub } from "./airports";
 import { InstallAppSection } from "./pwa";
+import { AssistantFab } from "./Assistant";
 import { OwnerSection } from "./Owner";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection, type SearchSummary } from "./Modules";
 import { suggestLocalidades } from "./localidades";
@@ -229,6 +230,11 @@ export function App() {
 
         <BrandFooter />
       </main>
+      {/* Public entry to the Assistente Axis (owner decision, 15/12/2026):
+          fixed gold button in the bottom corner of the whole public app.
+          Hidden while the Owner Area is open — the owner has the same chat
+          as a test bench inside the panel, next to the audit log. */}
+      {!internoAxis && <AssistantFab />}
     </div>
   );
 }
