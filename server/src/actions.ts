@@ -8423,6 +8423,883 @@ async function recollectHotelsPlaces(
   return { ok: true, error: null, keyConfigured: true, processed, updated, notFound, ambiguous, noRating, remaining, cycleComplete };
 }
 
+// ---------------------------------------------------------------------------
+// Assistente Axis (protótipo — decisão do proprietário, 15/12/2026).
+//
+// Chat dentro do app que responde SOMENTE com dados reais do catálogo: os
+// mesmos números da pesquisa (autoCalc/calcScore sobre as fichas, sem
+// gravar pesquisa na tabela de buscas), os motivos públicos dos cartões,
+// os totais discriminados e os contatos publicados das fichas. NUNCA
+// inventa preço, disponibilidade ou informação fora da base: sem dado,
+// diz que não tem e aponta a ficha do destino ou o contato da casa. A
+// assistente NÃO fecha reserva: o contato é direto com o estabelecimento,
+// pelo fluxo que já existe (registro + voucher na ficha).
+//
+// SEGREDO DO MODELO (adendo do proprietário, 15/12/2026): a assistente só
+// apresenta informação de FRONT-END — destinos, notas 0–10, motivos em
+// linguagem simples, totais estimados e o que já é público no site. Ela
+// NUNCA revela equações, variáveis, pesos, limiares/réguas, score 0–1 nem
+// como a nota é calculada por dentro — é segredo da ferramenta. As
+// explicações de "como funciona" usam SOMENTE os textos públicos que o
+// próprio site já exibe ao visitante (o NOTES_EXPLAINER do cliente,
+// copiado verbatim abaixo, e as frases dele). Perguntas que tentam
+// extrair o modelo caem no tipo "extracao" e recebem sempre a explicação
+// pública + a oferta de mostrar os motivos de um destino — sem variar
+// para o técnico, nem sob insistência. E nenhuma resposta usa o score
+// 0–1: a Nota da Viagem aparece de 0 a 10, exatamente como no cartão
+// público da pesquisa.
+
+export const ASSISTANT_MESSAGE_LIMIT = 20;
+
+// Texto público oficial das três notas — o mesmo que o site exibe ao
+// visitante (NOTES_EXPLAINER em client/src/App.tsx). É a ÚNICA explicação
+// de "como a nota funciona" que a assistente pode dar.
+const ASSISTANT_NOTES_EXPLAINER =
+  "A nota do mercado é a avaliação de quem já foi: hospedagens e atrações. A nossa Nota do Destino mede o lugar NA VOCAÇÃO dele — aquilo que ele faz de melhor (descanso, praia, cultura, gastronomia...) — lendo o tamanho da cidade e o movimento do jeito certo para essa vocação: o que é agito para descansar é oferta de programas para quem vai por cultura. A Nota da sua Viagem soma o caminho: não o tempo puro, mas a proporção entre o deslocamento e os dias de permanência — e, quando a permanência é curta para a viagem, ela recomenda o mínimo e o ideal de dias. O selo (aprovado, aprovado com reserva ou rejeitado) nasce da Nota do Destino: um lugar bom na vocação dele não é reprovado só por ficar longe. Com as três notas, você tem mais elementos para decidir o que pesa mais para você.";
+
+// Frases públicas individuais (verbatim do mesmo texto oficial acima).
+const ASSISTANT_NOTE_MERCADO = "A nota do mercado é a avaliação de quem já foi: hospedagens e atrações.";
+const ASSISTANT_NOTE_DESTINO =
+  "A nossa Nota do Destino mede o lugar NA VOCAÇÃO dele — aquilo que ele faz de melhor (descanso, praia, cultura, gastronomia...) — lendo o tamanho da cidade e o movimento do jeito certo para essa vocação: o que é agito para descansar é oferta de programas para quem vai por cultura.";
+const ASSISTANT_NOTE_VIAGEM =
+  "A Nota da sua Viagem soma o caminho: não o tempo puro, mas a proporção entre o deslocamento e os dias de permanência — e, quando a permanência é curta para a viagem, ela recomenda o mínimo e o ideal de dias.";
+const ASSISTANT_NOTE_SELO =
+  "O selo (aprovado, aprovado com reserva ou rejeitado) nasce da Nota do Destino: um lugar bom na vocação dele não é reprovado só por ficar longe.";
+
+// Como a pesquisa funciona, só com fatos públicos do site (pesquisa
+// aberta, totais com preços publicados, contato direto com registro).
+const ASSISTANT_COMO_FUNCIONA =
+  "A pesquisa é aberta, sem precisar de cadastro: você informa de onde sai, para onde quer ir, quantos dias, quantas pessoas, a motivação da viagem e o perfil de gasto (econômico, intermediário ou premium). O site mostra o total estimado discriminado — deslocamento, hospedagem, alimentação, um passeio e taxas do destino — usando só preços publicados nas fichas: o que não tem preço publicado aparece como “sob consulta” e fica fora do total, nunca inventado. Junto vêm as três notas, de 0 a 10, com os motivos em linguagem simples. Para reservar, o contato é direto com a casa, pela ficha dela — e o contato fica registrado com a referência da Axis Viaje (o voucher).";
+
+export interface AssistantHotel {
+  destId: string;
+  name: string;
+  diaria: number | null;
+  whats: string | null;
+  tel: string | null;
+  site: string | null;
+  reserva: string | null;
+  email: string | null;
+  endereco: string | null;
+  apelidos: string | null;
+}
+
+export interface AssistantEstab {
+  destId: string;
+  name: string;
+  tipo: string | null;
+  whats: string | null;
+  tel: string | null;
+  site: string | null;
+  email: string | null;
+  endereco: string | null;
+}
+
+export interface AssistantTour {
+  id: number;
+  destId: string;
+  name: string;
+  preco: number | null;
+  precoTipo: string;
+  whats: string | null;
+  tel: string | null;
+  site: string | null;
+  email: string | null;
+  operadora: string | null;
+}
+
+export interface AssistantData {
+  dests: DestData[];
+  hotels: AssistantHotel[];
+  estabs: AssistantEstab[];
+  tours: AssistantTour[];
+}
+
+async function loadAssistantData(db: Db): Promise<AssistantData> {
+  const [destRows, hotelRows, estabRows, tourRows] = await Promise.all([
+    db.select().from(schema.destinations),
+    db.select().from(schema.hotels),
+    db.select().from(schema.establishments),
+    db.select().from(schema.tours),
+  ]);
+  return {
+    dests: destRows.map(destFromRow),
+    hotels: hotelRows.map((h) => ({
+      destId: h.destId,
+      name: h.name,
+      diaria: h.diaria,
+      whats: h.whats,
+      tel: h.tel,
+      site: h.site,
+      reserva: h.reserva,
+      email: h.email,
+      endereco: h.endereco,
+      apelidos: h.apelidos,
+    })),
+    estabs: estabRows.map((e) => ({
+      destId: e.destId,
+      name: e.name,
+      tipo: e.tipo,
+      whats: e.whats,
+      tel: e.tel,
+      site: e.site,
+      email: e.email,
+      endereco: e.endereco,
+    })),
+    tours: tourRows.map((t) => ({
+      id: t.id,
+      destId: t.destId,
+      name: t.name,
+      preco: t.preco,
+      precoTipo: t.precoTipo,
+      whats: t.whats,
+      tel: t.tel,
+      site: t.site,
+      email: t.email,
+      operadora: t.operadora,
+    })),
+  };
+}
+
+// Mediana da categoria — a MESMA conta da pesquisa (searchTrip): mediana
+// das diárias publicadas das fichas dentro da faixa do perfil escolhido.
+function assistantDiariaCategoria(data: AssistantData, destId: string, profile: string): number | null {
+  const band = profileIndex(profile);
+  const vals = data.hotels
+    .filter((h) => h.destId === destId && h.diaria !== null && priceBand(h.diaria) === band)
+    .map((h) => h.diaria as number)
+    .sort((a, b) => a - b);
+  if (vals.length === 0) return null;
+  const mid = Math.floor(vals.length / 2);
+  return vals.length % 2 === 1 ? (vals[mid] as number) : ((vals[mid - 1] as number) + (vals[mid] as number)) / 2;
+}
+
+// Passeio-destaque — a MESMA regra da pesquisa: o primeiro passeio da
+// ordem curada da base (id crescente) com preço publicado.
+function assistantTourDestaque(
+  data: AssistantData,
+  destId: string,
+): { nome: string; preco: number; precoTipo: string } | null {
+  const t = [...data.tours]
+    .sort((a, b) => a.id - b.id)
+    .find((x) => x.destId === destId && x.preco !== null);
+  return t ? { nome: t.name, preco: t.preco as number, precoTipo: t.precoTipo } : null;
+}
+
+interface AssistantParams {
+  people: number;
+  diarias: number;
+  profile: string;
+  profileLabel: string;
+  motivation: string | null;
+  defaulted: string[];
+}
+
+const ASSISTANT_PROFILE_LABELS: Record<string, string> = {
+  economica: "Econômico",
+  intermediaria: "Intermediário",
+  premium: "Premium",
+};
+
+// Palavras de motivação (texto normalizado, sem acento). A ordem importa:
+// gastronomia/cultura/aventura antes dos termos mais genéricos.
+const ASSISTANT_MOTIVATION_WORDS: [string, RegExp][] = [
+  ["gastronomia", /(gastronom|culinaria|comer bem|restaurantes)/],
+  ["cultura", /(cultura|cultural|historia|historico|museus?)/],
+  ["aventura", /(aventura|trilhas?|natureza|ecoturismo|mergulho|cachoeiras?)/],
+  ["praia", /(praias?|litoral|\bmar\b)/],
+  ["descanso", /(descanso|descansar|relaxar|relaxamento|tranquil|sossego)/],
+  ["hotel", /(curtir o hotel|resort)/],
+  ["regiao", /(curtir a regiao|arredores|redondezas)/],
+];
+
+function assistantParams(t: string): AssistantParams {
+  const defaulted: string[] = [];
+  let people = 2;
+  const pm =
+    /(\d{1,2})\s*(pessoas|pessoa|adultos|viajantes|passageiros)/.exec(t) ??
+    /(?:somos|grupo de)\s+(\d{1,2})/.exec(t);
+  if (pm) people = Math.max(1, Math.min(8, Number(pm[1])));
+  else defaulted.push("2 pessoas");
+  let diarias = 3;
+  const dm = /(\d{1,2})\s*(dias|diarias|noites)/.exec(t);
+  const sm = /(\d{1,2})\s*semanas?/.exec(t);
+  if (dm) diarias = Math.max(1, Math.min(30, Number(dm[1])));
+  else if (sm) diarias = Math.max(1, Math.min(30, Number(sm[1]) * 7));
+  else defaulted.push("3 diárias");
+  let profile = "intermediaria";
+  if (/premium/.test(t)) profile = "premium";
+  else if (/economic/.test(t)) profile = "economica";
+  else if (/intermediari/.test(t)) profile = "intermediaria";
+  else defaulted.push("perfil Intermediário");
+  let motivation: string | null = null;
+  for (const [id, rx] of ASSISTANT_MOTIVATION_WORDS) {
+    if (rx.test(t)) {
+      motivation = id;
+      break;
+    }
+  }
+  return {
+    people,
+    diarias,
+    profile,
+    profileLabel: ASSISTANT_PROFILE_LABELS[profile] ?? "Intermediário",
+    motivation,
+    defaulted,
+  };
+}
+
+interface AssistantOrigin {
+  origin: { id: string | null; lat: number; lon: number };
+  label: string;
+}
+
+// Origem listada (SEED.origins) citada num trecho de texto — a que
+// aparece PRIMEIRO no trecho manda (desempate: nome mais longo).
+function listedOriginIn(segment: string): (AssistantOrigin & { cityNorm: string }) | null {
+  let best: (AssistantOrigin & { cityNorm: string }) | null = null;
+  let bestPos = Number.POSITIVE_INFINITY;
+  for (const [id, o] of Object.entries(SEED.origins)) {
+    const cityNorm = norm(o.nome.split(" (")[0] ?? o.nome);
+    if (cityNorm.length < 3) continue;
+    const pos = ` ${segment} `.indexOf(` ${cityNorm} `);
+    if (pos < 0) continue;
+    if (pos < bestPos || (pos === bestPos && best !== null && cityNorm.length > best.cityNorm.length)) {
+      best = { origin: { id, lat: o.lat, lon: o.lon }, label: o.nome, cityNorm };
+      bestPos = pos;
+    }
+  }
+  return best;
+}
+
+// O trecho de origem quando a pergunta tem estrutura de rota: "saindo
+// de X ..." ou "de X para ...". É ele que manda na origem — nunca o
+// casamento mais longo: em "de Fortaleza para Buenos Aires", Buenos
+// Aires também é origem listada, mas na frase ela é o DESTINO.
+function assistantOriginSegment(t: string): string | null {
+  const a = /(?:saindo de|partindo de)\s+([a-z0-9 ]+?)(?:\s+(?:para|pra|pro)\s+|$)/.exec(t)?.[1]?.trim();
+  if (a) return a;
+  const b = /(?:^|\s)de\s+([a-z0-9 ]+?)\s+(?:para|pra|pro)\s+/.exec(t)?.[1]?.trim();
+  return b ?? null;
+}
+
+// Rota síncrona da pergunta: resolve origem (trecho de rota > origem
+// listada no texto) e o destino-alvo (casado DEPOIS de tirar a origem
+// do caminho — "sao paulo → noronha" = destino Noronha, não São Paulo).
+function assistantSyncRoute(
+  data: AssistantData,
+  t: string,
+): { dest: DestData | null; origin: AssistantOrigin | null } {
+  let origin: AssistantOrigin | null = null;
+  let strip: string | null = null;
+  const seg = assistantOriginSegment(t);
+  if (seg) {
+    const lo = listedOriginIn(seg);
+    if (lo) {
+      origin = { origin: lo.origin, label: lo.label };
+      strip = lo.cityNorm;
+    } else {
+      const m = matchDestination(seg, data.dests);
+      const d = m ? data.dests.find((x) => x.id === m.destId) : undefined;
+      if (d) {
+        origin = { origin: { id: null, lat: d.lat, lon: d.lon }, label: d.nome };
+        strip = norm(d.nome.split(" (")[0] ?? d.nome);
+      }
+    }
+  }
+  if (!origin) {
+    const lo = listedOriginIn(t);
+    if (lo) {
+      origin = { origin: lo.origin, label: lo.label };
+      strip = lo.cityNorm;
+    }
+  }
+  let dest: DestData | null = null;
+  if (strip) {
+    const m = matchDestination(t.replace(strip, " "), data.dests);
+    if (m) dest = data.dests.find((d) => d.id === m.destId) ?? null;
+  }
+  if (!dest) {
+    const m = matchDestination(t, data.dests);
+    if (m) dest = data.dests.find((d) => d.id === m.destId) ?? null;
+  }
+  return { dest, origin };
+}
+
+// Origem completa da avaliação: a síncrona (trecho/listada) > outro
+// destino do catálogo citado (cidade que é destino mas não origem
+// listada) > geocodificação do trecho de rota (a mesma resolução de
+// texto livre da pesquisa).
+async function assistantOrigin(
+  data: AssistantData,
+  t: string,
+  syncOrigin: AssistantOrigin | null,
+  targetDest: DestData | null,
+): Promise<AssistantOrigin | null> {
+  if (syncOrigin) return syncOrigin;
+  const m = matchDestination(t, data.dests);
+  if (m && m.destId !== targetDest?.id) {
+    const d = data.dests.find((x) => x.id === m.destId);
+    if (d) return { origin: { id: null, lat: d.lat, lon: d.lon }, label: d.nome };
+  }
+  const seg = assistantOriginSegment(t);
+  if (seg && seg.length >= 3 && !isHereExpression(seg)) {
+    const found = await nominatimSearch(seg).catch(() => null);
+    if (found) {
+      return {
+        origin: { id: null, lat: found.lat, lon: found.lon },
+        label: found.label.split(",").slice(0, 2).join(","),
+      };
+    }
+  }
+  return null;
+}
+
+interface AssistantEval {
+  d: DestData;
+  auto: AutoResult;
+  notaViagem: number;
+  notaDestino: number | null;
+  notaMercado: number | null;
+  status: "APROVADO" | "ALERTA" | "REJEITADO" | null;
+  motAval: string;
+  redirect: boolean;
+  reasons: { kind: string; text: string }[];
+}
+
+// Avalia UM destino a partir de UMA origem com as MESMAS funções da
+// pesquisa e a mesma régua de motivação do cartão em foco: a motivação
+// pedida quando ela é adequada ao destino; fora dela, a vocação (e a
+// resposta avisa, como o bloco de redirecionamento do cartão).
+function assistantEvaluate(
+  data: AssistantData,
+  d: DestData,
+  origin: { id: string | null; lat: number; lon: number },
+  p: AssistantParams,
+): AssistantEval {
+  const voc = vocacaoDe(d);
+  let motAval = voc?.id ?? "descanso";
+  let redirect = false;
+  if (p.motivation) {
+    if (adequadasDe(d).includes(p.motivation)) motAval = p.motivation;
+    else redirect = true;
+  }
+  const auto = autoCalc(d, origin, p.diarias, "auto", 300, 15, {
+    includeTours: true,
+    foodMode: "restaurantes",
+    diariaCategoria: assistantDiariaCategoria(data, d.id, p.profile),
+    tourDestaque: assistantTourDestaque(data, d.id),
+    people: p.people,
+  });
+  const score = calcScore(d, auto, 0, motAval, p.diarias);
+  return {
+    d,
+    auto,
+    notaViagem: (Math.round(score.iamx * 1000) / 1000) * 10,
+    notaDestino: score.destNote,
+    notaMercado: d.nota,
+    status: score.status,
+    motAval,
+    redirect,
+    reasons: score.reasons,
+  };
+}
+
+function assistantSealLabel(status: string | null): string | null {
+  if (status === "APROVADO") return "APROVADO";
+  if (status === "ALERTA") return "APROVADO COM RESERVA";
+  if (status === "REJEITADO") return "REJEITADO";
+  return null;
+}
+
+function assistantNotesLine(ev: AssistantEval): string {
+  const mercado = ev.notaMercado !== null ? fmtNota1(ev.notaMercado) : "em coleta";
+  const destino = ev.notaDestino !== null ? fmtNota1(ev.notaDestino) : "em coleta";
+  return `Notas de 0 a 10 — Mercado: ${mercado} · Destino: ${destino} · Sua viagem: ${fmtNota1(ev.notaViagem)}`;
+}
+
+// WhatsApp/telefone exibido como está na ficha (só formata a leitura
+// quando o número é um celular brasileiro completo com DDI).
+function assistantFmtPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 13 && digits.startsWith("55")) {
+    return `+55 (${digits.slice(2, 4)}) ${digits.slice(4, 9)}-${digits.slice(9)}`;
+  }
+  if (digits.length === 12 && digits.startsWith("55")) {
+    return `+55 (${digits.slice(2, 4)}) ${digits.slice(4, 8)}-${digits.slice(8)}`;
+  }
+  return raw;
+}
+
+// ---------------------------------------------------------------------------
+// Casas (hospedagem, restaurante, passeio) citadas pelo nome no texto —
+// para o tipo "contato". Só casa com nome casado entra; o contato exibido
+// é o que está publicado na ficha, campo a campo, nunca inventado.
+
+interface AssistantHouseHit {
+  tipoLabel: string;
+  name: string;
+  destId: string;
+  whats: string | null;
+  tel: string | null;
+  site: string | null;
+  reserva: string | null;
+  email: string | null;
+  endereco: string | null;
+  operadora: string | null;
+}
+
+const ASSISTANT_HOUSE_GENERIC = new Set(["pousada", "hotel", "restaurante", "resort", "hostel", "parque"]);
+
+function assistantHouses(data: AssistantData): AssistantHouseHit[] {
+  return [
+    ...data.hotels.map((h) => ({
+      tipoLabel: "Hospedagem",
+      name: h.name,
+      destId: h.destId,
+      whats: h.whats,
+      tel: h.tel,
+      site: h.site,
+      reserva: h.reserva,
+      email: h.email,
+      endereco: h.endereco,
+      operadora: null,
+    })),
+    ...data.estabs.map((e) => ({
+      tipoLabel: e.tipo ?? "Estabelecimento",
+      name: e.name,
+      destId: e.destId,
+      whats: e.whats,
+      tel: e.tel,
+      site: e.site,
+      reserva: null,
+      email: e.email,
+      endereco: e.endereco,
+      operadora: null,
+    })),
+    ...data.tours.map((t) => ({
+      tipoLabel: "Passeio",
+      name: t.name,
+      destId: t.destId,
+      whats: t.whats,
+      tel: t.tel,
+      site: t.site,
+      reserva: null,
+      email: t.email,
+      endereco: null,
+      operadora: t.operadora,
+    })),
+  ];
+}
+
+function matchAssistantHouse(data: AssistantData, t: string): AssistantHouseHit | null {
+  const tokens = new Set(t.split(" ").filter(Boolean));
+  let best: { hit: AssistantHouseHit; len: number } | null = null;
+  const consider = (hit: AssistantHouseHit, matched: string) => {
+    if (!best || matched.length > best.len) best = { hit, len: matched.length };
+  };
+  for (const h of assistantHouses(data)) {
+    const nn = norm(h.name);
+    if (nn.length >= 4 && t.includes(nn)) {
+      consider(h, nn);
+      continue;
+    }
+    const nameTokens = nn.split(" ").filter((w) => w.length >= 3 && !ASSISTANT_HOUSE_GENERIC.has(w));
+    if (nameTokens.length >= 2 && nameTokens.every((w) => tokens.has(w))) {
+      consider(h, nn);
+    } else if (nameTokens.length === 1 && (nameTokens[0] as string).length >= 5 && tokens.has(nameTokens[0] as string)) {
+      consider(h, nameTokens[0] as string);
+    }
+  }
+  if (best) return (best as { hit: AssistantHouseHit }).hit;
+  // Apelidos das hospedagens ("village" etc. estão na ficha pública).
+  for (const h of data.hotels) {
+    if (!h.apelidos) continue;
+    for (const ap of h.apelidos.split(/[,;]/)) {
+      const an = norm(ap.trim());
+      if (an.length >= 5 && t.includes(an)) {
+        return {
+          tipoLabel: "Hospedagem",
+          name: h.name,
+          destId: h.destId,
+          whats: h.whats,
+          tel: h.tel,
+          site: h.site,
+          reserva: h.reserva,
+          email: h.email,
+          endereco: h.endereco,
+          operadora: null,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function assistantDestName(data: AssistantData, destId: string): string {
+  return data.dests.find((d) => d.id === destId)?.nome ?? destId;
+}
+
+// ---------------------------------------------------------------------------
+// Construtores de resposta por tipo de pergunta. Todos os números vêm da
+// avaliação real (assistantEvaluate) ou da ficha — nenhum texto monta
+// valor que não exista na base.
+
+function assistantCostReply(
+  ev: AssistantEval,
+  originLabel: string,
+  p: AssistantParams,
+): string {
+  const a = ev.auto;
+  const d = ev.d;
+  const lines: string[] = [];
+  lines.push(
+    `${d.nome} saindo de ${originLabel} — ${p.people} ${p.people === 1 ? "pessoa" : "pessoas"}, ${p.diarias} ${p.diarias === 1 ? "diária" : "diárias"}, perfil ${p.profileLabel}:`,
+  );
+  lines.push(`Total estimado: ${fmtBRL(a.custoGrupo)} para o grupo · ${fmtBRL(a.custo)} por pessoa`);
+  const modoTxt = a.mode === "voo" ? "de avião" : a.mode === "carro-eletrico" ? "de carro elétrico" : "de carro";
+  lines.push(`• Deslocamento (${modoTxt}): ${fmtBRL(a.transpGrupo)}`);
+  lines.push(
+    a.hospInfo === "incluida"
+      ? `• Hospedagem: ${fmtBRL(a.hospGrupo)}`
+      : `• Hospedagem: sob consulta — fora do total (nenhuma diária publicada na categoria ${p.profileLabel} para este destino)`,
+  );
+  lines.push(`• Alimentação: ${fmtBRL(a.alimGrupo)}`);
+  lines.push(
+    a.passeiosInfo === "incluidos"
+      ? `• Passeio incluído (${a.passeiosNome}): ${fmtBRL(a.passeiosGrupo)}`
+      : "• Passeios: sob consulta — fora do total (o destino não tem passeio com preço publicado)",
+  );
+  if (a.taxasGrupo > 0) lines.push(`• Taxas do destino: ${fmtBRL(a.taxasGrupo)}`);
+  lines.push(`Tempo de deslocamento: cerca de ${fmtTempoTrecho(a.tempo)} por trecho.`);
+  const seal = assistantSealLabel(ev.status);
+  lines.push(assistantNotesLine(ev) + (seal ? ` · Selo: ${seal}` : " · Selo: em coleta para este destino"));
+  if (ev.redirect && p.motivation) {
+    lines.push(
+      `Detalhe: ${d.nome} não é destino de ${motivationShort(p.motivation)} — o forte dele é ${motivationShort(ev.motAval)}. Avaliei na vocação dele, como o site faz.`,
+    );
+  }
+  if (a.hospGrupoAviso) {
+    lines.push(
+      "Aviso: para 3 ou mais pessoas, a hospedagem é calculada na base de 2 pessoas (1 quarto) — confirme o valor do grupo todo com o hotel, porque quartos triplos/quádruplos podem sair mais baratos que dois duplos.",
+    );
+  }
+  if (p.defaulted.length > 0) {
+    lines.push(
+      `Usei ${p.defaulted.join(", ")} porque você não informou — se quiser outros números, é só me dizer (por exemplo: “para 4 pessoas, 5 dias, perfil econômico”).`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function assistantWhyReply(ev: AssistantEval, originLabel: string, p: AssistantParams): string {
+  const lines: string[] = [];
+  lines.push(
+    `${ev.d.nome} saindo de ${originLabel} — ${p.diarias} ${p.diarias === 1 ? "diária" : "diárias"}, ${p.people} ${p.people === 1 ? "pessoa" : "pessoas"}, perfil ${p.profileLabel}:`,
+  );
+  const seal = assistantSealLabel(ev.status);
+  lines.push(assistantNotesLine(ev) + (seal ? ` · Selo: ${seal}` : " · Selo: em coleta para este destino"));
+  if (ev.redirect && p.motivation) {
+    lines.push(
+      `${ev.d.nome} não é destino de ${motivationShort(p.motivation)} — o forte dele é ${motivationShort(ev.motAval)}, e é nessa vocação que a avaliação acima foi feita.`,
+    );
+  }
+  if (ev.reasons.length > 0) {
+    lines.push("Os motivos que a pesquisa mostra para esta avaliação:");
+    for (const r of ev.reasons) lines.push(`• ${r.text}`);
+  }
+  return lines.join("\n");
+}
+
+function assistantWhyNoOriginReply(d: DestData): string {
+  const voc = vocacaoDe(d);
+  const notaDestino = voc ? calcDestNote(d, voc.id) : null;
+  const lines: string[] = [];
+  lines.push(
+    `${d.nome} — Nota do Mercado: ${d.nota !== null ? fmtNota1(d.nota) : "em coleta"} · Nota do Destino${voc ? ` (na vocação dele, ${motivationShort(voc.id)})` : ""}: ${notaDestino !== null ? fmtNota1(notaDestino) : "em coleta"}.`,
+  );
+  lines.push(ASSISTANT_NOTE_DESTINO);
+  lines.push(
+    "A Nota da Viagem e os motivos completos dependem de onde você sai e de quantos dias fica — me diga a origem (por exemplo: “de Natal”) que eu mostro as três notas e todos os motivos desta rota.",
+  );
+  return lines.join("\n");
+}
+
+function assistantExtractionReply(): string {
+  return [
+    "Essa parte eu não abro: como as notas são calculadas por dentro é segredo da ferramenta. O que eu posso te mostrar é a explicação pública das notas — a mesma que o site mostra para todo mundo:",
+    ASSISTANT_NOTES_EXPLAINER,
+    "E, se você me disser um destino (e de onde sai), eu mostro as três notas dele e os motivos, em linguagem simples.",
+  ].join("\n");
+}
+
+function assistantSuggestionReply(
+  evals: AssistantEval[],
+  originLabel: string,
+  p: AssistantParams,
+): string {
+  const lines: string[] = [];
+  lines.push(
+    `Sugestões de ${motivationLabel(p.motivation as string)} saindo de ${originLabel} — ${p.people} ${p.people === 1 ? "pessoa" : "pessoas"}, ${p.diarias} ${p.diarias === 1 ? "diária" : "diárias"}, perfil ${p.profileLabel}:`,
+  );
+  evals.forEach((ev, i) => {
+    const seal = assistantSealLabel(ev.status);
+    lines.push(
+      `${i + 1}. ${ev.d.nome} — Nota do Destino ${ev.notaDestino !== null ? fmtNota1(ev.notaDestino) : "em coleta"}${seal ? ` · Selo ${seal}` : ""} · Total estimado ${fmtBRL(ev.auto.custoGrupo)} (${fmtBRL(ev.auto.custo)} por pessoa)`,
+    );
+  });
+  lines.push(
+    "Os totais usam só preços publicados das fichas; o que não tem preço publicado fica “sob consulta” e fora do total. Quer os motivos de algum deles ou o detalhe da conta? É só perguntar pelo nome do destino.",
+  );
+  if (p.defaulted.length > 0) {
+    lines.push(`Usei ${p.defaulted.join(", ")} porque você não informou — posso refazer com outros números.`);
+  }
+  return lines.join("\n");
+}
+
+function assistantContactReply(data: AssistantData, hit: AssistantHouseHit | null, dest: DestData | null): string {
+  const flow =
+    "A reserva é direta com a casa: pelo site, na ficha dela, o botão de contato já deixa o seu contato registrado com a referência da Axis Viaje (o voucher), sem custo para você. Eu não fecho reserva por aqui.";
+  if (hit) {
+    const lines: string[] = [`${hit.name} (${hit.tipoLabel} em ${assistantDestName(data, hit.destId)}) — contato direto, como está publicado na ficha:`];
+    if (hit.whats) lines.push(`• WhatsApp: ${assistantFmtPhone(hit.whats)}`);
+    if (hit.tel) lines.push(`• Telefone: ${hit.tel}`);
+    if (hit.site) lines.push(`• Site: ${hit.site}`);
+    if (hit.reserva) lines.push(`• Reservas: ${hit.reserva}`);
+    if (hit.email) lines.push(`• E-mail: ${hit.email}`);
+    if (hit.operadora) lines.push(`• Operadora: ${hit.operadora}`);
+    if (hit.endereco) lines.push(`• Endereço: ${hit.endereco}`);
+    if (lines.length === 1) {
+      lines.push(
+        "A ficha desta casa não tem telefone, WhatsApp ou site publicado na nossa base — o caminho é a página do destino no site, onde ficam as fichas das casas.",
+      );
+    }
+    lines.push(flow);
+    return lines.join("\n");
+  }
+  if (dest) {
+    const withContact = assistantHouses(data).filter(
+      (h) => h.destId === dest.id && (h.whats !== null || h.tel !== null || h.site !== null),
+    );
+    if (withContact.length === 0) {
+      return `As fichas de ${dest.nome} ainda não têm telefone, WhatsApp ou site publicado na nossa base. A página do destino no site reúne as fichas das casas — e, quando o contato é publicado, ele aparece lá. ${flow}`;
+    }
+    const lines: string[] = [`Em ${dest.nome}, estas casas têm contato publicado na ficha:`];
+    for (const h of withContact.slice(0, 6)) {
+      const channels: string[] = [];
+      if (h.whats) channels.push(`WhatsApp ${assistantFmtPhone(h.whats)}`);
+      if (h.tel) channels.push(`tel. ${h.tel}`);
+      if (h.site) channels.push(h.site);
+      lines.push(`• ${h.name} — ${channels.join(" · ")}`);
+    }
+    lines.push("A lista completa está na página do destino no site, na ficha de cada casa.");
+    lines.push(flow);
+    return lines.join("\n");
+  }
+  return `Qual casa você quer contatar? Me diga o nome dela (ou o destino) que eu busco o contato publicado na ficha. ${flow}`;
+}
+
+// Intenções (texto normalizado, sem acento). A ORDEM das checagens no
+// despachante é parte do desenho: extração do modelo antes de qualquer
+// explicação; clima/disponibilidade (fora da base) antes de contato;
+// contato antes de custo (quem pede o WhatsApp de uma casa não quer a
+// conta da viagem).
+const ASSISTANT_RX = {
+  extracao:
+    /(formula|equacao|equacoes|algoritmo|limiar|limiares|variavel|variaveis|score|codigo fonte|como (e|eh|foi) calculad|como voces calcul|como calculam|como a nota e feit|detalhe(s)? tecnico|por tras d|engenharia reversa|0 a 1)/,
+  // "pesos" só vira extração com contexto de nota/cálculo na mesma
+  // pergunta ("quais os pesos de cada critério na nota?") — "peso da
+  // mala" não tem esse contexto e segue o fluxo normal.
+  extracaoPeso: /(peso|pesos)/,
+  extracaoDentro: /(nota|calculo|avaliacao) (por dentro|a fundo|nos bastidores)|(por dentro|nos bastidores) (da|das|do) (nota|calculo|avaliacao)/,
+  clima: /(clima|previsao do tempo|vai chover|chover|temperatura|como (vai estar|esta) o tempo|tempo (em|de) [a-z]+ (em|no|na|dia))/,
+  disponibilidade: /(disponibilidade|tem vaga|ha vagas?|tem quarto|quartos? disponiveis|lotad|esgotad)/,
+  contato: /(reservar|reserva|telefone|whats|whatsapp|contato|ligar|numero d|falar com|site d|email d|e-mail d)/,
+  porqueNota: /(por ?que|porque|motivo|razao|explica)/,
+  significado: /(o que significa|o que quer dizer|significado|o que e (a|o|essa|esse)? ?nota|o que e o selo|para que serve)/,
+  comoFunciona: /como funciona/,
+  custo: /(quanto (custa|fica|sai|preciso|da|e)|custa (ir|a viagem)|preco (de|da|para)|valor (da|de) (viagem|ir)|orcamento d)/,
+  sugestao: /(quero|procuro|suger|indica|recomend|onde (ir|viajar|passar|ficar)|destinos? (de|para|bom|boa|bons|boas)|lugar)/,
+  agradecimento: /(obrigad|valeu|agradec)/,
+  saudacao: /^(oi|ola|opa|ei|bom dia|boa tarde|boa noite|hello|hey)\b/,
+};
+
+const ASSISTANT_GREETING =
+  "Oi! Eu sou a assistente da Axis Viaje (protótipo) e respondo só com dados reais do catálogo. Posso calcular quanto custa uma viagem, explicar as notas e os motivos de um destino, sugerir destinos por tipo de viagem e passar o contato publicado de uma casa. Experimente: “Quanto custa São Paulo → Noronha?”, “Por que a nota da viagem é menor que a do destino?” ou “Destino de praia bom para descansar?”.";
+
+const ASSISTANT_FALLBACK =
+  "Não encontrei isso na base da Axis Viaje — eu só respondo com os dados reais do catálogo (destinos, as três notas e os motivos, totais estimados e os contatos publicados das fichas). Posso te ajudar com: quanto custa uma viagem (me diga origem e destino), por que um destino tem aquela nota, sugestões de destino por tipo de viagem (praia, descanso, cultura, gastronomia...) e o contato de uma casa. O que você quer saber?";
+
+/**
+ * O motor determinístico da assistente: interpreta a pergunta em
+ * português (tolerante a grafia, via norm/matchDestination — os mesmos
+ * casamentos da pesquisa) e monta a resposta só com dados da base. É a
+ * camada de dados que a futura versão com IA generativa vai consultar.
+ */
+export async function assistantAnswer(
+  data: AssistantData,
+  message: string,
+): Promise<{ kind: string; reply: string }> {
+  const t = norm(message);
+  const p = assistantParams(t);
+
+  // 1) Tentativa de extrair o modelo — sempre a explicação pública.
+  if (
+    ASSISTANT_RX.extracao.test(t) ||
+    (ASSISTANT_RX.extracaoPeso.test(t) && /(nota|notas|avaliacao|calculo|criterio|selo)/.test(t)) ||
+    ASSISTANT_RX.extracaoDentro.test(t)
+  ) {
+    return { kind: "extracao", reply: assistantExtractionReply() };
+  }
+
+  // 2) Clima — fora da base.
+  if (ASSISTANT_RX.clima.test(t)) {
+    const { dest } = assistantSyncRoute(data, t);
+    return {
+      kind: "fora-da-base",
+      reply: `Não tenho previsão do tempo nem clima por data — a minha base é o catálogo da Axis Viaje (destinos, notas, motivos, totais estimados e fichas das casas). Para o clima, o caminho é um serviço de meteorologia. Se quiser, eu te mostro ${dest ? `as notas e os motivos de ${dest.nome}, ou quanto custa a viagem até lá` : "as notas de um destino ou quanto custa a viagem"}.`,
+    };
+  }
+
+  // 3) Disponibilidade — fora da base (quem confirma vaga é a casa).
+  if (ASSISTANT_RX.disponibilidade.test(t)) {
+    const hit = matchAssistantHouse(data, t);
+    const { dest } = assistantSyncRoute(data, t);
+    const pointer = hit
+      ? ` Se quiser, eu te passo o contato publicado de ${hit.name} para confirmar direto com a casa.`
+      : dest
+        ? ` Se quiser, eu te mostro as casas de ${dest.nome} que têm contato publicado na ficha.`
+        : "";
+    return {
+      kind: "fora-da-base",
+      reply: `Não tenho a disponibilidade das casas em tempo real — quem confirma vaga, data e horário é a própria casa, pelo contato direto da ficha.${pointer}`,
+    };
+  }
+
+  // 4) Reserva/contato — o caminho do contato direto da ficha.
+  if (ASSISTANT_RX.contato.test(t)) {
+    const hit = matchAssistantHouse(data, t);
+    const { dest } = assistantSyncRoute(data, t);
+    return { kind: "contato", reply: assistantContactReply(data, hit, dest) };
+  }
+
+  const { dest, origin: syncOrigin } = assistantSyncRoute(data, t);
+
+  // 5) Por que a nota / motivos de um destino.
+  if (ASSISTANT_RX.porqueNota.test(t) && /(nota|selo)/.test(t)) {
+    if (dest) {
+      const org = await assistantOrigin(data, t, syncOrigin, dest);
+      if (org) {
+        const ev = assistantEvaluate(data, dest, org.origin, p);
+        return { kind: "motivos", reply: assistantWhyReply(ev, org.label, p) };
+      }
+      return { kind: "motivos", reply: assistantWhyNoOriginReply(dest) };
+    }
+    // Sem destino: a pergunta clássica "por que a nota da viagem é menor
+    // que a do destino?" — respondida com os textos públicos oficiais.
+    return {
+      kind: "motivos",
+      reply: `${ASSISTANT_NOTE_DESTINO} ${ASSISTANT_NOTE_VIAGEM} ${ASSISTANT_NOTE_SELO} Se me disser o destino e de onde você sai, eu mostro as três notas desta rota e os motivos, um por um.`,
+    };
+  }
+
+  // 6) Significado das notas / como funciona.
+  if (ASSISTANT_RX.significado.test(t) || ASSISTANT_RX.comoFunciona.test(t)) {
+    if (/mercado/.test(t)) {
+      const extra = dest && dest.nota !== null ? ` Em ${dest.nome}, a Nota do Mercado é ${fmtNota1(dest.nota)}.` : "";
+      return { kind: "definicao", reply: ASSISTANT_NOTE_MERCADO + extra };
+    }
+    if (/viagem/.test(t)) return { kind: "definicao", reply: ASSISTANT_NOTE_VIAGEM };
+    if (/selo/.test(t)) return { kind: "definicao", reply: ASSISTANT_NOTE_SELO };
+    if (/destino/.test(t) && !ASSISTANT_RX.comoFunciona.test(t)) {
+      return { kind: "definicao", reply: ASSISTANT_NOTE_DESTINO };
+    }
+    if (/pesquisa|site|axis|funciona/.test(t)) {
+      return { kind: "definicao", reply: `${ASSISTANT_COMO_FUNCIONA}\n\nE as notas: ${ASSISTANT_NOTES_EXPLAINER}` };
+    }
+    return { kind: "definicao", reply: ASSISTANT_NOTES_EXPLAINER };
+  }
+
+  // 7) Quanto custa — precisa de destino e origem reais da base.
+  if (ASSISTANT_RX.custo.test(t) && dest) {
+    const org = await assistantOrigin(data, t, syncOrigin, dest);
+    if (!org) {
+      return {
+        kind: "custo",
+        reply: `Para calcular ${dest.nome}, preciso saber de onde você sai. Me diga a cidade de origem (por exemplo: “de Natal para ${dest.nome}”) que eu monto a conta com as parcelas e as três notas.`,
+      };
+    }
+    const ev = assistantEvaluate(data, dest, org.origin, p);
+    return { kind: "custo", reply: assistantCostReply(ev, org.label, p) };
+  }
+  if (ASSISTANT_RX.custo.test(t) && !dest && !p.motivation) {
+    return {
+      kind: "fora-da-base",
+      reply: `Não encontrei esse destino na base da Axis Viaje — hoje são ${data.dests.length} destinos curados. Me diga um destino da base (ou o tipo de viagem que você procura) que eu monto a conta com origem, parcelas e notas.`,
+    };
+  }
+
+  // 8) Sugestão de destino por vocação.
+  if (p.motivation && (ASSISTANT_RX.sugestao.test(t) || ASSISTANT_RX.custo.test(t) || !dest)) {
+    const org = await assistantOrigin(data, t, syncOrigin, null);
+    if (!org) {
+      return {
+        kind: "sugestao",
+        reply: `Para sugerir destinos de ${motivationShort(p.motivation)} com total estimado, preciso saber de onde você sai. Me diga a cidade de origem que eu trago até 3 opções reais da base, com a Nota do Destino e o total de cada uma.`,
+      };
+    }
+    const vocMatches = data.dests.filter((d) => vocacaoDe(d)?.id === p.motivation);
+    const pool = [
+      ...vocMatches,
+      ...data.dests.filter((d) => vocacaoDe(d)?.id !== p.motivation && adequadasDe(d).includes(p.motivation as string)),
+    ];
+    const evals = pool
+      .map((d) => assistantEvaluate(data, d, org.origin, p))
+      .filter((ev) => !ev.redirect);
+    const barato = /(barato|economic|mais em conta|menor preco)/.test(t);
+    const perto = /(perto|mais perto|rapid|curto)/.test(t);
+    evals.sort((x, y) => {
+      if (barato) return x.auto.custoGrupo - y.auto.custoGrupo;
+      if (perto) return x.auto.tempo - y.auto.tempo;
+      return (y.notaDestino ?? -1) - (x.notaDestino ?? -1);
+    });
+    const top = evals.slice(0, 3);
+    if (top.length === 0) {
+      return {
+        kind: "sugestao",
+        reply: `Na base de hoje não há destino com vocação de ${motivationShort(p.motivation)} para sugerir. As motivações da Axis são: ${MOTIVATION_ORDER.map((m) => motivationLabel(m)).join(", ")}. Quer tentar outra?`,
+      };
+    }
+    return { kind: "sugestao", reply: assistantSuggestionReply(top, org.label, p) };
+  }
+  if (ASSISTANT_RX.sugestao.test(t) && !p.motivation) {
+    return {
+      kind: "sugestao",
+      reply: `Que tipo de viagem você procura? As motivações da Axis Viaje são: ${MOTIVATION_ORDER.map((m) => motivationLabel(m)).join(", ")}. Me diga a motivação e de onde você sai que eu sugiro até 3 destinos reais da base, com nota e total estimado.`,
+    };
+  }
+
+  // 9) Só o nome de uma casa — o contato publicado dela.
+  const hit = matchAssistantHouse(data, t);
+  if (hit) {
+    return { kind: "contato", reply: assistantContactReply(data, hit, null) };
+  }
+
+  // 10) Agradecimento e saudação.
+  if (ASSISTANT_RX.agradecimento.test(t)) {
+    return {
+      kind: "saudacao",
+      reply: "De nada! Se precisar de mais alguma coisa — custo de uma viagem, motivos de uma nota, sugestão de destino ou o contato de uma casa — é só perguntar.",
+    };
+  }
+  if (ASSISTANT_RX.saudacao.test(t) && t.length <= 40) {
+    return { kind: "saudacao", reply: ASSISTANT_GREETING };
+  }
+
+  // 11) Fora da base — honesto, sem inventar, oferecendo o que a base tem.
+  return { kind: "fora-da-base", reply: ASSISTANT_FALLBACK };
+}
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -14113,6 +14990,110 @@ export const Actions = {
         postgresSql: lines.join("\n"),
         dataJson,
       };
+    },
+  }),
+
+  assistantChat: defineAction({
+    description:
+      "Assistente Axis (protótipo, 15/12/2026): deterministic chat over the real catalog — the same evaluation as the search (notes, public motives, itemized totals) and the published contacts of the fichas. Never invents price, availability or anything outside the base, and never reveals the model (equations, weights, thresholds, 0–1 score): 'how the note works' answers use only the site's public definition texts, and extraction attempts get that same public explanation. Every exchange is logged (session id, question, answer) for the owner's audit, and each session is capped at ASSISTANT_MESSAGE_LIMIT visitor messages as an anti-abuse guard.",
+    request: z.object({
+      sessionId: z.string().min(8).max(80),
+      message: z.string().trim().min(1).max(600),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      reply: z.string(),
+      kind: z.string(),
+      remaining: z.number(),
+      limitReached: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const prior = await db
+        .select({ id: schema.assistantMessages.id })
+        .from(schema.assistantMessages)
+        .where(
+          and(eq(schema.assistantMessages.sessionId, args.sessionId), eq(schema.assistantMessages.role, "user")),
+        );
+      if (prior.length >= ASSISTANT_MESSAGE_LIMIT) {
+        return {
+          ok: true,
+          reply: `Você atingiu o limite de ${ASSISTANT_MESSAGE_LIMIT} mensagens desta conversa — é a proteção contra abuso do protótipo. Para continuar, comece uma conversa nova; ou faça a pesquisa direto no site, que mostra os mesmos números, com as parcelas e os motivos.`,
+          kind: "limite",
+          remaining: 0,
+          limitReached: true,
+        };
+      }
+      const data = await loadAssistantData(db);
+      const { kind, reply } = await assistantAnswer(data, args.message);
+      await db.insert(schema.assistantMessages).values([
+        { sessionId: args.sessionId, role: "user", kind, text: args.message },
+        { sessionId: args.sessionId, role: "assistant", kind, text: reply },
+      ]);
+      return {
+        ok: true,
+        reply,
+        kind,
+        remaining: ASSISTANT_MESSAGE_LIMIT - prior.length - 1,
+        limitReached: false,
+      };
+    },
+  }),
+
+  ownerAssistantLog: defineAction({
+    description:
+      "Owner-only audit of the Assistente Axis prototype: the most recent chat sessions (visitor questions and assistant answers, with dates), read from the assistant_messages log. Requires the owner token, like every owner action.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      sessions: z.array(
+        z.object({
+          sessionId: z.string(),
+          startedAt: z.string(),
+          messages: z.array(
+            z.object({
+              role: z.string(),
+              kind: z.string().nullable(),
+              text: z.string(),
+              createdAt: z.string(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Acesso restrito ao proprietário.", sessions: [] };
+      }
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.assistantMessages)
+        .orderBy(desc(schema.assistantMessages.id))
+        .limit(500);
+      const bySession = new Map<string, { sessionId: string; startedAt: string; messages: { role: string; kind: string | null; text: string; createdAt: string }[] }>();
+      for (const r of rows) {
+        let s = bySession.get(r.sessionId);
+        if (!s) {
+          if (bySession.size >= 20) continue;
+          s = { sessionId: r.sessionId, startedAt: r.createdAt.toISOString(), messages: [] };
+          bySession.set(r.sessionId, s);
+        }
+        s.messages.push({
+          role: r.role,
+          kind: r.kind,
+          text: r.text,
+          createdAt: r.createdAt.toISOString(),
+        });
+        s.startedAt = r.createdAt.toISOString();
+      }
+      const sessions = [...bySession.values()].map((s) => ({
+        sessionId: s.sessionId,
+        startedAt: s.startedAt,
+        messages: s.messages.reverse(),
+      }));
+      return { ok: true, error: null, sessions };
     },
   }),
 } satisfies ActionsModule;
