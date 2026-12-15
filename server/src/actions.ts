@@ -1332,6 +1332,91 @@ export function vocacaoDe(d: DestData): { id: string; label: string; empatadas: 
   return { id: chosen, label: motivationLabel(chosen), empatadas: tied };
 }
 
+// CO-VOCAÇÃO — a VOCAÇÃO DUPLA (decisão do proprietário, 15/12/2026;
+// simulada antes em simulacao_vocacao_dupla_2026-12-15.md): há lugares
+// cuja identidade é composta — dois fits no topo, colados — e forçar um
+// vencedor único por desempate fingia uma precisão que os fits não têm
+// (90 dos 239 destinos têm empate EXATO no topo; o Δ mediano do catálogo
+// é 0,05). Nesses casos o destino tem DUAS vocações: a PRINCIPAL (a de
+// vocacaoDe, com a trava — a trava vira a regra de ORDEM da dupla, e a
+// principal de ninguém muda) e a CO-VOCAÇÃO (a seguinte no ranking por
+// fit, nota e ordem canônica). A regra é estrita, para a palavra
+// "vocação" não diluir: a candidata precisa estar a Δ ≤ 0,05 do fit da
+// principal E ter fit ≥ 0,85 (identidade forte, não presença
+// secundária) — Δ de 0,10 dualizaria 86% do catálogo. E o destino
+// precisa de lastro coletado: com menos de 8 itens na ficha
+// (hospedagens + estabelecimentos + passeios), a dupla fica suspensa
+// até a coleta fechar (guarda de evidência; hoje segura Barra dos
+// Coqueiros, 1 item, e Praia do Saco, 5 — os dois já na fila de
+// coleta). No máximo DUAS vocações, mesmo em empate triplo (São Paulo e
+// Buenos Aires têm três fits a 1,00): a terceira força continua
+// adequada e pesquisável — fica fora do título, não da busca.
+//
+// SEMÂNTICA B (a aprovada): o SELO continua nascendo SÓ da Nota do
+// Destino na vocação principal — a co-vocação é exibida com a nota
+// dela, SEM selo próprio. Inflação de selo: zero, por construção
+// (conferido na simulação e na conferência desta carga: o selo padrão
+// dos 239 destinos é idêntico ao de hoje). As motivações adequadas
+// também não mudam: a co-vocação é sempre o 2º maior fit, e o top-2 já
+// é adequado pela regra vigente.
+//
+// A regra é mecânica sobre os fits vigentes da ficha, qualquer que seja
+// a motivação: quando uma motivação nova entrar nos fits (o Trabalho e
+// negócios, em frente separada), os pares nascem da mesma regra, sem
+// código novo — é assim que Mossoró vira trabalho + cultura quando o
+// fit de trabalho dele for gravado (0,90 × cultura 0,85, Δ = 0,05).
+export function coVocacaoDe(
+  d: DestData,
+  principalId: string,
+  totalItens: number,
+): { id: string; label: string; nota: number | null } | null {
+  if (totalItens < 8) return null;
+  const fitPrincipal = d.fit[principalId];
+  if (typeof fitPrincipal !== "number" || !Number.isFinite(fitPrincipal)) return null;
+  const present = MOTIVATION_ORDER.filter(
+    (m) => typeof d.fit[m] === "number" && Number.isFinite(d.fit[m]),
+  );
+  // O ranking da candidata é o espírito do desempate do modelo: fit
+  // maior primeiro; empatado o fit, a maior Nota do Destino; persistindo
+  // o empate, a primeira na ordem canônica. Nota em coleta (null) lê −1
+  // e vai para o fim do seu grupo de fit, como na réplica da simulação.
+  const ranked = [...present].sort((a, b) => {
+    const df = (d.fit[b] as number) - (d.fit[a] as number);
+    if (df !== 0) return df;
+    const na = calcDestNote(d, a) ?? -1;
+    const nb = calcDestNote(d, b) ?? -1;
+    if (nb !== na) return nb - na;
+    return MOTIVATION_ORDER.indexOf(a) - MOTIVATION_ORDER.indexOf(b);
+  });
+  const cand = ranked.find((m) => m !== principalId);
+  if (cand === undefined) return null;
+  const fitCand = d.fit[cand] as number;
+  // Δ na grade dos fits (múltiplos de 0,05): arredonda a 4 casas para o
+  // erro de ponto flutuante não barrar o empate de grade (0,90 − 0,85
+  // em binário passa de 0,05 por um fio).
+  const delta = Math.round((fitPrincipal - fitCand) * 10000) / 10000;
+  if (delta > 0.05 || fitCand < 0.85) return null;
+  return { id: cand, label: motivationLabel(cand), nota: calcDestNote(d, cand) };
+}
+
+// Lastro coletado por destino (hospedagens + estabelecimentos +
+// passeios gravados): é o denominador da guarda de evidência da
+// vocação dupla (coVocacaoDe). Conta TODAS as linhas das três tabelas,
+// como a simulação contou das listas do catálogo.
+async function itemCountsByDest(db: Db): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const bump = (destId: string) => counts.set(destId, (counts.get(destId) ?? 0) + 1);
+  const [hotelRows, estabRows, tourRows] = await Promise.all([
+    db.select({ destId: schema.hotels.destId }).from(schema.hotels),
+    db.select({ destId: schema.establishments.destId }).from(schema.establishments),
+    db.select({ destId: schema.tours.destId }).from(schema.tours),
+  ]);
+  for (const r of hotelRows) bump(r.destId);
+  for (const r of estabRows) bump(r.destId);
+  for (const r of tourRows) bump(r.destId);
+  return counts;
+}
+
 // Razão deslocamento ÷ permanência desta rota: quanto da viagem o
 // caminho consome, ida e volta somadas, contra o tempo de permanência.
 export function tripRatio(auto: AutoResult, diarias: number): number {
@@ -2182,6 +2267,12 @@ const tripResultSchema = z.object({
   // mais forte, com o desempate pela maior nota — derivada dos fits da
   // ficha no servidor. Null = ficha sem nenhum fit gravado.
   vocacao: z.object({ id: z.string(), label: z.string() }).nullable(),
+  // CO-VOCAÇÃO (vocação dupla, 15/12/2026): a segunda identidade do
+  // destino, quando os dois maiores fits estão colados (Δ ≤ 0,05), o
+  // segundo é forte (≥ 0,85) e a ficha tem lastro (≥ 8 itens). Vem com
+  // a Nota do Destino DELA — mas SEM selo: o selo é só da principal
+  // (semântica B; inflação zero). Null = destino de vocação simples.
+  coVocacao: z.object({ id: z.string(), label: z.string(), nota: z.number().nullable() }).nullable(),
   // Motivações ADEQUADAS deste destino (fit ≥ 0,60, mínimo as 2
   // maiores): o leque que o cliente oferece no modo destino.
   motivacoesAdequadas: z.array(z.string()),
@@ -11207,6 +11298,9 @@ export const Actions = {
           // o cliente usa para, com um destino casado na caixa, abrir o
           // campo de motivação já na vocação e oferecer o leque certo.
           vocacao: z.object({ id: z.string(), label: z.string() }).nullable(),
+          // CO-VOCAÇÃO (vocação dupla, 15/12/2026): a segunda identidade
+          // do destino, nas mesmas regras do searchTrip (coVocacaoDe).
+          coVocacao: z.object({ id: z.string(), label: z.string(), nota: z.number().nullable() }).nullable(),
           motivacoesAdequadas: z.array(z.string()),
         }),
       ),
@@ -11216,6 +11310,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.destinations).orderBy(asc(schema.destinations.name));
       const dests = rows.map(destFromRow);
+      const itemCounts = await itemCountsByDest(db);
       const ownerHash = await getSetting(db, "owner_hash");
       return {
         origins: Object.entries(SEED.origins).map(([id, o]) => ({ id, nome: o.nome, lat: o.lat, lon: o.lon })),
@@ -11234,6 +11329,7 @@ export const Actions = {
             img: d.img,
             alt: d.alt,
             vocacao: voc ? { id: voc.id, label: voc.label } : null,
+            coVocacao: voc ? coVocacaoDe(d, voc.id, itemCounts.get(d.id) ?? 0) : null,
             motivacoesAdequadas: adequadasDe(d),
           };
         }),
@@ -11958,6 +12054,10 @@ export const Actions = {
       });
       ctx.invalidateQueries();
 
+      // Lastro coletado por destino, para a guarda de evidência da
+      // vocação dupla nos resultados (coVocacaoDe).
+      const itemCounts = await itemCountsByDest(db);
+
       return {
         ok: true,
         error: null,
@@ -11974,6 +12074,7 @@ export const Actions = {
         bestId: best?.d.id ?? null,
         results: allScored.map(({ d, auto, score, inScope, motAval, redirect }) => {
           const voc = vocacaoDe(d);
+          const coVoc = voc ? coVocacaoDe(d, voc.id, itemCounts.get(d.id) ?? 0) : null;
           const redirectBlock = redirect ? redirectFor(d, score.destNote) : null;
           return {
           destId: d.id,
@@ -12029,12 +12130,22 @@ export const Actions = {
           // Adequação deste destino (receita): vocação, leque de
           // adequadas e a motivação em que ele foi avaliado aqui.
           vocacao: voc ? { id: voc.id, label: voc.label } : null,
+          coVocacao: coVoc,
           motivacoesAdequadas: adequadasDe(d),
           motivacaoAvaliada: motAval,
           // "Avaliado para {motivação}" — só quando a avaliação não é a
           // intenção que a pessoa digitou nesta busca (vocação
           // automática dos extras e das alternativas do modo destino).
-          avaliadoLabel: motAval !== args.motivation ? motivationLabel(motAval) : null,
+          // Quando a avaliação é pela vocação e o destino tem DUPLA, o
+          // rótulo nomeia as duas ("Avaliado para Praias paradisíacas +
+          // Gastronomia", principal primeiro) — a apresentação padrão
+          // do destino é a dupla; a matemática da busca não muda.
+          avaliadoLabel:
+            motAval !== args.motivation
+              ? motAval === voc?.id && coVoc
+                ? `${motivationLabel(motAval)} + ${coVoc.label}`
+                : motivationLabel(motAval)
+              : null,
           redirect: redirectBlock,
           recDias: score.recDias,
           // Fora da vocação não há selo — o cartão mostra o bloco de
