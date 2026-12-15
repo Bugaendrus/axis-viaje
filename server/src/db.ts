@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS option_requests (id SERIAL PRIMARY KEY, code TEXT NOT
 CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT NOT NULL, client_id INTEGER, client_name TEXT, client_whats TEXT, kind TEXT NOT NULL DEFAULT 'hospedagem', hotel_id INTEGER, tour_id INTEGER, establishment_id INTEGER, hotel_name TEXT NOT NULL, dest_id TEXT, channel TEXT NOT NULL, checkin TEXT, checkout TEXT, event_date TEXT, event_time TEXT, people INTEGER, diaria DOUBLE PRECISION, nights INTEGER, total DOUBLE PRECISION, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 9, commission_value DOUBLE PRECISION, voucher_code TEXT, status TEXT NOT NULL DEFAULT 'indicado', created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 -- In-place upgrade for databases created before passeios/cardápios/roteiros:
 CREATE TABLE IF NOT EXISTS accesses (id SERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS assistant_messages (id SERIAL PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, kind TEXT, text TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ALTER TABLE destinations ADD COLUMN IF NOT EXISTS media_json TEXT;
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS media_json TEXT;
 ALTER TABLE establishments ADD COLUMN IF NOT EXISTS media_json TEXT;
