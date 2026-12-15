@@ -11,6 +11,7 @@ import {
 CollapsibleListSection,
 Field,
 GhostButton,
+InlineToggleChevron,
 GoldButton,
 MediaGallery,
 PHOTO_PILOT_DEST_IDS,
@@ -191,9 +192,10 @@ function TourCard({ tour, token, destName, onGoNow }: { tour: Tour; token: strin
             type="button"
             onClick={() => setDetailOpen(!detailOpen)}
             aria-expanded={detailOpen}
-            className="mt-1 text-sm font-medium text-[var(--accent-2)]"
+            className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-2)]"
           >
             {detailOpen ? "Fechar fotos e detalhes" : tour.media.length > 0 ? "Ver fotos e detalhes do passeio" : "Ver detalhes do passeio"}
+            <InlineToggleChevron open={detailOpen} />
           </button>
         </div>
         <div className="shrink-0 text-right">
@@ -514,9 +516,10 @@ function RestaurantCard({
             type="button"
             onClick={() => setDetailOpen(!detailOpen)}
             aria-expanded={detailOpen}
-            className="mt-1 text-sm font-medium text-[var(--accent-2)]"
+            className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-2)]"
           >
             {detailOpen ? "Fechar fotos e detalhes" : estab.media.length > 0 ? "Ver fotos e detalhes da casa" : "Ver detalhes da casa"}
+            <InlineToggleChevron open={detailOpen} />
           </button>
         </div>
         <div className="shrink-0 text-right">
