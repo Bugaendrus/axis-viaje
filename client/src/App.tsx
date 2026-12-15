@@ -3587,6 +3587,78 @@ function fmtRemainingMin(min: number): string {
   return rest > 0 ? `${h}h${String(rest).padStart(2, "0")}` : `${h}h`;
 }
 
+// Projects a GPS point onto the route polyline — point-to-SEGMENT, not
+// point-to-vertex. Returns the distance already travelled along the path
+// at the closest projection and the perpendicular distance to the path.
+// A local equirectangular scale (meters per degree around the point's
+// latitude) keeps the projection honest: the path is thinned to ~300
+// vertices, so on long/rural routes the nearest VERTEX can sit far from
+// the road being driven, which used to produce false "off route" flags
+// and step jumps.
+function projectOntoPath(
+  p: { lat: number; lon: number },
+  pts: { lat: number; lon: number }[],
+  cum: number[],
+): { progressM: number; distM: number } {
+  const mPerDegLat = (Math.PI / 180) * 6371000;
+  const mPerDegLon = mPerDegLat * Math.cos((p.lat * Math.PI) / 180);
+  let bestDist = Number.POSITIVE_INFINITY;
+  let bestProgress = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (!a || !b) continue;
+    // Local frame with P at the origin; A and B in meters.
+    const ax = (a.lon - p.lon) * mPerDegLon;
+    const ay = (a.lat - p.lat) * mPerDegLat;
+    const abx = (b.lon - a.lon) * mPerDegLon;
+    const aby = (b.lat - a.lat) * mPerDegLat;
+    const lenSq = abx * abx + aby * aby;
+    const t = lenSq > 0 ? Math.min(1, Math.max(0, -(ax * abx + ay * aby) / lenSq)) : 0;
+    const cx = ax + t * abx;
+    const cy = ay + t * aby;
+    const d = Math.hypot(cx, cy);
+    if (d < bestDist) {
+      bestDist = d;
+      bestProgress = (cum[i] ?? 0) + t * ((cum[i + 1] ?? 0) - (cum[i] ?? 0));
+    }
+  }
+  return { progressM: bestProgress, distM: bestDist };
+}
+
+// Voice guidance for live navigation: pt-BR text-to-speech, always
+// best-effort. A device without TTS (or a blocked engine) must fail
+// silently and never break the navigation UI.
+function speakPt(text: string): void {
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance === "undefined") return;
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "pt-BR";
+    utterance.rate = 1.05;
+    synth.speak(utterance);
+  } catch {
+    // Sem voz neste aparelho: a navegação segue só com o painel visual.
+  }
+}
+
+function cancelSpeech(): void {
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {
+    // Aparelho sem TTS: nada a cancelar.
+  }
+}
+
+function vibrateNav(pattern: number): void {
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    // Aparelho sem vibração: segue sem.
+  }
+}
+
 function RouteSection({
   goNowRequest,
   onAirportPick,
@@ -3647,6 +3719,19 @@ function RouteSection({
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const lastNavRef = useRef<{ lat: number; lon: number; at: number } | null>(null);
   const progressRef = useRef<{ sig: string; value: number }>({ sig: "", value: 0 });
+  // Voice guidance (dono, 14/12/2026): on by default, toggle in the nav
+  // panel. voiceStateRef tracks what was already announced — step index,
+  // distance bands per step ("idx:500" / "idx:150"), arrival, off-route —
+  // so each announcement fires exactly once; reset on start and whenever
+  // the route itself changes (e.g. after an off-route recalculation).
+  const [voiceOn, setVoiceOn] = useState(true);
+  const voiceStateRef = useRef<{ stepIdx: number; bands: Set<string>; arrived: boolean; offRoute: boolean }>({
+    stepIdx: -1,
+    bands: new Set<string>(),
+    arrived: false,
+    offRoute: false,
+  });
+  const voiceRouteRef = useRef("");
 
   const route = useMutation({
     mutationFn: (vars: {
@@ -3867,8 +3952,17 @@ function RouteSection({
     watchIdRef.current = null;
     wakeLockRef.current?.release().catch(() => {});
     wakeLockRef.current = null;
+    cancelSpeech();
     setNavOn(false);
     if (message) setNavMsg(message);
+  };
+
+  const toggleVoice = () => {
+    setVoiceOn((on) => {
+      // Turning voice off mid-sentence silences the current utterance.
+      if (on) cancelSpeech();
+      return !on;
+    });
   };
 
   const startNavigation = () => {
@@ -3881,6 +3975,8 @@ function RouteSection({
     setNavMsg(null);
     setNavOn(true);
     progressRef.current = { sig: "", value: 0 };
+    voiceStateRef.current = { stepIdx: -1, bands: new Set<string>(), arrived: false, offRoute: false };
+    voiceRouteRef.current = "";
     lastNavRef.current = null;
     // Keep the screen awake while navigating, when the device allows it.
     const nav = navigator as Navigator & {
@@ -3917,14 +4013,16 @@ function RouteSection({
         navigator.geolocation.clearWatch(watchIdRef.current);
       }
       wakeLockRef.current?.release().catch(() => {});
+      cancelSpeech();
     };
   }, []);
 
   const data = route.data;
   const showMap = data?.ok && data.origin && data.dest && !mapFailed;
 
-  // Where the client is along the route: closest path point (progress never
-  // goes backwards), remaining distance/time, next maneuver, off-route flag.
+  // Where the client is along the route: projection onto the path segments
+  // (progress never goes backwards), remaining distance/time, next
+  // maneuver, off-route flag.
   const navInfo = (() => {
     if (!data?.ok || !navPos || data.path.length < 2) return null;
     const pts = data.path
@@ -3936,18 +4034,13 @@ function RouteSection({
       cum.push((cum[i - 1] ?? 0) + haversineM(pts[i - 1] ?? navPos, pts[i] ?? navPos));
     }
     const totalPath = cum[cum.length - 1] ?? 0;
-    let closestIdx = 0;
-    let closestDist = Number.POSITIVE_INFINITY;
-    pts.forEach((pt, i) => {
-      const d = haversineM(navPos, pt);
-      if (d < closestDist) {
-        closestDist = d;
-        closestIdx = i;
-      }
-    });
+    // Progress and off-route come from the point-to-SEGMENT projection
+    // onto the polyline (see projectOntoPath): the thinned vertex set is
+    // too sparse on long/rural routes for nearest-vertex distance.
+    const proj = projectOntoPath(navPos, pts, cum);
     const sig = `${data.origin?.lat},${data.origin?.lon}->${data.dest?.lat},${data.dest?.lon}:${pts.length}`;
     if (progressRef.current.sig !== sig) progressRef.current = { sig, value: 0 };
-    const progress = Math.max(progressRef.current.value, cum[closestIdx] ?? 0);
+    const progress = Math.max(progressRef.current.value, proj.progressM);
     progressRef.current = { sig, value: progress };
     const remainingM = Math.max(0, totalPath - progress);
     const remainingMin =
@@ -3978,10 +4071,80 @@ function RouteSection({
       currentIdx,
       nextStep,
       distToNextM,
-      offRoute: closestDist > (mode === "driving" ? 90 : 60),
+      offRoute: proj.distM > (mode === "driving" ? 90 : 60),
       arrived: distToDestM < 60 || remainingM < 50,
     };
   })();
+
+  // Voice announcements, driven by the navInfo primitives above so each
+  // one fires exactly once: the next maneuver when the step changes (the
+  // same sentence the panel shows), again when the distance to it crosses
+  // ~500 m and ~150 m within the step, the arrival, and the first
+  // off-route detection of each excursion. Voice off — or a device with
+  // no TTS — fails silently; the visual panel is untouched.
+  const navStepIdx = navInfo?.currentIdx ?? null;
+  const navDistToNextM = navInfo?.distToNextM ?? null;
+  const navNextStepText = navInfo?.nextStep?.text ?? null;
+  const navArrivedFlag = navInfo?.arrived ?? false;
+  const navOffRouteFlag = navInfo?.offRoute ?? false;
+  const navRouteKey = data?.ok ? `${data.originLabel}->${data.destLabel}:${data.distanceKm ?? ""}` : "";
+  useEffect(() => {
+    if (!navOn || !voiceOn) return;
+    const st = voiceStateRef.current;
+    if (voiceRouteRef.current !== navRouteKey) {
+      voiceRouteRef.current = navRouteKey;
+      st.stepIdx = -1;
+      st.bands = new Set<string>();
+      st.arrived = false;
+      st.offRoute = false;
+    }
+    if (navArrivedFlag) {
+      if (!st.arrived) {
+        st.arrived = true;
+        speakPt("Você chegou ao destino.");
+        vibrateNav(200);
+      }
+      return;
+    }
+    if (navOffRouteFlag) {
+      if (!st.offRoute) {
+        st.offRoute = true;
+        speakPt("Você saiu da rota traçada.");
+      }
+    } else if (st.offRoute) {
+      st.offRoute = false;
+    }
+    if (navStepIdx === null) return;
+    const maneuver =
+      navNextStepText !== null && navDistToNextM !== null
+        ? `Em ${fmtDistM(navDistToNextM)}: ${navNextStepText}`
+        : null;
+    if (st.stepIdx !== navStepIdx) {
+      st.stepIdx = navStepIdx;
+      if (maneuver) {
+        speakPt(maneuver);
+        vibrateNav(150);
+        // The step-change announcement already names the maneuver at the
+        // current distance: bands at or below it count as announced.
+        if (navDistToNextM !== null) {
+          for (const band of [500, 150]) {
+            if (navDistToNextM <= band) st.bands.add(`${navStepIdx}:${band}`);
+          }
+        }
+      }
+      return;
+    }
+    if (maneuver && navDistToNextM !== null) {
+      for (const band of [500, 150]) {
+        const key = `${navStepIdx}:${band}`;
+        if (navDistToNextM <= band && !st.bands.has(key)) {
+          st.bands.add(key);
+          speakPt(maneuver);
+          break;
+        }
+      }
+    }
+  }, [navOn, voiceOn, navRouteKey, navStepIdx, navDistToNextM, navNextStepText, navArrivedFlag, navOffRouteFlag]);
 
   // "Dentro do aeroporto": when the origin or the destination is an airport
   // (typed, or picked from a suggestion), offer the in-app airport guide —
@@ -4324,6 +4487,16 @@ function RouteSection({
                       </div>
                     )}
                   </>
+                )}
+                {navOn && (
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    aria-pressed={voiceOn}
+                    className="btn-like mt-3 inline-flex items-center gap-2 rounded-[8px] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+                  >
+                    {voiceOn ? "🔊 Voz ligada" : "🔇 Voz desligada"}
+                  </button>
                 )}
                 {navMsg && <p className="text-sm">{navMsg}</p>}
               </div>
