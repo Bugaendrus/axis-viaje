@@ -8424,7 +8424,9 @@ async function recollectHotelsPlaces(
 }
 
 // ---------------------------------------------------------------------------
-// Assistente Axis (protótipo — decisão do proprietário, 15/12/2026).
+// Assistente Axis (decisão do proprietário, 15/12/2026; pública no app
+// desde a aprovação dele na mesma data — nasceu como protótipo na Área do
+// Proprietário, que mantém a bancada de teste e a auditoria).
 //
 // Chat dentro do app que responde SOMENTE com dados reais do catálogo: os
 // mesmos números da pesquisa (autoCalc/calcScore sobre as fichas, sem
@@ -9125,7 +9127,7 @@ const ASSISTANT_RX = {
 };
 
 const ASSISTANT_GREETING =
-  "Oi! Eu sou a assistente da Axis Viaje (protótipo) e respondo só com dados reais do catálogo. Posso calcular quanto custa uma viagem, explicar as notas e os motivos de um destino, sugerir destinos por tipo de viagem e passar o contato publicado de uma casa. Experimente: “Quanto custa São Paulo → Noronha?”, “Por que a nota da viagem é menor que a do destino?” ou “Destino de praia bom para descansar?”.";
+  "Oi! Eu sou a assistente da Axis Viaje e respondo só com dados reais do catálogo. Posso calcular quanto custa uma viagem, explicar as notas e os motivos de um destino, sugerir destinos por tipo de viagem e passar o contato publicado de uma casa. Experimente: “Quanto custa São Paulo → Noronha?”, “Por que a nota da viagem é menor que a do destino?” ou “Destino de praia bom para descansar?”.";
 
 const ASSISTANT_FALLBACK =
   "Não encontrei isso na base da Axis Viaje — eu só respondo com os dados reais do catálogo (destinos, as três notas e os motivos, totais estimados e os contatos publicados das fichas). Posso te ajudar com: quanto custa uma viagem (me diga origem e destino), por que um destino tem aquela nota, sugestões de destino por tipo de viagem (praia, descanso, cultura, gastronomia...) e o contato de uma casa. O que você quer saber?";
@@ -14995,7 +14997,7 @@ export const Actions = {
 
   assistantChat: defineAction({
     description:
-      "Assistente Axis (protótipo, 15/12/2026): deterministic chat over the real catalog — the same evaluation as the search (notes, public motives, itemized totals) and the published contacts of the fichas. Never invents price, availability or anything outside the base, and never reveals the model (equations, weights, thresholds, 0–1 score): 'how the note works' answers use only the site's public definition texts, and extraction attempts get that same public explanation. Every exchange is logged (session id, question, answer) for the owner's audit, and each session is capped at ASSISTANT_MESSAGE_LIMIT visitor messages as an anti-abuse guard.",
+      "Assistente Axis (15/12/2026; public in the app since the owner's approval the same day): deterministic chat over the real catalog — the same evaluation as the search (notes, public motives, itemized totals) and the published contacts of the fichas. Never invents price, availability or anything outside the base, and never reveals the model (equations, weights, thresholds, 0–1 score): 'how the note works' answers use only the site's public definition texts, and extraction attempts get that same public explanation. Every exchange is logged (session id, question, answer) for the owner's audit, and each session is capped at ASSISTANT_MESSAGE_LIMIT visitor messages as an anti-abuse guard.",
     request: z.object({
       sessionId: z.string().min(8).max(80),
       message: z.string().trim().min(1).max(600),
@@ -15018,7 +15020,7 @@ export const Actions = {
       if (prior.length >= ASSISTANT_MESSAGE_LIMIT) {
         return {
           ok: true,
-          reply: `Você atingiu o limite de ${ASSISTANT_MESSAGE_LIMIT} mensagens desta conversa — é a proteção contra abuso do protótipo. Para continuar, comece uma conversa nova; ou faça a pesquisa direto no site, que mostra os mesmos números, com as parcelas e os motivos.`,
+          reply: `Você atingiu o limite de ${ASSISTANT_MESSAGE_LIMIT} mensagens desta conversa — é a proteção contra abuso. Para continuar, comece uma conversa nova; ou faça a pesquisa direto no site, que mostra os mesmos números, com as parcelas e os motivos.`,
           kind: "limite",
           remaining: 0,
           limitReached: true,
