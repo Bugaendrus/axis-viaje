@@ -18,6 +18,7 @@ setOwnerToken,
 type OwnerData,
 } from "./ui";
 import { OwnerCatalog } from "./OwnerCatalog";
+import { AssistantSection } from "./Assistant";
 
 
 const REFRESH_TEXT = {
@@ -696,6 +697,8 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
           )}
         </form>
       </div>
+
+      <AssistantSection token={token} />
 
       <RailwayDeploySection token={token} />
     </div>
