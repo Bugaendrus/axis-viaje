@@ -20,6 +20,7 @@ PROFILES,
 RideButtons,
 SectionTitle,
 StatusPill,
+ToggleChevron,
 TRANSPORTS,
 fmtBRL,
 getClientToken,
@@ -349,9 +350,7 @@ function AccountSection({
                 <>Meu cadastro — {firstName} · toque para ver ou corrigir seus dados</>
               )}
             </span>
-            <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
-              {cadastroAberto ? "▴" : "▾"}
-            </span>
+            <ToggleChevron open={cadastroAberto} />
           </button>
           {cadastroAberto && !editing && (
             <GhostButton onClick={() => setCadastroOpen(false)} aria-expanded={true}>
@@ -1383,7 +1382,7 @@ function SearchSection({
             <span className="font-medium">{searchSummaryText}</span>{" "}
             <span className="text-[var(--dim)]">— toque para alterar a pesquisa</span>
           </span>
-          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">▾</span>
+          <ToggleChevron open={false} />
         </button>
       )}
 
@@ -2471,9 +2470,7 @@ function ChargingStationsSection({
           <span>
             ⚡ Eletropostos no caminho ({stationCount ?? "…"}){open ? "" : " — toque para ver"}
           </span>
-          <span aria-hidden="true" className="shrink-0 text-[var(--on-accent)]">
-            {open ? "▴" : "▾"}
-          </span>
+          <ToggleChevron open={open} onGold />
         </button>
         {open && (
           <button
@@ -2594,9 +2591,7 @@ function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
           <span className="text-xs font-semibold tracking-wide text-[var(--dim)]">
             {isGps ? "ELETROPOSTOS PERTO DE VOCÊ" : "ELETROPOSTOS PERTO DESTE ENDEREÇO"} ({data ? data.stations.length : "…"}){open ? "" : " — toque para ver"}
           </span>
-          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
-            {open ? "▴" : "▾"}
-          </span>
+          <ToggleChevron open={open} />
         </button>
         {open && (
           <button
@@ -4883,9 +4878,7 @@ function AirportSection({
           <span className="font-display text-2xl font-semibold text-[var(--text)]">
             Aeroporto{sectionOpen ? "" : " — toque para ver"}
           </span>
-          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
-            {sectionOpen ? "▴" : "▾"}
-          </span>
+          <ToggleChevron open={sectionOpen} />
         </button>
         {sectionOpen && (
           <GhostButton onClick={() => setSectionOpen(false)} aria-expanded={true}>
@@ -4956,9 +4949,7 @@ function AirportSection({
                 <span className="font-display text-lg font-semibold">
                   {categoryLabel ?? "Lugares"} no aeroporto ({data ? data.places.length : "…"}){resultsOpen ? "" : " — toque para ver"}
                 </span>
-                <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
-                  {resultsOpen ? "▴" : "▾"}
-                </span>
+                <ToggleChevron open={resultsOpen} />
               </button>
               {resultsOpen && (
                 <GhostButton onClick={() => setResultsOpen(false)} aria-expanded={true}>
