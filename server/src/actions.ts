@@ -7068,6 +7068,320 @@ async function loadMossoroIcapuiV1(db: Db): Promise<{
   return { loaded: true, destinations: MOS_ICA_DEST_IDS.length, ...counts };
 }
 
+// ---------------------------------------------------------------------------
+// Nota integrada — ONDA 1 (régua aprovada por Adelci em 15/12/2026, a partir
+// da simulação em simulacao_regua_integrada_notas_2026-12-15.md). SOMENTE a
+// Nota do Mercado (nota externa das casas): a nota da ficha passa a ser a
+// média das fontes primárias registradas na própria ficha, ponderada pelo
+// volume de cada uma, e o volume passa a ser o TOTAL somado — o suave-50
+// vivo (C = N/(N+50)) opera sobre o total, sem mudar a fórmula. Nota do
+// Destino e Nota da Viagem NÃO são tocadas. Fator de tempo: sem `desde`
+// coletado em nenhuma ficha, fica neutro nesta onda. Higiene aplicada na
+// estruturação: fonte sem volume não entra; agregador de agregador
+// (trivago tRI, KAYAK e afins) não conta como fonte separada; plataforma
+// não identificada não entra; snapshot da mesma plataforma da primária não
+// duplica a base. 260 fichas (161 hospedagens, 98 restaurantes, 1 passeio):
+// 219 integram 2+ fontes, 40 completam o volume da fonte (padrão Corais de
+// Tambaú) e 1 ganha nota. Em Puerto Madryn (Cantina El Náutico e Náutico
+// Bistró), o volume da primária vale o do texto da ficha (2.679/1.663
+// opiniões no TripAdvisor; o campo trazia 2/1). O detalhamento por fonte
+// vai anexado à fonteNota de cada ficha, para a auditoria continuar
+// visível. Guardada pelo marcador "notas_integradas_v1".
+// Para hotéis, `nota` é a integrada 0–10 e `vol` o total; para
+// restaurantes/passeios, `nota` é o rExt 0–5 equivalente e `vol` o nAval.
+const NOTAS_INTEGRADAS_V1: Array<{ t: "h" | "e" | "p"; d: string; n: string; nota: number; vol: number; det: string }> = [
+  { t: "h", d: "jpa", n: "Nord Luxxor Sapucaia", nota: 9.2, vol: 1051, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·1.051 = 9,2 · 1.051 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "jpa", n: "Hotel Corais de Tambau", nota: 8.2, vol: 853, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·853 = 8,2 · 853 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "jpa", n: "Nobile Suítes Tambaú", nota: 7.2, vol: 704, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,2·704 = 7,2 · 704 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "jpa", n: "BA'RA Hotel João Pessoa", nota: 9.73, vol: 2782, det: "Nota integrada (régua de 15/12/2026): Expedia/Hotels.com 9,4·516 + TripAdvisor 9,8·2.266 = 9,73 · 2.782 avaliações." },
+  { t: "h", d: "jpa", n: "Val Atlantic Hotel", nota: 9.6, vol: 110, det: "Nota integrada (régua de 15/12/2026): Google 9,6·110 = 9,6 · 110 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "jpa", n: "Littoral Tambaú Flat", nota: 8.01, vol: 688, det: "Nota integrada (régua de 15/12/2026): Agoda 9,4·6 + TripAdvisor 8·682 = 8,01 · 688 avaliações." },
+  { t: "h", d: "jpa", n: "Jardins Almare Apart Hotel", nota: 9.2, vol: 31, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·31 = 9,2 · 31 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "jpa", n: "Nord Easy Ondas do Atlântico", nota: 8.21, vol: 509, det: "Nota integrada (régua de 15/12/2026): Agoda 8,8·5 + TripAdvisor 8,2·504 = 8,21 · 509 avaliações." },
+  { t: "h", d: "jpa", n: "VOA Ambassador Flat", nota: 7.4, vol: 314, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,4·314 = 7,4 · 314 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "jpa", n: "Verdegreen Hotel", nota: 9.13, vol: 3877, det: "Nota integrada (régua de 15/12/2026): Booking 8,7·1.479 + TripAdvisor 9,4·2.398 = 9,13 · 3.877 avaliações." },
+  { t: "h", d: "jpa", n: "Nord One", nota: 8.6, vol: 96, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,6·96 = 8,6 · 96 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "jpa", n: "Nord Easy Connect", nota: 8.2, vol: 351, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·351 = 8,2 · 351 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "jpa", n: "Oceana Atlântico Hotel & SPA", nota: 9.29, vol: 1869, det: "Nota integrada (régua de 15/12/2026): Agoda 8,9·838 + TripAdvisor 9,6·1.031 = 9,29 · 1.869 avaliações." },
+  { t: "h", d: "jpa", n: "Bessa Beach Hotel", nota: 7.68, vol: 1365, det: "Nota integrada (régua de 15/12/2026): Booking 7,8·960 + TripAdvisor 7,4·405 = 7,68 · 1.365 avaliações." },
+  { t: "h", d: "jpa", n: "Blue Hotel", nota: 9.2, vol: 54, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·54 = 9,2 · 54 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "rec", n: "Hotel Atlante Plaza", nota: 9.28, vol: 11266, det: "Nota integrada (régua de 15/12/2026): Agoda 9·3.533 + TripAdvisor 9,4·7.733 = 9,28 · 11.266 avaliações." },
+  { t: "h", d: "rec", n: "Mar Hotel Conventions", nota: 9.2, vol: 16196, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·7.264 + Google 9,2·8.932 = 9,2 · 16.196 avaliações." },
+  { t: "h", d: "rec", n: "Radisson Recife", nota: 8.6, vol: 3331, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,6·3.331 = 8,6 · 3.331 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "rec", n: "Beach Class Convention by MAI", nota: 8.2, vol: 1369, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·1.369 = 8,2 · 1.369 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "rec", n: "Novotel Recife Marina", nota: 9.34, vol: 4586, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,6·1.580 + Accor 9,2·3.006 = 9,34 · 4.586 avaliações." },
+  { t: "h", d: "nat", n: "Vogal Luxury Beach Hotel & SPA", nota: 8.86, vol: 408, det: "Nota integrada (régua de 15/12/2026): Agoda 9,2·65 + TripAdvisor 8,8·343 = 8,86 · 408 avaliações." },
+  { t: "h", d: "nat", n: "Best Western Premier Majestic Ponta Negra Beach", nota: 9.26, vol: 7572, det: "Nota integrada (régua de 15/12/2026): Booking 9·2.616 + TripAdvisor 9,4·4.956 = 9,26 · 7.572 avaliações." },
+  { t: "h", d: "nat", n: "Golden Tulip Natal Ponta Negra", nota: 9.29, vol: 4813, det: "Nota integrada (régua de 15/12/2026): Booking 8,9·2.135 + TripAdvisor 9,6·2.678 = 9,29 · 4.813 avaliações." },
+  { t: "h", d: "nat", n: "Coral Plaza Apart Hotel", nota: 9.2, vol: 1520, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·1.520 = 9,2 · 1.520 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "nat", n: "Aquaria Natal Hotel", nota: 9.21, vol: 9160, det: "Nota integrada (régua de 15/12/2026): Booking 8,9·3.476 + TripAdvisor 9,4·5.684 = 9,21 · 9.160 avaliações." },
+  { t: "h", d: "nat", n: "D Beach Resort", nota: 7.6, vol: 1838, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,6·1.838 = 7,6 · 1.838 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "nat", n: "Hotel Marsol Beach Resort", nota: 9, vol: 5256, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9·5.256 = 9 · 5.256 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "pip", n: "Kilombo Villas", nota: 10, vol: 5, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 10·5 = 10 · 5 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "gos", n: "Pousada Ilha do Vento", nota: 9.49, vol: 476, det: "Nota integrada (régua de 15/12/2026): Google 9,6·224 + Booking 9,4·252 = 9,49 · 476 avaliações." },
+  { t: "h", d: "gos", n: "Bangalô Kauli Seadi Eco-Resort", nota: 9.35, vol: 563, det: "Nota integrada (régua de 15/12/2026): Booking 9,6·331 + TripAdvisor 9·232 = 9,35 · 563 avaliações." },
+  { t: "h", d: "tou", n: "Siri Paraíso Hotel", nota: 9.51, vol: 93, det: "Nota integrada (régua de 15/12/2026): Google 9,6·53 + Trip.com 9,4·40 = 9,51 · 93 avaliações." },
+  { t: "h", d: "mar", n: "Hotel Enseada Maracajaú", nota: 9.42, vol: 362, det: "Nota integrada (régua de 15/12/2026): Booking 9,6·185 + Google 9,4·23 + TripAdvisor 9,2·154 = 9,42 · 362 avaliações." },
+  { t: "h", d: "mar", n: "Pousada Corais de Maracajaú", nota: 8.72, vol: 262, det: "Nota integrada (régua de 15/12/2026): Google 9·189 + TripAdvisor 8·73 = 8,72 · 262 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "mar", n: "Pousada Bikibu", nota: 8.8, vol: 145, det: "Nota integrada (régua de 15/12/2026): Agoda 8,8·145 = 8,8 · 145 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "mar", n: "Aldeia Maracajaú – Camping & Chalés", nota: 8.8, vol: 55, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·55 = 8,8 · 55 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "bue", n: "Up Barrio Norte", nota: 8.68, vol: 673, det: "Nota integrada (régua de 15/12/2026): atual 8,9·169 + Expedia 8,6·504 = 8,68 · 673 avaliações." },
+  { t: "h", d: "bue", n: "Grand King Hotel", nota: 8.14, vol: 15183, det: "Nota integrada (régua de 15/12/2026): atual 8,4·7.260 + amimir 7,9·7.923 = 8,14 · 15.183 avaliações." },
+  { t: "h", d: "oli", n: "Hotel 7 Colinas", nota: 9.24, vol: 1503, det: "Nota integrada (régua de 15/12/2026): Booking 9,2·1.200 + Expedia/Hotels.com 9,4·303 = 9,24 · 1.503 avaliações." },
+  { t: "h", d: "mco", n: "Meridiano Hotel", nota: 9.2, vol: 705, det: "Nota integrada (régua de 15/12/2026): Expedia/Hotels.com 9,2·705 = 9,2 · 705 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "mrg", n: "Salinas Maragogi", nota: 9.2, vol: 20470, det: "Nota integrada (régua de 15/12/2026): Booking 9,2·649 + Google 9,2·19.821 = 9,2 · 20.470 avaliações." },
+  { t: "h", d: "mru", n: "Pousada Barrabella", nota: 9.37, vol: 341, det: "Nota integrada (régua de 15/12/2026): Booking 9,5·195 + TripAdvisor 9,2·146 = 9,37 · 341 avaliações." },
+  { t: "h", d: "cam", n: "Hotel Camocim", nota: 9.01, vol: 774, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,4·12 + Google 9·762 = 9,01 · 774 avaliações." },
+  { t: "h", d: "cam", n: "Pousada Chácara Lago Seco", nota: 8.73, vol: 215, det: "Nota integrada (régua de 15/12/2026): Booking 8,8·201 + TripAdvisor 7,8·14 = 8,73 · 215 avaliações." },
+  { t: "h", d: "cam", n: "Pousada Kite Mar", nota: 8.16, vol: 147, det: "Nota integrada (régua de 15/12/2026): atual 8,2·146 + TripAdvisor 2·1 = 8,16 · 147 avaliações." },
+  { t: "h", d: "cnq", n: "Pousada Solarium", nota: 9.2, vol: 1274, det: "Nota integrada (régua de 15/12/2026): Booking 9,2·1.271 + TripAdvisor 7,4·3 = 9,2 · 1.274 avaliações." },
+  { t: "h", d: "cnq", n: "Pousada La Dolce Vita", nota: 8.97, vol: 733, det: "Nota integrada (régua de 15/12/2026): Booking 8,9·559 + Google 9,2·174 = 8,97 · 733 avaliações." },
+  { t: "h", d: "cum", n: "Vila Galé Cumbuco — Resort All Inclusive", nota: 8.53, vol: 10945, det: "Nota integrada (régua de 15/12/2026): Booking 7,9·1.100 + TripAdvisor 8,6·9.845 = 8,53 · 10.945 avaliações." },
+  { t: "h", d: "cum", n: "Hotel e Pousada Cumbuco Guesthouse", nota: 9.2, vol: 220, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·220 = 9,2 · 220 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "cum", n: "Kitecabana Pousada", nota: 8.95, vol: 854, det: "Nota integrada (régua de 15/12/2026): Booking 8,9·409 + Google 9·445 = 8,95 · 854 avaliações." },
+  { t: "h", d: "fle", n: "Pousada do Paiva", nota: 9.03, vol: 862, det: "Nota integrada (régua de 15/12/2026): Expedia/Hotels.com 9·724 + Google 9,2·138 = 9,03 · 862 avaliações." },
+  { t: "h", d: "fle", n: "Pousada Estrela de Mundaú", nota: 8.71, vol: 152, det: "Nota integrada (régua de 15/12/2026): Google 9,6·39 + TripAdvisor 8,4·113 = 8,71 · 152 avaliações." },
+  { t: "h", d: "aju", n: "Celi Hotel Aracaju", nota: 8.44, vol: 1457, det: "Nota integrada (régua de 15/12/2026): Agoda 8,4·1.350 + Trip.com 8,9·107 = 8,44 · 1.457 avaliações." },
+  { t: "h", d: "aju", n: "NB Hotéis", nota: 8.3, vol: 32, det: "Nota integrada (régua de 15/12/2026): Trip.com 8,3·32 = 8,3 · 32 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "aju", n: "ibis Aracaju", nota: 9.38, vol: 1546, det: "Nota integrada (régua de 15/12/2026): Accor 9,4·1.443 + Trip.com 9,1·103 = 9,38 · 1.546 avaliações." },
+  { t: "h", d: "aju", n: "Hotel Aracaju Suítes", nota: 9.34, vol: 3682, det: "Nota integrada (régua de 15/12/2026): Google 9,4·3.574 + Trip.com 7,2·108 = 9,34 · 3.682 avaliações." },
+  { t: "h", d: "phb", n: "Pousada Vila do Carmo", nota: 6.8, vol: 39, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 6,8·39 = 6,8 · 39 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "phb", n: "Hotel Aveiro", nota: 9.2, vol: 8, det: "Nota integrada (régua de 15/12/2026): Trip.com 9,2·8 = 9,2 · 8 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "bgr", n: "Pousada BGK (Barra Grande Kite Camp)", nota: 9.24, vol: 657, det: "Nota integrada (régua de 15/12/2026): Booking 9,3·271 + Google 9,2·386 = 9,24 · 657 avaliações." },
+  { t: "h", d: "bgr", n: "Pousada / Hotel Manati (Manatí)", nota: 9.29, vol: 302, det: "Nota integrada (régua de 15/12/2026): Booking 9,3·293 + Google 8,8·9 = 9,29 · 302 avaliações." },
+  { t: "h", d: "bgr", n: "La Cozinha Bungalow", nota: 8.95, vol: 406, det: "Nota integrada (régua de 15/12/2026): Booking 9·201 + Trip.com 8,9·205 = 8,95 · 406 avaliações." },
+  { t: "h", d: "bgr", n: "Pousada Rota dos Ventos", nota: 8.97, vol: 628, det: "Nota integrada (régua de 15/12/2026): Booking 9·562 + Expedia/Hotels.com 8,6·35 + Google 8,8·31 = 8,97 · 628 avaliações." },
+  { t: "h", d: "bgr", n: "Pousada Titas", nota: 9.8, vol: 31, det: "Nota integrada (régua de 15/12/2026): Google 9,8·31 = 9,8 · 31 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "lco", n: "Aimberê Eco Resort Hotel", nota: 8.86, vol: 469, det: "Nota integrada (régua de 15/12/2026): Booking 9·139 + Google 8,8·330 = 8,86 · 469 avaliações." },
+  { t: "h", d: "lco", n: "Pousada Vila Bella", nota: 9.6, vol: 48, det: "Nota integrada (régua de 15/12/2026): Google 9,6·48 = 9,6 · 48 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "lco", n: "Pousada Sonho de Mar", nota: 9.31, vol: 261, det: "Nota integrada (régua de 15/12/2026): Booking 9,4·146 + Expedia/Hotels.com 9,2·115 = 9,31 · 261 avaliações." },
+  { t: "h", d: "slz", n: "Blue Tree Premium São Luís (Blue Tree Towers)", nota: 8.7, vol: 1110, det: "Nota integrada (régua de 15/12/2026): Booking 8,7·1.078 + Agoda 8,8·32 = 8,7 · 1.110 avaliações." },
+  { t: "h", d: "slz", n: "Calhau Praia Hotel", nota: 7.8, vol: 96, det: "Nota integrada (régua de 15/12/2026): Trip.com 7,8·96 = 7,8 · 96 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "brr", n: "Porto Preguiças Resort", nota: 9.39, vol: 1949, det: "Nota integrada (régua de 15/12/2026): Booking 9,4·1.856 + Trip.com 9,2·93 = 9,39 · 1.949 avaliações." },
+  { t: "h", d: "brr", n: "Pousada Encantes do Nordeste", nota: 8.94, vol: 527, det: "Nota integrada (régua de 15/12/2026): Booking 9·449 + Trip.com 8,6·78 = 8,94 · 527 avaliações." },
+  { t: "h", d: "brr", n: "Pousada do Porto", nota: 9.4, vol: 767, det: "Nota integrada (régua de 15/12/2026): Booking 9,4·563 + TripAdvisor 9,4·204 = 9,4 · 767 avaliações." },
+  { t: "h", d: "sam", n: "Pousada Água Doce", nota: 7.8, vol: 173, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,8·173 = 7,8 · 173 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "sam", n: "Pousada Rancho das Dunas", nota: 9.17, vol: 578, det: "Nota integrada (régua de 15/12/2026): Booking 9,4·247 + TripAdvisor 9·331 = 9,17 · 578 avaliações." },
+  { t: "h", d: "sam", n: "Pousada Beira Rio", nota: 8.8, vol: 27, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·27 = 8,8 · 27 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "ati", n: "Pousada Rancho do Buna", nota: 8.37, vol: 59, det: "Nota integrada (régua de 15/12/2026): Trip.com 8,2·9 + Expedia/Hotels.com 8,4·50 = 8,37 · 59 avaliações." },
+  { t: "h", d: "ati", n: "Maré de Atins Eco Lodge e Entretenimento", nota: 9.4, vol: 23, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,4·23 = 9,4 · 23 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "crl", n: "Pousada Familiar Encanto da Chapada", nota: 9.64, vol: 140, det: "Nota integrada (régua de 15/12/2026): Booking 9,6·114 + Google 9,8·26 = 9,64 · 140 avaliações." },
+  { t: "h", d: "bro", n: "Hotel Boutique Frangipani", nota: 9.63, vol: 1343, det: "Nota integrada (régua de 15/12/2026): Booking 9,7·420 + TripAdvisor 9,6·923 = 9,63 · 1.343 avaliações." },
+  { t: "h", d: "bro", n: "Recanto Alvorada Eco Resort", nota: 9.57, vol: 3942, det: "Nota integrada (régua de 15/12/2026): Booking 9·199 + TripAdvisor 9,6·3.743 = 9,57 · 3.942 avaliações." },
+  { t: "h", d: "bro", n: "Cassorova Resort / Cassorova Hotel Boutique", nota: 9.8, vol: 273, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,8·273 = 9,8 · 273 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "rib", n: "Nobile Inn Executive Ribeirão Preto", nota: 8.55, vol: 4116, det: "Nota integrada (régua de 15/12/2026): Booking 8,4·3.100 + Expedia/Hotels.com 9·1.016 = 8,55 · 4.116 avaliações." },
+  { t: "h", d: "bhz", n: "Dayrell Hotel & Centro de Convenções", nota: 8.2, vol: 693, det: "Nota integrada (régua de 15/12/2026): Google 8,2·693 = 8,2 · 693 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "oup", n: "Hotel Pousada Casa Grande", nota: 8.6, vol: 61, det: "Nota integrada (régua de 15/12/2026): Google 8,6·61 = 8,6 · 61 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "cap", n: "Lara's Hotel", nota: 7.64, vol: 91, det: "Nota integrada (régua de 15/12/2026): Google 8,4·22 + TripAdvisor 7,4·69 = 7,64 · 91 avaliações." },
+  { t: "h", d: "vix", n: "Hotel Senac Ilha do Boi", nota: 9, vol: 1095, det: "Nota integrada (régua de 15/12/2026): Google 9·1.095 = 9 · 1.095 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "vve", n: "Hotel Santorini", nota: 8.98, vol: 1356, det: "Nota integrada (régua de 15/12/2026): Booking 9·1.250 + Google 8,8·106 = 8,98 · 1.356 avaliações." },
+  { t: "h", d: "vni", n: "Alpes Hotel", nota: 8, vol: 546, det: "Nota integrada (régua de 15/12/2026): Google 8·546 = 8 · 546 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "ctb", n: "Mercure Curitiba Batel", nota: 8.5, vol: 1254, det: "Nota integrada (régua de 15/12/2026): Booking 8,5·1.254 = 8,5 · 1.254 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "ctb", n: "Hostel Matilda", nota: 8.97, vol: 829, det: "Nota integrada (régua de 15/12/2026): Booking 8,8·690 + Google 9,8·139 = 8,97 · 829 avaliações." },
+  { t: "h", d: "foz", n: "Sanma Hotel", nota: 9.35, vol: 707, det: "Nota integrada (régua de 15/12/2026): Google 9,2·182 + TripAdvisor 9,4·525 = 9,35 · 707 avaliações." },
+  { t: "h", d: "foz", n: "Mabu Thermas Grand Resort", nota: 8.92, vol: 21648, det: "Nota integrada (régua de 15/12/2026): Google 9·13.220 + TripAdvisor 8,8·8.428 = 8,92 · 21.648 avaliações." },
+  { t: "h", d: "foz", n: "Del Rey Quality Hotel", nota: 9.08, vol: 4734, det: "Nota integrada (régua de 15/12/2026): Google 9,2·2.830 + Booking 8,9·1.904 = 9,08 · 4.734 avaliações." },
+  { t: "h", d: "foz", n: "Tarobá Hotel", nota: 9, vol: 24280, det: "Nota integrada (régua de 15/12/2026): Google 9·7.635 + TripAdvisor 9·16.645 = 9 · 24.280 avaliações." },
+  { t: "h", d: "ant", n: "Pousada das Laranjeiras", nota: 9.11, vol: 186, det: "Nota integrada (régua de 15/12/2026): Google 9,4·51 + Booking 9·135 = 9,11 · 186 avaliações." },
+  { t: "h", d: "mga", n: "Hotel Deville Prime Maringá", nota: 9.11, vol: 798, det: "Nota integrada (régua de 15/12/2026): Google 9·670 + Trip.com 9,7·128 = 9,11 · 798 avaliações." },
+  { t: "h", d: "mga", n: "Hotel Metrópole Maringá", nota: 9.23, vol: 716, det: "Nota integrada (régua de 15/12/2026): Expedia/Hotels.com 9,2·593 + Trip.com 9,4·123 = 9,23 · 716 avaliações." },
+  { t: "h", d: "fln", n: "LK Design Hotel", nota: 9.54, vol: 2256, det: "Nota integrada (régua de 15/12/2026): Booking 9,5·1.318 + Google 9,6·938 = 9,54 · 2.256 avaliações." },
+  { t: "h", d: "fln", n: "Hotel Boutique Quinta das Videiras", nota: 9.34, vol: 236, det: "Nota integrada (régua de 15/12/2026): Booking 9,3·147 + Google 9,4·89 = 9,34 · 236 avaliações." },
+  { t: "h", d: "pel", n: "Hotel Curi Executive", nota: 8.57, vol: 356, det: "Nota integrada (régua de 15/12/2026): Google 8,6·332 + Trip.com 8,1·24 = 8,57 · 356 avaliações." },
+  { t: "h", d: "gyn", n: "Castro's Park Hotel", nota: 8.73, vol: 4396, det: "Nota integrada (régua de 15/12/2026): Booking 8,3·1.695 + Google 9·2.701 = 8,73 · 4.396 avaliações." },
+  { t: "h", d: "anp", n: "Radisson Hotel Anápolis (Atlantica)", nota: 9.19, vol: 12151, det: "Nota integrada (régua de 15/12/2026): Booking 9,1·670 + Google 9,2·11.481 = 9,19 · 12.151 avaliações." },
+  { t: "h", d: "anp", n: "Intercity Anápolis", nota: 8.81, vol: 690, det: "Nota integrada (régua de 15/12/2026): Booking 8,8·590 + Trip.com 8,9·100 = 8,81 · 690 avaliações." },
+  { t: "h", d: "anp", n: "Denali Hotel", nota: 8.93, vol: 1208, det: "Nota integrada (régua de 15/12/2026): Booking 8,8·999 + Trip.com 8,9·15 + Google 9,6·194 = 8,93 · 1.208 avaliações." },
+  { t: "h", d: "anp", n: "Nobile Inn London Anápolis", nota: 8.41, vol: 1277, det: "Nota integrada (régua de 15/12/2026): Booking 8,4·1.200 + Trip.com 8,6·77 = 8,41 · 1.277 avaliações." },
+  { t: "h", d: "anp", n: "Itamaraty Hotel", nota: 8.1, vol: 748, det: "Nota integrada (régua de 15/12/2026): Booking 8,1·620 + Google 8,2·85 + Trip.com 7,9·43 = 8,1 · 748 avaliações." },
+  { t: "h", d: "pre", n: "Casarão Villa do Império Hotel Boutique", nota: 9.52, vol: 2927, det: "Nota integrada (régua de 15/12/2026): Google 9,4·1.188 + TripAdvisor 9,6·1.739 = 9,52 · 2.927 avaliações." },
+  { t: "h", d: "cgo", n: "Pousada do Ipê", nota: 8.22, vol: 343, det: "Nota integrada (régua de 15/12/2026): Booking 8·280 + Google 9,2·63 = 8,22 · 343 avaliações." },
+  { t: "h", d: "alp", n: "Pousada Maya", nota: 9.09, vol: 189, det: "Nota integrada (régua de 15/12/2026): Booking 9,1·160 + Expedia/Hotels.com 9·29 = 9,09 · 189 avaliações." },
+  { t: "h", d: "cav", n: "Pousada Aruana", nota: 9.47, vol: 304, det: "Nota integrada (régua de 15/12/2026): Booking 9,4·270 + Google 10·34 = 9,47 · 304 avaliações." },
+  { t: "h", d: "cnv", n: "diRoma Exclusive (Grupo diRoma)", nota: 8.99, vol: 11019, det: "Nota integrada (régua de 15/12/2026): Booking 8,7·318 + Google 9·10.701 = 8,99 · 11.019 avaliações." },
+  { t: "h", d: "bsb", n: "Royal Tulip Brasília Alvorada", nota: 9.1, vol: 4963, det: "Nota integrada (régua de 15/12/2026): Booking 9,1·4.945 + Google 9,6·18 = 9,1 · 4.963 avaliações." },
+  { t: "h", d: "bsb", n: "B Hotel Brasília", nota: 9.3, vol: 2762, det: "Nota integrada (régua de 15/12/2026): Booking 9,3·2.748 + Google 9,8·14 = 9,3 · 2.762 avaliações." },
+  { t: "h", d: "bsb", n: "Cullinan Hplus Premium", nota: 9.22, vol: 4293, det: "Nota integrada (régua de 15/12/2026): Booking 9,2·4.107 + Google 9,6·186 = 9,22 · 4.293 avaliações." },
+  { t: "h", d: "bsb", n: "Manhattan Plaza", nota: 8.88, vol: 4677, det: "Nota integrada (régua de 15/12/2026): Booking 8,9·3.576 + Google 8,8·1.101 = 8,88 · 4.677 avaliações." },
+  { t: "h", d: "bsb", n: "Lets Idea Brasília Hotel", nota: 8.9, vol: 3830, det: "Nota integrada (régua de 15/12/2026): Booking 8,9·3.800 + Google 8,4·30 = 8,9 · 3.830 avaliações." },
+  { t: "h", d: "bsb", n: "Meliá Brasil 21", nota: 8.9, vol: 1815, det: "Nota integrada (régua de 15/12/2026): Booking 8,9·1.789 + Google 9·26 = 8,9 · 1.815 avaliações." },
+  { t: "h", d: "bsb", n: "St Paul Plaza Hotel", nota: 8.68, vol: 6507, det: "Nota integrada (régua de 15/12/2026): Booking 8,8·5.528 + Google 8·979 = 8,68 · 6.507 avaliações." },
+  { t: "h", d: "bsb", n: "Naoum Hotel", nota: 8.9, vol: 3500, det: "Nota integrada (régua de 15/12/2026): Booking 8,9·3.474 + Google 9,6·26 = 8,9 · 3.500 avaliações." },
+  { t: "h", d: "cgb", n: "Hotel Gran Odara", nota: 9.16, vol: 1435, det: "Nota integrada (régua de 15/12/2026): Booking 9,1·497 + Google 9,2·938 = 9,16 · 1.435 avaliações." },
+  { t: "h", d: "cdg", n: "Pousada Penhasco", nota: 8.96, vol: 1957, det: "Nota integrada (régua de 15/12/2026): Booking 8,7·232 + Google 9·1.725 = 8,96 · 1.957 avaliações." },
+  { t: "h", d: "cdg", n: "Pousada das Orquídeas", nota: 9.8, vol: 23, det: "Nota integrada (régua de 15/12/2026): Google 9,8·23 = 9,8 · 23 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "cdg", n: "Vento Sul Pousada e Turismo", nota: 9.6, vol: 26, det: "Nota integrada (régua de 15/12/2026): Google 9,6·26 = 9,6 · 26 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "nob", n: "Pousada Bom Jardim", nota: 9.4, vol: 69, det: "Nota integrada (régua de 15/12/2026): Google 9,4·69 = 9,4 · 69 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "cgr", n: "Deville Prime Campo Grande", nota: 9.44, vol: 2156, det: "Nota integrada (régua de 15/12/2026): Booking 9,3·1.144 + Expedia/Hotels.com 9,6·1.012 = 9,44 · 2.156 avaliações." },
+  { t: "h", d: "cgr", n: "Novotel Campo Grande", nota: 7.73, vol: 1840, det: "Nota integrada (régua de 15/12/2026): Booking 7,4·835 + Expedia/Hotels.com 8·1.005 = 7,73 · 1.840 avaliações." },
+  { t: "h", d: "cgr", n: "ibis Campo Grande", nota: 7.56, vol: 1060, det: "Nota integrada (régua de 15/12/2026): Trip.com 7,2·104 + TripAdvisor 7,6·956 = 7,56 · 1.060 avaliações." },
+  { t: "h", d: "ptp", n: "Hotel Pousada do Bosque", nota: 9.33, vol: 987, det: "Nota integrada (régua de 15/12/2026): Booking 9,3·670 + Expedia/Hotels.com 9,4·317 = 9,33 · 987 avaliações." },
+  { t: "h", d: "ptp", n: "ibis Styles Ponta Porã", nota: 8.53, vol: 1738, det: "Nota integrada (régua de 15/12/2026): Accor 8,6·514 + Booking 8,5·1.224 = 8,53 · 1.738 avaliações." },
+  { t: "h", d: "cor", n: "Nacional Palace Hotel", nota: 8.61, vol: 395, det: "Nota integrada (régua de 15/12/2026): Google 8,6·384 + Trip.com 8,8·11 = 8,61 · 395 avaliações." },
+  { t: "h", d: "cor", n: "Santa Monica Palace Hotel", nota: 7.53, vol: 151, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,2·106 + Expedia/Hotels.com 8,4·29 + Trip.com 8,1·16 = 7,53 · 151 avaliações." },
+  { t: "h", d: "cor", n: "Lontra Pantanal Hotel", nota: 8.61, vol: 141, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,6·139 + Expedia/Hotels.com 9·2 = 8,61 · 141 avaliações." },
+  { t: "h", d: "bon", n: "Pousada Arte da Natureza", nota: 9.18, vol: 1349, det: "Nota integrada (régua de 15/12/2026): Booking 9,1·975 + Expedia/Hotels.com 9,4·374 = 9,18 · 1.349 avaliações." },
+  { t: "h", d: "bon", n: "Wetiga Hotel", nota: 8.12, vol: 1139, det: "Nota integrada (régua de 15/12/2026): Booking 8,3·474 + TripAdvisor 8·665 = 8,12 · 1.139 avaliações." },
+  { t: "h", d: "bon", n: "Hotel Marruá", nota: 8.2, vol: 892, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·892 = 8,2 · 892 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "bon", n: "Hotel Santa Esmeralda", nota: 9.2, vol: 580, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·580 = 9,2 · 580 avaliações. A fonte anterior, sem volume, ficou fora da conta." },
+  { t: "h", d: "pvh", n: "Slaviero Porto Velho (Slaviero Essential)", nota: 8.83, vol: 1293, det: "Nota integrada (régua de 15/12/2026): Booking 8,5·681 + Expedia/Hotels.com 9,2·612 = 8,83 · 1.293 avaliações." },
+  { t: "h", d: "pvh", n: "Golden Plaza Hotel", nota: 8.74, vol: 827, det: "Nota integrada (régua de 15/12/2026): Google 8,8·305 + Booking 8,7·522 = 8,74 · 827 avaliações." },
+  { t: "h", d: "pvh", n: "Oscar Hotel Executive", nota: 8.38, vol: 1552, det: "Nota integrada (régua de 15/12/2026): Google 8,6·405 + Booking 8,3·1.147 = 8,38 · 1.552 avaliações." },
+  { t: "h", d: "ntv", n: "Hotel Serra Geral", nota: 8.42, vol: 666, det: "Nota integrada (régua de 15/12/2026): Google 8,8·32 + Booking 8,4·634 = 8,42 · 666 avaliações." },
+  { t: "h", d: "brl", n: "Brasiléia Palace Hotel", nota: 8.62, vol: 46, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7·15 + Google 9,4·31 = 8,62 · 46 avaliações." },
+  { t: "h", d: "czs", n: "Swamy Hotel", nota: 7.64, vol: 245, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,4·51 + Booking 7,5·99 + Expedia/Hotels.com 8,2·27 + Google 7,8·68 = 7,64 · 245 avaliações." },
+  { t: "h", d: "czs", n: "Plinio Hotel", nota: 6.58, vol: 33, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 6,8·15 + Booking 6,4·18 = 6,58 · 33 avaliações." },
+  { t: "h", d: "bvb", n: "Aipana Plaza Hotel", nota: 8.87, vol: 247, det: "Nota integrada (régua de 15/12/2026): Expedia/Hotels.com 8,8·203 + Google 9,2·44 = 8,87 · 247 avaliações." },
+  { t: "h", d: "bel", n: "Atrium Hotel Quinta de Pedras", nota: 9.19, vol: 1752, det: "Nota integrada (régua de 15/12/2026): Google 9,2·1.647 + Trip.com 9,1·105 = 9,19 · 1.752 avaliações." },
+  { t: "h", d: "bel", n: "Mercure Belém Boulevard", nota: 8.4, vol: 1427, det: "Nota integrada (régua de 15/12/2026): Expedia/Hotels.com 8,4·644 + Accor 8,2·515 + Google 8,8·268 = 8,4 · 1.427 avaliações." },
+  { t: "h", d: "bel", n: "Radisson Hotel Belém (Maiorana Jr)", nota: 9.09, vol: 3749, det: "Nota integrada (régua de 15/12/2026): Google 9,2·2.746 + Expedia/Hotels.com 8,8·1.003 = 9,09 · 3.749 avaliações." },
+  { t: "h", d: "baia-formosa", n: "Pousada Sabambugi", nota: 9.47, vol: 42, det: "Nota integrada (régua de 15/12/2026): Google 10·10 + Booking 9,3·32 = 9,47 · 42 avaliações." },
+  { t: "h", d: "barra-do-cunhau", n: "Odara Brasil Guest House", nota: 6.84, vol: 45, det: "Nota integrada (régua de 15/12/2026): Booking 7,5·12 + TripAdvisor 6,6·33 = 6,84 · 45 avaliações." },
+  { t: "h", d: "brc", n: "Hotel Cristal", nota: 8.63, vol: 2192, det: "Nota integrada (régua de 15/12/2026): Booking 8,6·2.081 + Google 9,2·111 = 8,63 · 2.192 avaliações." },
+  { t: "h", d: "brc", n: "Grand Hotel Bariloche", nota: 7.41, vol: 440, det: "Nota integrada (régua de 15/12/2026): Booking 7,3·420 + Google 9,8·20 = 7,41 · 440 avaliações." },
+  { t: "h", d: "vla", n: "Correntoso Lake & River Hotel", nota: 9.18, vol: 924, det: "Nota integrada (régua de 15/12/2026): Expedia/Hotels.com 9,6·130 + Google 9,4·210 + TripAdvisor 9·584 = 9,18 · 924 avaliações." },
+  { t: "h", d: "vla", n: "Bahía Manzano Resort", nota: 8.78, vol: 782, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·751 + Expedia/Hotels.com 8,4·31 = 8,78 · 782 avaliações." },
+  { t: "h", d: "vla", n: "Sol Arrayán Hotel & Spa", nota: 9.11, vol: 278, det: "Nota integrada (régua de 15/12/2026): Expedia/Hotels.com 9·199 + Google 9,4·79 = 9,11 · 278 avaliações." },
+  { t: "h", d: "pira", n: "Argentino Hotel Casino & Resort", nota: 8.47, vol: 72, det: "Nota integrada (régua de 15/12/2026): Google 9·48 + Expedia/Hotels.com 7,4·24 = 8,47 · 72 avaliações." },
+  { t: "h", d: "mos", n: "Hotel Thermas", nota: 8.88, vol: 5950, det: "Nota integrada (régua de 15/12/2026): Google 9·4.131 + TripAdvisor 8,6·1.819 = 8,88 · 5.950 avaliações." },
+  { t: "h", d: "mos", n: "Hotel VillaOeste", nota: 8.56, vol: 1574, det: "Nota integrada (régua de 15/12/2026): Google 8,6·941 + TripAdvisor 8·322 + Expedia/Hotels.com 9·311 = 8,56 · 1.574 avaliações." },
+  { t: "h", d: "mos", n: "ibis Mossoró", nota: 8.47, vol: 998, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,4·623 + Google 8,6·375 = 8,47 · 998 avaliações." },
+  { t: "h", d: "mos", n: "Garbos Trade Hotel", nota: 8.5, vol: 619, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·390 + Google 9·229 = 8,5 · 619 avaliações." },
+  { t: "h", d: "mos", n: "Hotel Sabino Palace", nota: 8.2, vol: 161, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,8·108 + Google 9·53 = 8,2 · 161 avaliações." },
+  { t: "h", d: "ica", n: "Hotel Casa do Mar", nota: 8.39, vol: 1286, det: "Nota integrada (régua de 15/12/2026): Booking 8,6·830 + TripAdvisor 7·185 + Expedia 8,6·250 + Google 9,6·21 = 8,39 · 1.286 avaliações." },
+  { t: "e", d: "tou", n: "Restaurante e Pizzaria Recanto Nordestino", nota: 4.48, vol: 495, det: "Nota integrada (régua de 15/12/2026): Google 9·480 + TripAdvisor 7,6·15 = 8,96 · 495 avaliações." },
+  { t: "e", d: "tou", n: "O Castelo Bar e Restaurante", nota: 4.38, vol: 633, det: "Nota integrada (régua de 15/12/2026): Google 8,8·581 + TripAdvisor 8,2·52 = 8,75 · 633 avaliações." },
+  { t: "e", d: "tou", n: "Bijupirá Restaurante", nota: 4.48, vol: 30, det: "Nota integrada (régua de 15/12/2026): Google 9·29 + TripAdvisor 8·1 = 8,97 · 30 avaliações." },
+  { t: "e", d: "tou", n: "Frango Assado do Maurício", nota: 4.21, vol: 33, det: "Nota integrada (régua de 15/12/2026): Google 9·14 + TripAdvisor 8·19 = 8,42 · 33 avaliações." },
+  { t: "e", d: "tou", n: "Restaurante do Vozinho", nota: 4.56, vol: 336, det: "Nota integrada (régua de 15/12/2026): Google 9,4·94 + TripAdvisor 9·242 = 9,11 · 336 avaliações." },
+  { t: "e", d: "tou", n: "Peró Praia Restaurante e Pousada", nota: 4.59, vol: 255, det: "Nota integrada (régua de 15/12/2026): Google 9,2·233 + TripAdvisor 9·22 = 9,18 · 255 avaliações." },
+  { t: "e", d: "tou", n: "Bar e Restaurante Camarão do Pãozinho", nota: 4.25, vol: 71, det: "Nota integrada (régua de 15/12/2026): Google 8,8·59 + TripAdvisor 7·12 = 8,5 · 71 avaliações." },
+  { t: "e", d: "tou", n: "Restaurante Beira Mar Paraíso do Brasil", nota: 4.58, vol: 787, det: "Nota integrada (régua de 15/12/2026): Google 9,2·712 + TripAdvisor 8,8·75 = 9,16 · 787 avaliações." },
+  { t: "e", d: "tou", n: "Barraca Miramar", nota: 4.56, vol: 965, det: "Nota integrada (régua de 15/12/2026): Google 9·779 + TripAdvisor 9,6·186 = 9,12 · 965 avaliações." },
+  { t: "e", d: "tou", n: "Leck's Burger", nota: 4.96, vol: 26, det: "Nota integrada (régua de 15/12/2026): Google 10·21 + TripAdvisor 9,6·5 = 9,92 · 26 avaliações." },
+  { t: "e", d: "gos", n: "Genesis Resto Bar", nota: 4.28, vol: 1737, det: "Nota integrada (régua de 15/12/2026): Google 8,8·730 + TripAdvisor 8,4·1.007 = 8,57 · 1.737 avaliações." },
+  { t: "e", d: "gos", n: "Borogodó Restaurante", nota: 4.5, vol: 1351, det: "Nota integrada (régua de 15/12/2026): Google 9,2·1.000 + TripAdvisor 8,4·351 = 8,99 · 1.351 avaliações." },
+  { t: "e", d: "gos", n: "Palmira Restaurante", nota: 4.32, vol: 1341, det: "Nota integrada (régua de 15/12/2026): Google 8,8·809 + TripAdvisor 8,4·532 = 8,64 · 1.341 avaliações." },
+  { t: "e", d: "gos", n: "Quintal Pizzaria", nota: 4.46, vol: 2924, det: "Nota integrada (régua de 15/12/2026): Google 9·1.724 + TripAdvisor 8,8·1.200 = 8,92 · 2.924 avaliações." },
+  { t: "e", d: "gos", n: "Spaço Mix", nota: 4.45, vol: 833, det: "Nota integrada (régua de 15/12/2026): Google 9·413 + TripAdvisor 8,8·420 = 8,9 · 833 avaliações." },
+  { t: "e", d: "gos", n: "Oré Cozinha", nota: 3.7, vol: 148, det: "Nota integrada (régua de 15/12/2026): Google 7,4·111 + TripAdvisor 7,4·37 = 7,4 · 148 avaliações." },
+  { t: "e", d: "gos", n: "Hibiscus Restaurante", nota: 4.26, vol: 347, det: "Nota integrada (régua de 15/12/2026): Google 9,2·110 + TripAdvisor 8,2·237 = 8,52 · 347 avaliações." },
+  { t: "e", d: "gos", n: "Positano Pizzeria Italiana", nota: 4.68, vol: 535, det: "Nota integrada (régua de 15/12/2026): Google 9,2·331 + TripAdvisor 9,6·204 = 9,35 · 535 avaliações." },
+  { t: "e", d: "gos", n: "La Pepita", nota: 4.6, vol: 649, det: "Nota integrada (régua de 15/12/2026): Google 9,2·391 + TripAdvisor 9,2·258 = 9,2 · 649 avaliações." },
+  { t: "e", d: "gos", n: "Pizzaria Republika", nota: 4.59, vol: 300, det: "Nota integrada (régua de 15/12/2026): Google 9,4·187 + TripAdvisor 8,8·113 = 9,17 · 300 avaliações." },
+  { t: "e", d: "gos", n: "Bouquet Garni", nota: 4.54, vol: 425, det: "Nota integrada (régua de 15/12/2026): Google 9,2·364 + TripAdvisor 8,4·61 = 9,09 · 425 avaliações." },
+  { t: "e", d: "gos", n: "Bar do Tico", nota: 4.32, vol: 908, det: "Nota integrada (régua de 15/12/2026): Google 8,8·673 + TripAdvisor 8,2·235 = 8,64 · 908 avaliações." },
+  { t: "e", d: "gos", n: "Mar y Brasa Restaurante & Bar", nota: 4.24, vol: 559, det: "Nota integrada (régua de 15/12/2026): Google 8,8·268 + TripAdvisor 8,2·291 = 8,49 · 559 avaliações." },
+  { t: "e", d: "gos", n: "Kauli Seadi Water Sports Club", nota: 4.84, vol: 653, det: "Nota integrada (régua de 15/12/2026): Google 9,6·419 + TripAdvisor 9,8·234 = 9,67 · 653 avaliações." },
+  { t: "e", d: "gos", n: "Restaurante do Mayudo", nota: 4.54, vol: 99, det: "Nota integrada (régua de 15/12/2026): Google 9·79 + TripAdvisor 9,4·20 = 9,08 · 99 avaliações." },
+  { t: "e", d: "gos", n: "Bambuareca Restaurante Bar", nota: 4.82, vol: 1198, det: "Nota integrada (régua de 15/12/2026): Google 9,2·527 + TripAdvisor 10·671 = 9,65 · 1.198 avaliações." },
+  { t: "e", d: "mar", n: "Restaurante Tereza Pança", nota: 4.4, vol: 1381, det: "Nota integrada (régua de 15/12/2026): Google 8,8·820 + TripAdvisor 8,8·561 = 8,8 · 1.381 avaliações." },
+  { t: "e", d: "mar", n: "Portal de Maracajaú", nota: 4.65, vol: 2332, det: "Nota integrada (régua de 15/12/2026): Google 9,2·1.274 + TripAdvisor 9,4·1.058 = 9,29 · 2.332 avaliações." },
+  { t: "e", d: "mar", n: "Casa do Matuto", nota: 4.5, vol: 2700, det: "Nota integrada (régua de 15/12/2026): Google 9·1.500 + TripAdvisor 9·1.200 = 9 · 2.700 avaliações." },
+  { t: "e", d: "mar", n: "Seu Guedes Bar e Restaurante", nota: 4.66, vol: 160, det: "Nota integrada (régua de 15/12/2026): Google 9,4·100 + TripAdvisor 9,2·60 = 9,32 · 160 avaliações." },
+  { t: "e", d: "nat", n: "Manary Gastronomia e Arte", nota: 4.78, vol: 3851, det: "Nota integrada (régua de 15/12/2026): Google 9,4·775 + TripAdvisor 9,6·3.076 = 9,56 · 3.851 avaliações." },
+  { t: "e", d: "nat", n: "Marechal Restaurante", nota: 4.8, vol: 2022, det: "Nota integrada (régua de 15/12/2026): Google 9,2·662 + TripAdvisor 9,8·1.360 = 9,6 · 2.022 avaliações." },
+  { t: "e", d: "nat", n: "La Brasserie de La Mer", nota: 4.88, vol: 6692, det: "Nota integrada (régua de 15/12/2026): Google 9,4·594 + TripAdvisor 9,8·6.098 = 9,76 · 6.692 avaliações." },
+  { t: "e", d: "nat", n: "Restaurante Buongustaio", nota: 4.56, vol: 944, det: "Nota integrada (régua de 15/12/2026): Google 9,2·592 + TripAdvisor 9·352 = 9,12 · 944 avaliações." },
+  { t: "e", d: "pip", n: "Tranquilo Bar e Restaurante", nota: 4.46, vol: 2216, det: "Nota integrada (régua de 15/12/2026): Google 9·1.236 + TripAdvisor 8,8·980 = 8,91 · 2.216 avaliações." },
+  { t: "e", d: "pip", n: "Nômade Burger House", nota: 4.9, vol: 1020, det: "Nota integrada (régua de 15/12/2026): Google 9,8·775 + TripAdvisor 9,8·245 = 9,8 · 1.020 avaliações." },
+  { t: "e", d: "pip", n: "Cruzeiro do Pescador", nota: 4.78, vol: 822, det: "Nota integrada (régua de 15/12/2026): Google 9,4·162 + TripAdvisor 9,6·660 = 9,56 · 822 avaliações." },
+  { t: "e", d: "pip", n: "El Farolito", nota: 4.6, vol: 2223, det: "Nota integrada (régua de 15/12/2026): Google 9,2·1.318 + TripAdvisor 9,2·905 = 9,2 · 2.223 avaliações." },
+  { t: "e", d: "pip", n: "Pipa Beach Club", nota: 4.42, vol: 2283, det: "Nota integrada (régua de 15/12/2026): Google 9·1.682 + TripAdvisor 8,4·601 = 8,84 · 2.283 avaliações." },
+  { t: "e", d: "pip", n: "Rola Peixe", nota: 4.7, vol: 775, det: "Nota integrada (régua de 15/12/2026): Google 9,6·398 + TripAdvisor 9,2·377 = 9,4 · 775 avaliações." },
+  { t: "e", d: "pip", n: "Golfinho Bar e Restaurante", nota: 4.03, vol: 1558, det: "Nota integrada (régua de 15/12/2026): Google 8,2·995 + TripAdvisor 7,8·563 = 8,05 · 1.558 avaliações." },
+  { t: "e", d: "pip", n: "Tamariz Restaurante", nota: 3.89, vol: 410, det: "Nota integrada (régua de 15/12/2026): Google 7,8·352 + TripAdvisor 7,6·58 = 7,77 · 410 avaliações." },
+  { t: "e", d: "ios", n: "Bar Vesúvio", nota: 4.17, vol: 2916, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·763 + Google 8,4·2.153 = 8,35 · 2.916 avaliações." },
+  { t: "e", d: "mru", n: "Restaurante A Tapera", nota: 4.44, vol: 1824, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·1.038 + Google 9·786 = 8,89 · 1.824 avaliações." },
+  { t: "e", d: "for", n: "Restaurante Mangostin", nota: 4.65, vol: 725, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,4·610 + Google 8,8·115 = 9,3 · 725 avaliações." },
+  { t: "e", d: "for", n: "Geppos Italiano", nota: 4.56, vol: 2983, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9·1.295 + Google 9,2·1.688 = 9,11 · 2.983 avaliações." },
+  { t: "e", d: "jer", n: "Restaurante Pimenta Verde", nota: 4.4, vol: 4353, det: "Nota integrada (régua de 15/12/2026): Google 9·2.103 + TripAdvisor 8,6·2.250 = 8,79 · 4.353 avaliações." },
+  { t: "e", d: "cam", n: "Restaurante El Mirador", nota: 4.44, vol: 569, det: "Nota integrada (régua de 15/12/2026): Google 9·505 + TripAdvisor 8·64 = 8,89 · 569 avaliações." },
+  { t: "e", d: "cnq", n: "Restaurante Cabana", nota: 4.44, vol: 900, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·519 + Google 9·381 = 8,88 · 900 avaliações." },
+  { t: "e", d: "cnq", n: "Café Habana", nota: 4.23, vol: 1145, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8·619 + Google 9·526 = 8,46 · 1.145 avaliações." },
+  { t: "e", d: "cnq", n: "Mezza Luna", nota: 4.5, vol: 1047, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·526 + Google 8,8·521 = 9 · 1.047 avaliações." },
+  { t: "e", d: "cum", n: "Restaurante Velas do Cumbuco", nota: 3.79, vol: 623, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,4·526 + Google 8,6·97 = 7,59 · 623 avaliações." },
+  { t: "e", d: "phb", n: "Restaurante Mangata", nota: 4.59, vol: 3585, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9·492 + Google 9,2·3.093 = 9,17 · 3.585 avaliações." },
+  { t: "e", d: "bgr", n: "Manga Rosa Bar & Restaurante", nota: 4.34, vol: 716, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,6·623 + Google 9,2·93 = 8,68 · 716 avaliações." },
+  { t: "e", d: "slz", n: "Restaurante Senac (Restaurante Escola Senac MA)", nota: 4.65, vol: 2875, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·1.327 + Google 9,4·1.548 = 9,31 · 2.875 avaliações." },
+  { t: "e", d: "slz", n: "Cafofinho da Tia Dica", nota: 4.05, vol: 798, det: "Nota integrada (régua de 15/12/2026): atual 9·88 + TripAdvisor 8·710 = 8,11 · 798 avaliações." },
+  { t: "e", d: "slz", n: "Landruá Mariscos (Barraca Landruá)", nota: 4.45, vol: 6739, det: "Nota integrada (régua de 15/12/2026): Google 9·6.353 + TripAdvisor 7,4·386 = 8,91 · 6.739 avaliações." },
+  { t: "e", d: "slz", n: "Coco Bambu São Luís", nota: 4.63, vol: 13243, det: "Nota integrada (régua de 15/12/2026): Google 9,2·8.965 + TripAdvisor 9,4·4.278 = 9,27 · 13.243 avaliações." },
+  { t: "e", d: "brr", n: "Restaurante A Canoa", nota: 4.21, vol: 5702, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8·1.734 + Google 8,6·3.968 = 8,42 · 5.702 avaliações." },
+  { t: "e", d: "brr", n: "Mangue Restaurante", nota: 4.47, vol: 2157, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·567 + Google 9·1.590 = 8,95 · 2.157 avaliações." },
+  { t: "e", d: "brr", n: "O Bambu", nota: 4.29, vol: 2664, det: "Nota integrada (régua de 15/12/2026): Google 8,8·1.704 + TripAdvisor 8,2·960 = 8,58 · 2.664 avaliações." },
+  { t: "e", d: "sam", n: "Cozinha do Rancho — Restaurante da Pousada Rancho das Dunas", nota: 4.54, vol: 141, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,6·57 + Google 9,4·84 = 9,08 · 141 avaliações." },
+  { t: "e", d: "cps", n: "Bellini Ristorante", nota: 4.55, vol: 1500, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9·700 + Google 9,2·800 = 9,11 · 1.500 avaliações." },
+  { t: "e", d: "cxb", n: "Restaurante Chapa", nota: 4.02, vol: 637, det: "Nota integrada (régua de 15/12/2026): Google 8,2·534 + TripAdvisor 7,2·103 = 8,04 · 637 avaliações." },
+  { t: "e", d: "ctb", n: "Restaurante Família Madalosso (Novo Madalosso)", nota: 4.51, vol: 51555, det: "Nota integrada (régua de 15/12/2026): Google 9,2·42.552 + TripAdvisor 8,2·9.003 = 9,03 · 51.555 avaliações." },
+  { t: "e", d: "ctb", n: "Velho Madalosso", nota: 4.42, vol: 8291, det: "Nota integrada (régua de 15/12/2026): Google 9·4.965 + TripAdvisor 8,6·3.326 = 8,84 · 8.291 avaliações." },
+  { t: "e", d: "ctb", n: "Restaurante Manu", nota: 4.3, vol: 460, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,6·365 + Google 8,6·95 = 8,6 · 460 avaliações." },
+  { t: "e", d: "gtb", n: "San Remo", nota: 4.69, vol: 920, det: "Nota integrada (régua de 15/12/2026): Google 9,4·902 + TripAdvisor 8·18 = 9,37 · 920 avaliações." },
+  { t: "e", d: "mat", n: "Maestro Caramelo", nota: 4.7, vol: 1490, det: "Nota integrada (régua de 15/12/2026): Google 9,4·1.461 + TripAdvisor 9,2·29 = 9,4 · 1.490 avaliações." },
+  { t: "e", d: "ptg", n: "Restaurante La Gôndola", nota: 4.45, vol: 2682, det: "Nota integrada (régua de 15/12/2026): Google 9·2.032 + TripAdvisor 8,6·650 = 8,9 · 2.682 avaliações." },
+  { t: "e", d: "ptg", n: "Estrela de Prata Executive — Churrascaria", nota: 4.37, vol: 9542, det: "Nota integrada (régua de 15/12/2026): Google 8,8·8.982 + TripAdvisor 7,6·560 = 8,73 · 9.542 avaliações." },
+  { t: "e", d: "ptg", n: "Churrascaria Lugano", nota: 4.27, vol: 3960, det: "Nota integrada (régua de 15/12/2026): Google 8,6·3.742 + TripAdvisor 7,4·218 = 8,53 · 3.960 avaliações." },
+  { t: "e", d: "fln", n: "Ostradamus Bar e Restaurante", nota: 4.64, vol: 12500, det: "Nota integrada (régua de 15/12/2026): Google 9,4·9.000 + TripAdvisor 9·3.500 = 9,29 · 12.500 avaliações." },
+  { t: "e", d: "fln", n: "Artusi Ristorante", nota: 4.74, vol: 1382, det: "Nota integrada (régua de 15/12/2026): Google 9,8·284 + TripAdvisor 9,4·1.098 = 9,48 · 1.382 avaliações." },
+  { t: "e", d: "fln", n: "Ponta das Caranhas Restaurante & Lounge Bar", nota: 4.69, vol: 8163, det: "Nota integrada (régua de 15/12/2026): Google 9,4·8.013 + TripAdvisor 8,6·150 = 9,38 · 8.163 avaliações." },
+  { t: "e", d: "bom", n: "Restaurante Berro D'Água", nota: 4.64, vol: 7564, det: "Nota integrada (régua de 15/12/2026): Google 9,4·5.341 + TripAdvisor 9·2.223 = 9,28 · 7.564 avaliações." },
+  { t: "e", d: "bom", n: "Cesar Restaurante", nota: 4.67, vol: 2796, det: "Nota integrada (régua de 15/12/2026): Google 9,4·2.317 + TripAdvisor 9·479 = 9,33 · 2.796 avaliações." },
+  { t: "e", d: "bom", n: "Mestre das Águas", nota: 4.58, vol: 2646, det: "Nota integrada (régua de 15/12/2026): Google 9,2·2.129 + TripAdvisor 9·517 = 9,16 · 2.646 avaliações." },
+  { t: "e", d: "pre", n: "Restaurante Encontro Marcado & Aravinda Bar", nota: 4.41, vol: 5340, det: "Nota integrada (régua de 15/12/2026): Google 9·4.628 + TripAdvisor 7,6·712 = 8,81 · 5.340 avaliações." },
+  { t: "e", d: "cnv", n: "Restaurante Nonna Mia", nota: 4.24, vol: 4384, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·1.317 + Google 8,6·3.067 = 8,48 · 4.384 avaliações." },
+  { t: "e", d: "cnv", n: "Chicago Restaurante (Chicago Steakhouse)", nota: 4.62, vol: 6576, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,4·1.412 + Google 9,2·5.164 = 9,24 · 6.576 avaliações." },
+  { t: "e", d: "cgr", n: "Vermelho Grill", nota: 4.57, vol: 3077, det: "Nota integrada (régua de 15/12/2026): Google 9,2·2.140 + TripAdvisor 9·937 = 9,14 · 3.077 avaliações." },
+  { t: "e", d: "bon", n: "Juanita Restaurante", nota: 4.8, vol: 16612, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,6·7.241 + Google 9,6·9.371 = 9,6 · 16.612 avaliações." },
+  { t: "e", d: "cco", n: "El Sossego Restaurante", nota: 4.4, vol: 3463, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9·77 + Google 8,8·3.386 = 8,8 · 3.463 avaliações." },
+  { t: "e", d: "cco", n: "Pizzaria Sampa", nota: 4.4, vol: 6168, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·67 + Google 8,8·6.101 = 8,8 · 6.168 avaliações." },
+  { t: "e", d: "cco", n: "Milenium Pizzaria", nota: 4, vol: 981, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8·34 + Google 8·947 = 8 · 981 avaliações." },
+  { t: "e", d: "brl", n: "Peixaria Casa Verde", nota: 4.52, vol: 73, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·13 + Google 9·60 = 9,04 · 73 avaliações." },
+  { t: "e", d: "baia-formosa", n: "Ombak Cachaçaria e Restaurante", nota: 4.46, vol: 94, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·85 + Google 10·9 = 8,91 · 94 avaliações." },
+  { t: "e", d: "barra-do-cunhau", n: "Restaurante Solimar", nota: 4.58, vol: 1870, det: "Nota integrada (régua de 15/12/2026): Google 9,2·1.527 + TripAdvisor 9·343 = 9,16 · 1.870 avaliações." },
+  { t: "e", d: "barra-do-cunhau", n: "Barraca Miramar — Barra do Cunhaú", nota: 4.73, vol: 1970, det: "Nota integrada (régua de 15/12/2026): Google 9,2·1.097 + TripAdvisor 9,8·873 = 9,47 · 1.970 avaliações." },
+  { t: "e", d: "brc", n: "Familia Weiss Restaurant", nota: 3.99, vol: 5562, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 7,8·4.706 + Google 9·856 = 7,99 · 5.562 avaliações." },
+  { t: "e", d: "vla", n: "Pistach'", nota: 4.46, vol: 784, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,8·695 + Google 9,8·89 = 8,91 · 784 avaliações." },
+  { t: "e", d: "pmy", n: "Cantina El Náutico", nota: 4.33, vol: 12013, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·2.679 + Google 8,8·9.334 = 8,67 · 12.013 avaliações. Volume da primária pelo texto da ficha (o campo trazia 2)." },
+  { t: "e", d: "pmy", n: "Náutico Bistró de Mar", nota: 4.35, vol: 14332, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8·1.663 + Google 8,8·12.669 = 8,71 · 14.332 avaliações. Volume da primária pelo texto da ficha (o campo trazia 1)." },
+  { t: "e", d: "jin", n: "La Susana", nota: 4.23, vol: 1655, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·580 + Google 8,6·1.075 = 8,46 · 1.655 avaliações." },
+  { t: "e", d: "lpa", n: "Lo de Edinson", nota: 4.24, vol: 3769, det: "Nota integrada (régua de 15/12/2026): Google 8,6·3.321 + TripAdvisor 7,6·448 = 8,48 · 3.769 avaliações." },
+  { t: "e", d: "mos", n: "Tábua de Carne — Mossoró", nota: 4.53, vol: 1142, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,2·724 + Google 8,8·418 = 9,05 · 1.142 avaliações." },
+  { t: "e", d: "mos", n: "Candidu's Restaurante", nota: 4.38, vol: 505, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 8,6·290 + Google 9·215 = 8,77 · 505 avaliações." },
+  { t: "p", d: "phb", n: "Revoada dos Guarás (lancha)", nota: 4.8, vol: 732, det: "Nota integrada (régua de 15/12/2026): TripAdvisor 9,6·732 = 9,6 · 732 avaliações. A ficha não tinha nota consolidada; ganha a nota integrada." },
+  { t: "h", d: "bue", n: "Four Seasons Hotel Buenos Aires", nota: 9.6, vol: 736, det: "Nota integrada (régua de 15/12/2026): Despegar 9,6·374 + Expedia/Hotels.com 9,6·362 = 9,6 · 736 avaliações." },
+  { t: "h", d: "bue", n: "NH Collection Buenos Aires Centro Histórico", nota: 8.52, vol: 1136, det: "Nota integrada (régua de 15/12/2026): Booking 8,3·645 + Expedia 8,8·472 + Google 9,2·19 = 8,52 · 1.136 avaliações." },
+];
+
+async function applyNotasIntegradasV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "notas_integradas_v1");
+  if (marker) return;
+  for (const it of NOTAS_INTEGRADAS_V1) {
+    if (it.t === "h") {
+      const rowsAll = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, it.d));
+      for (const r of rowsAll) {
+        if (norm(r.name) !== norm(it.n)) continue;
+        const det = r.fonteNota ? `${r.fonteNota} ‖ ${it.det}` : it.det;
+        await db.update(schema.hotels).set({ nota: it.nota, aval: it.vol, fonteNota: det }).where(eq(schema.hotels.id, r.id));
+      }
+    } else if (it.t === "e") {
+      const rowsAll = await db.select().from(schema.establishments).where(eq(schema.establishments.destId, it.d));
+      for (const r of rowsAll) {
+        if (norm(r.name) !== norm(it.n)) continue;
+        const det = r.fonteNota ? `${r.fonteNota} ‖ ${it.det}` : it.det;
+        await db.update(schema.establishments).set({ rExt: it.nota, nAval: it.vol, fonteNota: det }).where(eq(schema.establishments.id, r.id));
+      }
+    } else {
+      const rowsAll = await db.select().from(schema.tours).where(eq(schema.tours.destId, it.d));
+      for (const r of rowsAll) {
+        if (norm(r.name) !== norm(it.n)) continue;
+        const det = r.fonteNota ? `${r.fonteNota} ‖ ${it.det}` : it.det;
+        await db.update(schema.tours).set({ rExt: it.nota, nAval: it.vol, fonteNota: det }).where(eq(schema.tours.id, r.id));
+      }
+    }
+  }
+  await setSetting(db, "notas_integradas_v1", new Date().toISOString());
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -9504,6 +9818,11 @@ export const Actions = {
         // Adelci (9+10 hospedagens, 10+9 restaurantes, 9+8 passeios).
         // INSERT-only, guardado pelo marcador mossoro_icapui_v1.
         await loadMossoroIcapuiV1(db);
+        // Nota integrada, onda 1 (régua de 15/12/2026): aplica a nota de
+        // mercado integrada e o volume total nas 260 fichas estruturadas,
+        // com o detalhamento por fonte anexado à fonteNota. Guardada
+        // pelo marcador notas_integradas_v1.
+        await applyNotasIntegradasV1(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -9787,6 +10106,11 @@ export const Actions = {
       // fichas were just inserted from the merged SEED, so the loader
       // dedupe-skips everything and only records its marker.
       await loadMossoroIcapuiV1(db);
+      // Same integrated-note pass as the existing-db branch
+      // (15/12/2026): on a fresh seed the rows just inserted already
+      // carry the integrated values from the seed files, so the pass
+      // rewrites the same values and records its marker.
+      await applyNotasIntegradasV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
