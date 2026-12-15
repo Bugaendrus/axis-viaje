@@ -12128,9 +12128,39 @@ export const Actions = {
         scopeLabel = regionLabelForMicro(destMatch.dest.micro);
       }
       if (mode === "geral" && regionMatch) {
-        mode = "regiao";
-        scopeDests = dests.filter((d) => regionMatch.scope.micros.includes(d.micro));
-        scopeLabel = regionMatch.scope.label;
+        // A PARTIAL scope match must not swallow a compound locality name
+        // (15/12/2026, "Ceará-Mirim" case): the Ceará STATE scope matched
+        // only the first token ("ceara") of the municipality Ceará-Mirim
+        // (RN) and this fallback promoted it to Ceará-state region mode —
+        // the locality resolution below, which geocodes the full name to
+        // the right place, was never reached. When the scope alias does
+        // NOT cover the whole box, first ask the geocoder whether the
+        // full typed text is a real locality: it wins only when the
+        // resolved place name matches the typed words token for token
+        // (bidirectional), and then mode stays "geral" so the locality
+        // block right below runs as usual. A full-cover scope ("Ceará"
+        // alone, "Rio Grande do Norte") never reaches here — it was
+        // decided above — and a partial match whose remainder does not
+        // geocode to the typed name keeps the region behavior ("praias
+        // do Ceará" stays Ceará region mode).
+        let localityWins = false;
+        if (!regionCoversAll && args.microText.trim()) {
+          const typedLabel = args.microText.trim();
+          const query = /brasil|\b[A-Z]{2}\b/.test(typedLabel) ? typedLabel : `${typedLabel}, Brasil`;
+          const found = await nominatimSearch(query).catch(() => null);
+          if (found) {
+            const placeTokens = queryTokens(found.label.split(",")[0] ?? "");
+            localityWins =
+              placeTokens.length > 0 &&
+              typed.every((t) => placeTokens.some((pt) => tokenMatches(t, pt))) &&
+              placeTokens.every((pt) => typed.some((t) => tokenMatches(t, pt)));
+          }
+        }
+        if (!localityWins) {
+          mode = "regiao";
+          scopeDests = dests.filter((d) => regionMatch.scope.micros.includes(d.micro));
+          scopeLabel = regionMatch.scope.label;
+        }
       }
       // Any other typed locality is accepted immediately — never rejected.
       // "Fortaleza", "Maceió", "Canela": geocode it (Brazil bias), present
