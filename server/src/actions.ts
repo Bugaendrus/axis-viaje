@@ -49,6 +49,7 @@ import { RNSUL_PENDENCIAS } from "./seed-rn-sul";
 import { AR_PENDENCIAS } from "./seed-ar";
 import { UY_PENDENCIAS } from "./seed-uy";
 import { BUE_ESTABLISHMENTS, BUE_HOTELS, BUE_MENUS, BUE_PENDENCIAS, BUE_TOURS } from "./seed-bue";
+import { NAT_PASSEIOS_TOURS } from "./seed-nat-passeios";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2865,6 +2866,48 @@ async function backfillBuenosAiresV1(db: Db): Promise<{
     `${new Date().toISOString()}|h:${hotelRows.length},e:${establishments},t:${tourRows.length},m:${menuItems}`,
   );
   return { done: true, hotels: hotelRows.length, establishments, tours: tourRows.length, menuItems };
+}
+
+// Passeios novos de Natal (coleta de 15/12/2026, decisões de Adelci):
+// o buggy compartilhado da Marazul Receptivo (SOB CONSULTA — decisão do
+// proprietário: não publicar o "a partir de R$ 150" do site da operadora
+// nem a referência de guia) e o Auto do Potengi (R$ 90/pessoa, preço de
+// fonte secundária rotulada na ficha, aprovado por Adelci). As fichas
+// estão em seed-nat-passeios.ts. INSERT-only com dedupe por (destino,
+// nome normalizado) — o mesmo critério das cargas: só entra a ficha cujo
+// nome ainda não existe em `nat`; os 3 passeios atuais NÃO são tocados.
+// Jacaré (João Pessoa) fica fora desta carga por decisão expressa.
+// Guardado pelo marcador "natal_passeios_v1". Roda DEPOIS de
+// seedToursMenus nos dois ramos de init, pelo mesmo motivo do backfill
+// de Buenos Aires: a passagem insere passeios, e seedToursMenus só
+// semeia o catálogo quando a tabela de passeios está vazia.
+const NATAL_PASSEIOS_KEY = "natal_passeios_v1";
+
+async function backfillNatalPasseiosV1(db: Db): Promise<{ done: boolean; tours: number }> {
+  const marker = await getSetting(db, NATAL_PASSEIOS_KEY);
+  if (marker) return { done: false, tours: 0 };
+  const destId = "nat";
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+
+  const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+  const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+  const tourRows: ReturnType<typeof seedTourRow>[] = [];
+  for (const t of NAT_PASSEIOS_TOURS) {
+    const key = normalizeName(t.nome);
+    if (seenTours.has(key)) continue;
+    seenTours.add(key);
+    tourRows.push(seedTourRow(destId, t));
+  }
+  if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+
+  await setSetting(db, NATAL_PASSEIOS_KEY, `${new Date().toISOString()}|t:${tourRows.length}`);
+  return { done: true, tours: tourRows.length };
 }
 
 // Backfill de horários de funcionamento (coleta de 14/12/2026, aprovada
@@ -8337,6 +8380,11 @@ export const Actions = {
         // destino estava no ar só com as 3 hospedagens originais.
         // INSERT-only, guardado pelo marcador bue_backfill_v1.
         await backfillBuenosAiresV1(db);
+        // Passeios novos de Natal (15/12/2026): buggy compartilhado da
+        // Marazul (sob consulta) e Auto do Potengi (R$ 90, fonte
+        // secundária rotulada) — decisões de Adelci. INSERT-only,
+        // guardado pelo marcador natal_passeios_v1.
+        await backfillNatalPasseiosV1(db);
         // Horários de funcionamento coletados (14/12/2026): preenche
         // horarioTxt/abreAlmoco/abreJantar das fichas de Touros e
         // Buenos Aires onde ainda estão NULL. Fill-only, guardado
@@ -8518,6 +8566,11 @@ export const Actions = {
       // original lodgings, so the backfill inserts the collected fichas
       // (dedupe by name) and records its marker.
       await backfillBuenosAiresV1(db);
+      // Same Natal tours backfill as the existing-db branch
+      // (15/12/2026): on a fresh seed, `nat` is created with only the 3
+      // original tours, so the backfill inserts the two collected
+      // fichas (dedupe by name) and records its marker.
+      await backfillNatalPasseiosV1(db);
       // Same opening-hours backfill as the existing-db branch
       // (14/12/2026): on a fresh seed the rows just inserted already
       // carry the collected hours, so this only records its marker.
