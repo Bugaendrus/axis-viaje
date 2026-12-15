@@ -11792,6 +11792,31 @@ export const Actions = {
       const items: Item[] = [];
       let tourIdx = 0;
       let restIdx = 0;
+      // VARIEDADE DOS RESTAURANTES (correção de Adelci, 14/12/2026 —
+      // no teste Touros→Natal, 3 diárias, os 3 jantares caíram em
+      // unidades da MESMA rede, "Camarões Potiguar", "Camarões
+      // Mídias"...): a montagem automática lembra as casas já servidas
+      // neste roteiro e as MARCAS (redes) já servidas, e o nextRest só
+      // repete casa/marca quando não há alternativa aberta no turno
+      // (ver as três passagens do nextRest). Almoço e jantar contam
+      // juntos. A troca manual do viajante não usa estes conjuntos —
+      // variedade é só da montagem automática.
+      const usedRestIds = new Set<number>();
+      const usedBrands = new Set<string>();
+      // Marca (rede) da casa a partir do nome normalizado: a primeira
+      // palavra; quando ela é genérica ("restaurante", "bar", "casa"),
+      // a marca são as duas primeiras palavras — "Camarões Potiguar" e
+      // "Camarões Mídias" viram a marca "camaroes" (a mesma rede);
+      // "Restaurante da Pousada Bugaendrus" vira "restaurante da".
+      const brandOf = (name: string): string => {
+        const words = norm(name).split(" ").filter(Boolean);
+        const first = words[0];
+        if (!first) return "";
+        if ((first === "restaurante" || first === "bar" || first === "casa") && words.length > 1) {
+          return `${first} ${words[1]}`;
+        }
+        return first;
+      };
       // -----------------------------------------------------------------
       // TURNO CERTO DO PASSEIO (regra de Adelci, 14/12/2026 — ele
       // apontou o buggy de Natal, ~7h e de saída pela manhã, oferecido
@@ -11950,11 +11975,30 @@ export const Actions = {
         if (rotationPool.length === 0) return null;
         const fechadaNoTurno = (r: (typeof rotationPool)[number]) =>
           slot === "noite" ? r.abreJantar === false : slot === "tarde" ? r.abreAlmoco === false : false;
-        for (let k = 0; k < rotationPool.length; k += 1) {
-          const r = rotationPool[(restIdx + k) % rotationPool.length];
-          if (!r || fechadaNoTurno(r)) continue;
-          restIdx += k + 1;
-          return r;
+        // VARIEDADE (14/12/2026): três passagens, sempre varrendo a
+        // partir do restIdx atual e avançando o restIdx para depois da
+        // casa escolhida; a regra da casa fechada no turno vale nas
+        // três (é absoluta — casa fechada nunca é forçada):
+        //  1ª) casa ainda não servida E marca (rede) ainda não servida;
+        //  2ª) casa ainda não servida (a marca pode repetir);
+        //  3ª) qualquer casa aberta no turno (o comportamento antigo).
+        // Casa servida entra em usedRestIds/usedBrands na hora, para
+        // os próximos turnos do mesmo roteiro enxergarem o uso.
+        const passagens: ((r: (typeof rotationPool)[number]) => boolean)[] = [
+          (r) => !usedRestIds.has(r.id) && !usedBrands.has(brandOf(r.name)),
+          (r) => !usedRestIds.has(r.id),
+          () => true,
+        ];
+        for (const aceita of passagens) {
+          for (let k = 0; k < rotationPool.length; k += 1) {
+            const r = rotationPool[(restIdx + k) % rotationPool.length];
+            if (!r || fechadaNoTurno(r) || !aceita(r)) continue;
+            restIdx += k + 1;
+            usedRestIds.add(r.id);
+            const marca = brandOf(r.name);
+            if (marca) usedBrands.add(marca);
+            return r;
+          }
         }
         return null;
       };
@@ -12018,11 +12062,11 @@ export const Actions = {
           sugestoes: sugestoesTour,
         };
       };
-      const restItem = (day: number, slot: string, label: string): Item => {
+      const restItem = (day: number, slot: string, label: string, idOverride?: string): Item => {
         const r = nextRest(slot);
         if (!r) {
           return {
-            id: `d${day}-${slot}`,
+            id: idOverride ?? `d${day}-${slot}`,
             day,
             slot,
             kind: "livre",
@@ -12055,7 +12099,7 @@ export const Actions = {
         const flagTurno = slot === "noite" ? r.abreJantar : slot === "tarde" ? r.abreAlmoco : null;
         const horarioAviso = r.horarioTxt === null && flagTurno === null;
         return {
-          id: `d${day}-${slot}`,
+          id: idOverride ?? `d${day}-${slot}`,
           day,
           slot,
           kind: "restaurante",
@@ -12152,37 +12196,52 @@ export const Actions = {
           // item EXTRA da tarde (id próprio), logo depois do almoço e
           // antes do jantar — restaurantes seguem 2 por dia.
           if (day === 1) items.push(checkinItem(day, "d1-checkin"));
-        } else if (day === 1) {
-          // Dia 1 (modos normal, descanso/hotel e demais): a tarde é
-          // o CHECK-IN, a partir das 14h — nenhum passeio antes dele
-          // e nenhum passeio no dia 1 (o tourItem da tarde do dia 1
-          // saiu daqui; o nextTour também barra o dia 1).
-          items.push(checkinItem(day));
-        } else if (restful) {
-          // One tour every other day at most: rest is the point of the trip.
-          if (day % 2 === 0) items.push(tourItem(day, "tarde"));
-          else
+        } else {
+          // ALMOÇO TODOS OS DIAS (pedido de Adelci, 14/12/2026): fora
+          // da gastronomia o roteiro só recomendava o jantar — agora
+          // todo dia ganha um item de ALMOÇO de restaurante no turno
+          // da tarde, como item EXTRA (id próprio `d${day}-almoco`),
+          // ANTES do item principal da tarde (check-in/passeio/tarde
+          // livre). O café da manhã é na hospedagem e não entra. Na
+          // gastronomia o almoço já É o item da tarde (acima) — não
+          // duplicar. O almoço segue as regras do nextRest para o
+          // turno "tarde" (casa que não abre para almoço fica fora;
+          // sem preço publicado, custo "a confirmar" + sugestões) e o
+          // custo entra no total pela soma normal dos itens.
+          items.push(restItem(day, "tarde", "Almoço", `d${day}-almoco`));
+          if (day === 1) {
+            // Dia 1 (modos normal, descanso/hotel e demais): depois do
+            // almoço, a tarde é o CHECK-IN, a partir das 14h — nenhum
+            // passeio antes dele e nenhum passeio no dia 1 (o tourItem
+            // da tarde do dia 1 saiu daqui; o nextTour também barra o
+            // dia 1). É a mesma ordem da gastronomia: almoço, check-in.
+            items.push(checkinItem(day));
+          } else if (restful) {
+            // One tour every other day at most: rest is the point of the trip.
+            if (day % 2 === 0) items.push(tourItem(day, "tarde"));
+            else
+              items.push(
+                freeItem(
+                  day,
+                  "tarde",
+                  "Tarde livre — descanso",
+                  praia
+                    ? "Praia, piscina e nada marcado: o dia não precisa estar cheio."
+                    : "Descanso na hospedagem e um passeio sem rumo pelo bairro: o dia não precisa estar cheio.",
+                ),
+              );
+          } else {
             items.push(
               freeItem(
                 day,
                 "tarde",
-                "Tarde livre — descanso",
+                "Tarde livre",
                 praia
-                  ? "Praia, piscina e nada marcado: o dia não precisa estar cheio."
-                  : "Descanso na hospedagem e um passeio sem rumo pelo bairro: o dia não precisa estar cheio.",
+                  ? "Praia e região no seu ritmo, sem compromisso marcado."
+                  : "A cidade no seu ritmo, sem compromisso marcado.",
               ),
             );
-        } else {
-          items.push(
-            freeItem(
-              day,
-              "tarde",
-              "Tarde livre",
-              praia
-                ? "Praia e região no seu ritmo, sem compromisso marcado."
-                : "A cidade no seu ritmo, sem compromisso marcado.",
-            ),
-          );
+          }
         }
 
         if (restful && day % 2 === 1 && !last) {
