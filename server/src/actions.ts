@@ -50,6 +50,7 @@ import { AR_PENDENCIAS } from "./seed-ar";
 import { UY_PENDENCIAS } from "./seed-uy";
 import { BUE_ESTABLISHMENTS, BUE_HOTELS, BUE_MENUS, BUE_PENDENCIAS, BUE_TOURS } from "./seed-bue";
 import { NAT_PASSEIOS_TOURS } from "./seed-nat-passeios";
+import { JPA_JACARE_MARGEM_TOURS } from "./seed-jpa-jacare-margem";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2907,6 +2908,103 @@ async function backfillNatalPasseiosV1(db: Db): Promise<{ done: boolean; tours: 
   if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
 
   await setSetting(db, NATAL_PASSEIOS_KEY, `${new Date().toISOString()}|t:${tourRows.length}`);
+  return { done: true, tours: tourRows.length };
+}
+
+// Patch da ficha da Marazul (decisão REVISTA de Adelci, 15/12/2026):
+// a primeira versão da ficha subiu SEM preço (preco null, "sob
+// consulta") pela passagem natal_passeios_v1, que é INSERT-only — sem
+// este patch, o banco no ar ficaria com a ficha sem preço para sempre.
+// Adelci decidiu publicar o valor do site oficial da operadora ("a
+// partir de R$ 150/pessoa") e os dois contatos (WhatsApp/central
+// (84) 99608-8000 e e-mail reservas@marazulreceptivo.com.br).
+// UPDATE-only e idempotente: localiza a ficha da Marazul JÁ EXISTENTE
+// em `nat` por nome normalizado (o mesmo critério das deduplicações)
+// e grava preco/whats/email/pq/fonte copiados da ficha corrigida em
+// seed-nat-passeios.ts — banco e seed idênticos. Se a ficha não
+// existir, NÃO cria nada (quem cria é a passagem natal_passeios_v1);
+// se já estiver com os valores da ficha corrigida, nada muda.
+// Guardado pelo marcador "natal_marazul_preco_v1". Roda DEPOIS de
+// backfillNatalPasseiosV1 nos dois ramos de init.
+const NATAL_MARAZUL_PRECO_KEY = "natal_marazul_preco_v1";
+
+async function patchNatalMarazulPrecoV1(db: Db): Promise<{ done: boolean; updated: number }> {
+  const marker = await getSetting(db, NATAL_MARAZUL_PRECO_KEY);
+  if (marker) return { done: false, updated: 0 };
+  const destId = "nat";
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+
+  const seed = NAT_PASSEIOS_TOURS.find(
+    (t) => normalizeName(t.nome) === normalizeName("Buggy compartilhado pelo litoral norte (Genipabu) — Marazul"),
+  );
+  let updated = 0;
+  if (seed) {
+    const key = normalizeName(seed.nome);
+    const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+    const row = existingTours.find((t) => normalizeName(t.name) === key);
+    if (row) {
+      const patch: Partial<typeof schema.tours.$inferInsert> = {};
+      if (row.preco !== (seed.preco ?? null)) patch.preco = seed.preco ?? null;
+      if (row.whats !== (seed.whats ?? null)) patch.whats = seed.whats ?? null;
+      if (row.email !== (seed.email ?? null)) patch.email = seed.email ?? null;
+      if (row.pq !== (seed.pq ?? null)) patch.pq = seed.pq ?? null;
+      if (row.fonte !== (seed.fonte ?? null)) patch.fonte = seed.fonte ?? null;
+      if (Object.keys(patch).length > 0) {
+        await db.update(schema.tours).set(patch).where(eq(schema.tours.id, row.id));
+        updated = 1;
+      }
+    }
+  }
+
+  await setSetting(db, NATAL_MARAZUL_PRECO_KEY, `${new Date().toISOString()}|u:${updated}`);
+  return { done: true, updated };
+}
+
+// Ficha gratuita da margem do Jacaré (João Pessoa): o pôr do sol no
+// Parque Turístico do Jacaré + feirinha, SEM embarcar — preco 0
+// (grátis), a opção que faltava ao lado dos catamarãs pagos (Caribe
+// Mar Azul e combo Paraíba Travel, que NÃO são tocados por esta
+// passagem). Coleta de 15/12/2026 (FICHA NOVA 3), aprovada por Adelci
+// em 15/12/2026. A ficha está em seed-jpa-jacare-margem.ts.
+// INSERT-only com dedupe por (destino, nome normalizado) — o mesmo
+// critério das cargas: só entra a ficha cujo nome ainda não existe
+// em `jpa`. Guardado pelo marcador "jacare_margem_v1". Roda DEPOIS
+// de seedToursMenus nos dois ramos de init, pelo mesmo motivo dos
+// backfills de Buenos Aires e de Natal: a passagem insere passeio,
+// e seedToursMenus só semeia o catálogo quando a tabela de passeios
+// está vazia.
+const JACARE_MARGEM_KEY = "jacare_margem_v1";
+
+async function backfillJacareMargemV1(db: Db): Promise<{ done: boolean; tours: number }> {
+  const marker = await getSetting(db, JACARE_MARGEM_KEY);
+  if (marker) return { done: false, tours: 0 };
+  const destId = "jpa";
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+
+  const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+  const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+  const tourRows: ReturnType<typeof seedTourRow>[] = [];
+  for (const t of JPA_JACARE_MARGEM_TOURS) {
+    const key = normalizeName(t.nome);
+    if (seenTours.has(key)) continue;
+    seenTours.add(key);
+    tourRows.push(seedTourRow(destId, t));
+  }
+  if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+
+  await setSetting(db, JACARE_MARGEM_KEY, `${new Date().toISOString()}|t:${tourRows.length}`);
   return { done: true, tours: tourRows.length };
 }
 
@@ -8385,6 +8483,16 @@ export const Actions = {
         // secundária rotulada) — decisões de Adelci. INSERT-only,
         // guardado pelo marcador natal_passeios_v1.
         await backfillNatalPasseiosV1(db);
+        // Patch da ficha da Marazul (15/12/2026): a ficha subiu sem
+        // preço pela passagem INSERT-only acima; grava preco R$ 150 e
+        // os dois contatos (decisão revista de Adelci). UPDATE-only e
+        // idempotente, guardado pelo marcador natal_marazul_preco_v1.
+        await patchNatalMarazulPrecoV1(db);
+        // Ficha gratuita da margem do Jacaré (15/12/2026): o pôr do
+        // sol do Parque Turístico do Jacaré + feirinha, sem embarcar
+        // (preco 0, grátis) — aprovada por Adelci. INSERT-only,
+        // guardado pelo marcador jacare_margem_v1.
+        await backfillJacareMargemV1(db);
         // Horários de funcionamento coletados (14/12/2026): preenche
         // horarioTxt/abreAlmoco/abreJantar das fichas de Touros e
         // Buenos Aires onde ainda estão NULL. Fill-only, guardado
@@ -8571,6 +8679,17 @@ export const Actions = {
       // original tours, so the backfill inserts the two collected
       // fichas (dedupe by name) and records its marker.
       await backfillNatalPasseiosV1(db);
+      // Same Marazul patch as the existing-db branch (15/12/2026):
+      // on a fresh seed the backfill above already inserts the
+      // corrected ficha (preco 150, dois contatos), so the patch
+      // finds nothing to change and only records its marker.
+      await patchNatalMarazulPrecoV1(db);
+      // Same Jacaré margin backfill as the existing-db branch
+      // (15/12/2026): on a fresh seed, `jpa` is created with the
+      // paid catamarãs only, so the backfill inserts the free
+      // margin ficha (preco 0, dedupe by name) and records its
+      // marker.
+      await backfillJacareMargemV1(db);
       // Same opening-hours backfill as the existing-db branch
       // (14/12/2026): on a fresh seed the rows just inserted already
       // carry the collected hours, so this only records its marker.
