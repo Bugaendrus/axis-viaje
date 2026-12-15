@@ -16,6 +16,7 @@ type ActionsModule,
 type Ctx,
 } from "./runtime";
 import { and, asc, desc, eq } from "drizzle-orm";
+import { crossRadars, type RadarHit } from "./radars";
 import * as schema from "./schema";
 import { ESTAB_COORDS, SEED, type SeedDest, type SeedEstab, type SeedHotel, type SeedTour } from "./seed";
 import { PE_PENDENCIAS } from "./seed-pe";
@@ -12373,6 +12374,19 @@ export const Actions = {
         }),
       ),
       path: z.array(z.array(z.number())),
+      // Fixed speed cameras crossed with the FULL route geometry
+      // (server/src/radars.ts): distM is the distance travelled along
+      // the route up to the radar. Fail-soft: any crossing error
+      // answers [] and the route is unaffected.
+      radares: z.array(
+        z.object({
+          distM: z.number(),
+          fonte: z.string(),
+          via: z.string().nullable(),
+          km: z.number().nullable(),
+          vel: z.number().nullable(),
+        }),
+      ),
       mapsUrl: z.string(),
       wazeUrl: z.string(),
     }),
@@ -12393,6 +12407,7 @@ export const Actions = {
         durationMin: null,
         steps: [],
         path: [],
+        radares: [],
         mapsUrl,
         wazeUrl,
       });
@@ -12457,6 +12472,15 @@ export const Actions = {
         // destination from wherever the client is when it opens.
         mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lon}&destination=${dest.lat},${dest.lon}&travelmode=${args.mode}&dir_action=navigate`;
         const coords = route.geometry.coordinates;
+        // Radar crossing runs on the FULL geometry, before the path
+        // is thinned for the client. Fail-soft: radars never break
+        // the route — any error leaves the list empty.
+        let radares: RadarHit[] = [];
+        try {
+          radares = crossRadars(coords);
+        } catch {
+          radares = [];
+        }
         const stride = Math.max(1, Math.floor(coords.length / 300));
         const path: number[][] = [];
         for (let i = 0; i < coords.length; i += stride) {
@@ -12476,6 +12500,7 @@ export const Actions = {
           durationMin: Math.round(route.duration / 60),
           steps,
           path,
+          radares,
           mapsUrl,
           wazeUrl,
         };
