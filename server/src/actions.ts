@@ -1134,6 +1134,7 @@ const MOTIVATION_SHORT: Record<string, string> = {
   aventura: "natureza e aventura",
   hotel: "curtir o hotel",
   regiao: "curtir a região",
+  trabalho: "trabalho",
 };
 
 function motivationShort(id: string): string {
@@ -1207,10 +1208,27 @@ function v3OfertaFaixas(pop: number): number {
   return pop / (pop + kOfertaFaixas(pop));
 }
 
+// OFERTA ECONÔMICA — o ambiente da motivação TRABALHO (decisão do
+// proprietário, 15/12/2026; desenhada e simulada em
+// simulacao_motivacao_trabalho_2026-12-15.md, §2.2): em trabalho,
+// população também é oferta (hotelaria executiva, serviços, hospital,
+// aeroporto existem porque há massa econômica) — mas a infraestrutura
+// de trabalho satura na escala do POLO REGIONAL, não da metrópole: uma
+// cidade de 300–500 mil habitantes já tem tudo o que o viajante a
+// trabalho usa. Por isso a meia-saturação é 0,5 milhão, e não os 3
+// milhões da oferta cultural: reusar a curva de cultura repetiria em
+// trabalho o defeito que a auditoria de Mossoró diagnosticou nela (o
+// polo regional leria "quase sem oferta" — Mossoró leria V3 = 0,08 e a
+// nota de trabalho cairia para 5,0; com 0,5, lê 0,35 e a nota é 6,5).
+function v3OfertaEconomica(pop: number): number {
+  return pop / (pop + 0.5);
+}
+
 // Regime do ambiente por motivação avaliada.
-function ambienteRegime(motivation: string): "tranquilidade" | "oferta" | "meio" {
+function ambienteRegime(motivation: string): "tranquilidade" | "oferta" | "meio" | "economica" {
   if (motivation === "cultura" || motivation === "gastronomia") return "oferta";
   if (motivation === "regiao") return "meio";
+  if (motivation === "trabalho") return "economica";
   return "tranquilidade";
 }
 
@@ -1228,6 +1246,11 @@ function v3AmbienteCurva(
   curva: "faixas" | "legado",
 ): number {
   const regime = ambienteRegime(motivation);
+  // Trabalho tem curva própria (oferta econômica) e nenhuma "equação
+  // anterior": a curva é a mesma nos dois modos — o modo "legado" só
+  // existe como referência da trava anti-virada das motivações de
+  // lazer, e trabalho nunca é a incumbente de um empate de lazer.
+  if (regime === "economica") return v3OfertaEconomica(pop);
   if (regime === "oferta") return curva === "faixas" ? v3OfertaFaixas(pop) : v3Oferta(pop);
   const tranq = v3Tranquilidade(pop, desloc);
   if (regime === "meio") return (tranq + v3Oferta(pop)) / 2;
@@ -1281,10 +1304,10 @@ export function adequadasDe(d: DestData): string[] {
 // (Campinas: gastronomia 6,8 × hotel 6,3 — fica hotel; Porto Alegre:
 // 7,7 × 7,7 — fica hotel; Maceió: 7,3 × 7,2 — fica praia). Virada de
 // verdade, com vantagem maior que 0,5, continua possível.
-export function vocacaoDe(d: DestData): { id: string; label: string; empatadas: string[] } | null {
-  const present = MOTIVATION_ORDER.filter(
-    (m) => typeof d.fit[m] === "number" && Number.isFinite(d.fit[m]),
-  );
+function escolheVocacao(
+  d: DestData,
+  present: string[],
+): { id: string; label: string; empatadas: string[] } | null {
   if (present.length === 0) return null;
   const maxFit = Math.max(...present.map((m) => d.fit[m] as number));
   const tied = present.filter((m) => (d.fit[m] as number) === maxFit);
@@ -1330,6 +1353,67 @@ export function vocacaoDe(d: DestData): { id: string; label: string; empatadas: 
     }
   }
   return { id: chosen, label: motivationLabel(chosen), empatadas: tied };
+}
+
+// REGRA DAS CAPITAIS para o TRABALHO (decisão escrita do proprietário,
+// 15/12/2026; proxy_economico_trabalho_2026-12-15.md, §6 e §9): capital
+// de estado e o DF NÃO assumem "Trabalho e negócios" como vocação
+// PRINCIPAL — a face pública de uma capital multifuncional é a cidade
+// (lazer, cultura, gastronomia), e o trabalho entra nela como motivação
+// adequada forte e, pela regra genérica da dupla, como CO-VOCAÇÃO
+// quando os fits estão colados (é o caso de São Paulo). Nenhuma régua
+// quantitativa deriva esta regra: pelo fit puro do proxy, Belo
+// Horizonte (0,94), Curitiba (0,93), Porto Alegre (0,93) e Fortaleza
+// (0,92) tomariam a principal das suas motivações de lazer — a regra é
+// de PRODUTO e vale qualquer que seja o método do fit. EXCEÇÃO
+// registrada: GOIÂNIA — a vocação anterior dela (gastronomia, nota 6,8)
+// é fraca e a cidade é economia de serviços/agronegócio; lá o trabalho
+// É a face, nos dois métodos (juízo e proxy). Mossoró não é capital: a
+// dupla trabalho + cultura dela nasce da regra genérica, sem exceção.
+const CAPITAIS_SEM_TRABALHO_PRINCIPAL: ReadonlySet<string> = new Set([
+  "sao", // São Paulo (SP)
+  "rio", // Rio de Janeiro (RJ)
+  "bhz", // Belo Horizonte (MG)
+  "ctb", // Curitiba (PR)
+  "poa", // Porto Alegre (RS)
+  "ssa", // Salvador (BA)
+  "rec", // Recife (PE)
+  "for", // Fortaleza (CE)
+  "man", // Manaus (AM)
+  "bel", // Belém (PA)
+  "fln", // Florianópolis (SC)
+  "vix", // Vitória (ES)
+  "cgb", // Cuiabá (MT)
+  "nat", // Natal (RN)
+  "cgr", // Campo Grande (MS)
+  "jpa", // João Pessoa (PB)
+  "slz", // São Luís (MA)
+  "the", // Teresina (PI)
+  "mco", // Maceió (AL)
+  "aju", // Aracaju (SE)
+  "pvh", // Porto Velho (RO)
+  "pmw", // Palmas (TO)
+  "rbr", // Rio Branco (AC)
+  "mcp", // Macapá (AP)
+  "bvb", // Boa Vista (RR)
+  "bsb", // Brasília (DF)
+]);
+
+export function vocacaoDe(d: DestData): { id: string; label: string; empatadas: string[] } | null {
+  const present = MOTIVATION_ORDER.filter(
+    (m) => typeof d.fit[m] === "number" && Number.isFinite(d.fit[m]),
+  );
+  if (present.length === 0) return null;
+  const chosen = escolheVocacao(d, present);
+  if (chosen !== null && chosen.id === "trabalho" && CAPITAIS_SEM_TRABALHO_PRINCIPAL.has(d.id)) {
+    // A regra das capitais: a principal é recalculada SEM o trabalho
+    // no páreo (mesma mecânica, mesmo desempate e mesma trava); o
+    // trabalho segue adequado e pode voltar como co-vocação em
+    // coVocacaoDe, que recebe a principal já corrigida.
+    const semTrabalho = present.filter((m) => m !== "trabalho");
+    if (semTrabalho.length > 0) return escolheVocacao(d, semTrabalho);
+  }
+  return chosen;
 }
 
 // CO-VOCAÇÃO — a VOCAÇÃO DUPLA (decisão do proprietário, 15/12/2026;
@@ -1536,9 +1620,18 @@ export function calcScore(
   // O selo nasce da Nota do Destino NESTA motivação (a mesma que rege o
   // V3/V7 acima), com o canal estreito da razão — ver seloDoDestino.
   const destNote = calcDestNote(d, motivation);
-  const selo = seloDoDestino(destNote, r);
+  // REGRA P1 do TRABALHO (decisão do proprietário, 15/12/2026;
+  // simulacao_motivacao_trabalho_2026-12-15.md, §2.4): em trabalho, a
+  // permanência curta é o PADRÃO da viagem, não um defeito dela — a
+  // razão NÃO rebaixa o selo (seloDoDestino chamado com r = 0) e NÃO
+  // gera recomendação de dias. Sem a P1, a rota executiva mais comum
+  // do país (Fortaleza → São Paulo, 1 diária, Destino 9,3) cairia para
+  // RESERVA "rebaixado pela viagem" com conselho de ficar 3–6 dias. A
+  // Nota da Viagem segue calculada igual (V1′ com ÷0,35): o
+  // deslocamento continua visível como INFORMAÇÃO, sem virar veredito.
+  const selo = motivation === "trabalho" ? seloDoDestino(destNote, 0) : seloDoDestino(destNote, r);
   const status = selo?.status ?? null;
-  const recDias = recDiasDe(auto, diarias);
+  const recDias = motivation === "trabalho" ? null : recDiasDe(auto, diarias);
 
   // Plain-language explanation — the market never sees the equations, only
   // what weighed for or against IN THE EXPERIENCE. Since 13/12/2026 the
@@ -1619,6 +1712,11 @@ export function calcScore(
         kind: "negativo",
         text: "A oferta local para esta motivação é enxuta: é um destino menor, com menos opções de programas e serviços naquilo que você procura.",
       });
+    } else if (ambienteRegime(motivation) === "economica") {
+      reasons.push({
+        kind: "negativo",
+        text: "A estrutura econômica local é enxuta para trabalhar: é um destino menor, com menos serviços, hotelaria executiva e movimento de negócios.",
+      });
     } else if (ambienteRegime(motivation) === "tranquilidade") {
       reasons.push({
         kind: "negativo",
@@ -1656,7 +1754,7 @@ export function calcScore(
       [v1, `o deslocamento porta a porta de cerca de ${tempoTxt}h pesa para uma viagem deste tamanho`],
       [
         v3,
-        ambienteRegime(motivation) === "oferta"
+        ambienteRegime(motivation) === "oferta" || ambienteRegime(motivation) === "economica"
           ? "a oferta local para esta motivação é limitada"
           : "o destino é movimentado e pede deslocamentos todos os dias",
       ],
@@ -1702,7 +1800,10 @@ export function calcScore(
 //                    pop/(pop+3), que reprovava a classe inteira fora
 //                    das metrópoles) — e a média das duas para Curtir a
 //                    Região (a média segue com a curva original:
-//                    Região não entrou na recalibragem). Antes era
+//                    Região não entrou na recalibragem). Desde
+//                    15/12/2026, a 8ª motivação (Trabalho e negócios)
+//                    lê a OFERTA ECONÔMICA, pop/(pop+0,5) — regime
+//                    próprio, ver v3OfertaEconomica. Antes era
 //                    sempre a tranquilidade —
 //                    e era assim que a metrópole boa de cultura tirava
 //                    3–4 "de destino" na própria vocação;
@@ -2092,8 +2193,18 @@ function withVoucherRef(text: string, voucherCode: string): string {
 
 const NOMINATIM_HEADERS = { "User-Agent": "AXIS-Travel/2.0 (contato: adelci@yahoo.com)" };
 
-async function nominatimSearch(query: string): Promise<{ lat: number; lon: number; label: string } | null> {
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=pt-BR&q=${encodeURIComponent(query)}`;
+async function nominatimSearch(
+  query: string,
+  near?: { lat: number; lon: number },
+): Promise<{ lat: number; lon: number; label: string } | null> {
+  // Optional proximity bias (15/12/2026, "Rua Rio Solimões" case): a bare
+  // street name exists in dozens of Brazilian cities and the global first
+  // result sent a Natal address to São Paulo. A NON-bounded viewbox around
+  // the reference point makes Nominatim prefer the nearby homonym while an
+  // explicitly named city still wins ("Avenida Paulista, São Paulo" keeps
+  // resolving to São Paulo from anywhere) — preference, never a lock.
+  const bias = near ? `&viewbox=${near.lon - 1},${near.lat + 1},${near.lon + 1},${near.lat - 1}` : "";
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=pt-BR${bias}&q=${encodeURIComponent(query)}`;
   const res = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(12000) });
   if (!res.ok) return null;
   const data = (await res.json()) as { lat: string; lon: string; display_name: string }[];
@@ -7604,6 +7715,115 @@ async function applyNotasIntegradasV1(db: Db): Promise<void> {
   await setSetting(db, "notas_integradas_v1", new Date().toISOString());
 }
 
+// ---------------------------------------------------------------------------
+// FITS DA MOTIVAÇÃO TRABALHO (decisões do proprietário, 15/12/2026 — a
+// motivação em si, o proxy econômico como fonte do fit e as definições
+// da conferência): grava `fit.trabalho` SÓ nos 58 destinos da classe —
+// os demais NÃO ganham o campo, e para eles a motivação nem existe
+// (não aparece no seletor, pela adequação). Fontes do fit, destino a
+// destino (a coluna `fonte`):
+//  - "proxy": o PROXY ECONÔMICO de proxy_economico_trabalho_2026-12-15.md
+//    (PIB/emprego/empresas do IBGE, hinterlândia, REGIC, conectividade
+//    ANAC, âncoras setoriais e hotelaria executiva do catálogo) — a
+//    régua auditável e reproduzível no SIDRA que substitui o juízo.
+//  - "juizo": as EXCEÇÕES decididas na conferência, que mantêm o fit
+//    da simulação aprovada (simulacao_motivacao_trabalho_2026-12-15.md):
+//    Mossoró (0,90 — o proxy lê 0,69 por medir massa absoluta, mas o
+//    peso do trabalho na identidade da cidade é decisão registrada, no
+//    precedente de Paraty; é este 0,90 que faz Mossoró dupla
+//    trabalho + cultura), Santarém (0,75 — empate técnico no proxy,
+//    flip mantido) e os 5 polos de piso com função regional comprovada
+//    (Ji-Paraná, Cacoal, Corumbá, Parnaíba e Bento Gonçalves — pelo
+//    proxy ficariam abaixo de 0,60 e a motivação sumiria de onde a
+//    demanda executiva existe). Os 7 internacionais seguem no juízo
+//    (o IBGE não os cobre; sem fonte harmonizada, sem proxy).
+//  - Os 5 polos em que a conferência ACEITOU o proxy abaixo do corte
+//    (Itacoatiara 0,38 · Cruzeiro do Sul 0,41 · Cáceres 0,42 · Ponta
+//    Porã 0,44 · Vilhena 0,47) NÃO estão na tabela: sem fit gravado, a
+//    motivação não existe neles — massa formal fina demais para
+//    sustentar a promessa. Idem as contra-âncoras de lazer puro
+//    (Touros, Noronha, Gramado, Paraty, Jericoacoara: proxy ≤ 0,34).
+// Guardada pelo marcador "trabalho_fits_v1"; a mesma tabela está nos
+// arquivos de seed (bancos frescos nascem com os fits).
+const TRABALHO_FITS_V1: Array<{ d: string; fit: number; fonte: "proxy" | "juizo" }> = [
+  { d: "sao", fit: 0.97, fonte: "proxy" }, // São Paulo (SP)
+  { d: "rio", fit: 0.95, fonte: "proxy" }, // Rio de Janeiro (RJ)
+  { d: "bhz", fit: 0.94, fonte: "proxy" }, // Belo Horizonte (MG)
+  { d: "poa", fit: 0.93, fonte: "proxy" }, // Porto Alegre (RS)
+  { d: "ctb", fit: 0.93, fonte: "proxy" }, // Curitiba (PR)
+  { d: "cps", fit: 0.93, fonte: "proxy" }, // Campinas (SP)
+  { d: "gyn", fit: 0.92, fonte: "proxy" }, // Goiânia (GO)
+  { d: "for", fit: 0.92, fonte: "proxy" }, // Fortaleza (CE)
+  { d: "man", fit: 0.92, fonte: "proxy" }, // Manaus (AM)
+  { d: "ssa", fit: 0.91, fonte: "proxy" }, // Salvador (BA)
+  { d: "rec", fit: 0.89, fonte: "proxy" }, // Recife (PE)
+  { d: "bsb", fit: 0.88, fonte: "proxy" }, // Brasília (DF)
+  { d: "bel", fit: 0.86, fonte: "proxy" }, // Belém (PA)
+  { d: "slz", fit: 0.86, fonte: "proxy" }, // São Luís (MA)
+  { d: "rib", fit: 0.85, fonte: "proxy" }, // Ribeirão Preto (SP)
+  { d: "vix", fit: 0.85, fonte: "proxy" }, // Vitória (ES)
+  { d: "aju", fit: 0.83, fonte: "proxy" }, // Aracaju (SE)
+  { d: "mga", fit: 0.83, fonte: "proxy" }, // Maringá (PR)
+  { d: "lon", fit: 0.82, fonte: "proxy" }, // Londrina (PR)
+  { d: "fln", fit: 0.82, fonte: "proxy" }, // Florianópolis (SC)
+  { d: "cgr", fit: 0.82, fonte: "proxy" }, // Campo Grande (MS)
+  { d: "mco", fit: 0.82, fonte: "proxy" }, // Maceió (AL)
+  { d: "cgb", fit: 0.82, fonte: "proxy" }, // Cuiabá (MT)
+  { d: "joi", fit: 0.81, fonte: "proxy" }, // Joinville (SC)
+  { d: "itj", fit: 0.81, fonte: "proxy" }, // Itajaí (SC)
+  { d: "nat", fit: 0.79, fonte: "proxy" }, // Natal (RN)
+  { d: "pvh", fit: 0.79, fonte: "proxy" }, // Porto Velho (RO)
+  { d: "jpa", fit: 0.78, fonte: "proxy" }, // João Pessoa (PB)
+  { d: "blu", fit: 0.78, fonte: "proxy" }, // Blumenau (SC)
+  { d: "nit", fit: 0.78, fonte: "proxy" }, // Niterói (RJ)
+  { d: "the", fit: 0.77, fonte: "proxy" }, // Teresina (PI)
+  { d: "san", fit: 0.76, fonte: "proxy" }, // Santos (SP)
+  { d: "ptg", fit: 0.75, fonte: "proxy" }, // Ponta Grossa (PR)
+  { d: "vve", fit: 0.74, fonte: "proxy" }, // Vila Velha (ES)
+  { d: "pmw", fit: 0.74, fonte: "proxy" }, // Palmas (TO)
+  { d: "sra", fit: 0.73, fonte: "proxy" }, // Serra (ES)
+  { d: "anp", fit: 0.7, fonte: "proxy" }, // Anápolis (GO)
+  { d: "mcp", fit: 0.69, fonte: "proxy" }, // Macapá (AP)
+  { d: "pel", fit: 0.69, fonte: "proxy" }, // Pelotas (RS)
+  { d: "foz", fit: 0.69, fonte: "proxy" }, // Foz do Iguaçu (PR)
+  { d: "bvb", fit: 0.66, fonte: "proxy" }, // Boa Vista (RR)
+  { d: "rbr", fit: 0.65, fonte: "proxy" }, // Rio Branco (AC)
+  { d: "sma", fit: 0.65, fonte: "proxy" }, // Santa Maria (RS)
+  { d: "ios", fit: 0.64, fonte: "proxy" }, // Ilhéus (BA)
+  { d: "mos", fit: 0.9, fonte: "juizo" }, // Mossoró (RN) — exceção da conferência
+  { d: "stm", fit: 0.75, fonte: "juizo" }, // Santarém (PA) — exceção da conferência
+  { d: "jip", fit: 0.6, fonte: "juizo" }, // Ji-Paraná (RO) — piso mantido
+  { d: "cco", fit: 0.6, fonte: "juizo" }, // Cacoal (RO) — piso mantido
+  { d: "cor", fit: 0.65, fonte: "juizo" }, // Corumbá (MS) — piso mantido
+  { d: "phb", fit: 0.62, fonte: "juizo" }, // Parnaíba (PI) — piso mantido
+  { d: "ben", fit: 0.65, fonte: "juizo" }, // Bento Gonçalves (RS) — piso mantido
+  { d: "bue", fit: 0.9, fonte: "juizo" }, // Buenos Aires (AR) — internacional, sem proxy
+  { d: "mvd", fit: 0.85, fonte: "juizo" }, // Montevidéu (UY) — internacional, sem proxy
+  { d: "cba", fit: 0.82, fonte: "juizo" }, // Córdoba (AR) — internacional, sem proxy
+  { d: "mdz", fit: 0.7, fonte: "juizo" }, // Mendoza (AR) — internacional, sem proxy
+  { d: "sla", fit: 0.68, fonte: "juizo" }, // Salta (AR) — internacional, sem proxy
+  { d: "pmy", fit: 0.65, fonte: "juizo" }, // Puerto Madryn (AR) — internacional, sem proxy
+  { d: "ush", fit: 0.6, fonte: "juizo" }, // Ushuaia (AR) — internacional, sem proxy
+];
+
+async function applyTrabalhoFitsV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "trabalho_fits_v1");
+  if (marker) return;
+  for (const it of TRABALHO_FITS_V1) {
+    const rows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, it.d));
+    const row = rows[0];
+    if (!row) continue;
+    const fit = row.fitJson ? (JSON.parse(row.fitJson) as Record<string, number>) : {};
+    if (fit.trabalho === it.fit) continue;
+    fit.trabalho = it.fit;
+    await db
+      .update(schema.destinations)
+      .set({ fitJson: JSON.stringify(fit) })
+      .where(eq(schema.destinations.id, it.d));
+  }
+  await setSetting(db, "trabalho_fits_v1", new Date().toISOString());
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -9173,6 +9393,7 @@ const ASSISTANT_PROFILE_LABELS: Record<string, string> = {
 // Palavras de motivação (texto normalizado, sem acento). A ordem importa:
 // gastronomia/cultura/aventura antes dos termos mais genéricos.
 const ASSISTANT_MOTIVATION_WORDS: [string, RegExp][] = [
+  ["trabalho", /(a trabalho|de trabalho|trabalhar|negocios?|reuniao|reunioes|executiv|congresso)/],
   ["gastronomia", /(gastronom|culinaria|comer bem|restaurantes)/],
   ["cultura", /(cultura|cultural|historia|historico|museus?)/],
   ["aventura", /(aventura|trilhas?|natureza|ecoturismo|mergulho|cachoeiras?)/],
@@ -10050,6 +10271,13 @@ export const Actions = {
         // are insert-only and never repaired stale inputs on legacy rows
         // (Gramado, Maceió). Guarded by the dest_inputs_sync_v2 marker.
         await syncDestInputs(db);
+        // Fits da motivação Trabalho e negócios (15/12/2026): grava
+        // fit.trabalho nos 58 destinos da classe (proxy econômico +
+        // exceções da conferência). Roda DEPOIS do syncDestInputs de
+        // propósito: o sync copia o fit do seed, e esta passagem é a
+        // fonte que garante o campo nas linhas já existentes. Guardada
+        // pelo marcador trabalho_fits_v1.
+        await applyTrabalhoFitsV1(db);
         // One-time data correction (owner decision, 13/12/2026): the
         // Recanto do Farol ficha (Touros) goes "em coleta" — the Places
         // recollection had recorded the Itapoá/SC homonym's reputation
@@ -10333,6 +10561,11 @@ export const Actions = {
       // carry the integrated values from the seed files, so the pass
       // rewrites the same values and records its marker.
       await applyNotasIntegradasV1(db);
+      // Same Trabalho fits pass as the existing-db branch (15/12/2026):
+      // on a fresh seed the destinations just inserted already carry
+      // fit.trabalho from the seed files, so the pass finds every value
+      // in place and only records its marker.
+      await applyTrabalhoFitsV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
@@ -11801,9 +12034,40 @@ export const Actions = {
           .filter((s) => s.score >= 4)
           .sort((a, b) => b.score - a.score);
         const top = ranked[0];
-        // A tie at a weak score is ambiguous — don't pin a random house.
-        if (top && !(ranked[1] && ranked[1].score === top.score && top.score < 10)) {
-          hotelMatch = { hotel: top.h, score: top.score };
+        if (top) {
+          // A tie at a weak score is ambiguous — don't pin a random house.
+          const weakTie = Boolean(ranked[1] && ranked[1].score === top.score && top.score < 10);
+          // A tie with a house of ANOTHER destination is ambiguous at ANY
+          // score (15/12/2026, "Ceará-Mirim" case): the leftover token
+          // "mirim" tied a Praia Grande/SP house (via "Vila Mirim" in its
+          // type text) with "Pousada Iá-Mirim" (AM) at 14, and the winner
+          // was whoever the database happened to return first.
+          const foreignTie = Boolean(
+            ranked[1] && ranked[1].score === top.score && ranked[1].h.destId !== top.h.destId,
+          );
+          // The house may only take over the search when the box names the
+          // house itself: every typed remainder token must be a word of
+          // the house's own name (generic lodging words aside) and the
+          // name's head word must be among them. A token that only appears
+          // in the house's type/address text — a neighborhood like "Vila
+          // Mirim" — is a place word, not the house's name; a name typed
+          // without its head word ("mirim" for "Iá-Mirim") is a place word
+          // too. Same discipline as destExactBox above. (Full coverage of
+          // the name is NOT required: "Bugaendrus" alone still names
+          // "Pousada Bugaendrus", and "Cravo e Canela" still names
+          // "Pousada Cravo e Canela SJ".)
+          const nameTokens = queryTokens(`${top.h.name} ${top.h.apelidos ?? ""}`).filter(
+            (t) => !GENERIC_LODGING_WORDS.has(t),
+          );
+          const onlyNameWords = hotelTokens.every((t) =>
+            nameTokens.some((nt) => tokenMatches(t, nt)),
+          );
+          const headMatched =
+            nameTokens.length > 0 && hotelTokens.some((t) => tokenMatches(t, nameTokens[0] as string));
+          const namesTheHouse = nameTokens.length > 0 && onlyNameWords && headMatched;
+          if (!weakTie && !foreignTie && namesTheHouse) {
+            hotelMatch = { hotel: top.h, score: top.score };
+          }
         }
       }
 
@@ -13439,6 +13703,23 @@ export const Actions = {
               return dentro.length > 0 ? dentro : restaurantPool;
             })();
 
+      // ROTAÇÃO DE RESTAURANTES NO TRABALHO (decisão do proprietário,
+      // 15/12/2026; simulacao_motivacao_trabalho_2026-12-15.md, §2.5):
+      // em roteiro de trabalho, o jantar é o programa do dia útil —
+      // casas com JANTAR CONFIRMADO (abreJantar === true) abrem a
+      // rotação, na frente das demais (a ordem por Nota AXIS se mantém
+      // dentro de cada grupo; ordenação estável). É prioridade de
+      // montagem, não filtro: casa sem jantar confirmado continua
+      // podendo entrar (com o aviso de horário de sempre), e a régua
+      // absoluta do nextRest (casa com abreJantar === false nunca
+      // entra à noite) segue valendo por cima desta ordem.
+      const restRotationPool =
+        args.motivation === "trabalho"
+          ? [...rotationPool].sort(
+              (a, b) => Number(b.abreJantar === true) - Number(a.abreJantar === true),
+            )
+          : rotationPool;
+
       // FILTRO DE PERFIL DE GASTO DOS PASSEIOS (decisão de Adelci,
       // 14/12/2026): a MESMA régua dos restaurantes (o mesmo
       // tetoTicketPerfil: Econômico ≤ R$ 100, Intermediário ≤ R$ 250,
@@ -13578,6 +13859,11 @@ export const Actions = {
       }
       if (restaurantPool.length === 0) {
         notes.push("Este destino ainda não tem restaurantes cadastrados na base — as refeições ficam livres nesta sugestão.");
+      }
+      if (args.motivation === "trabalho" && args.nights < 3 && tourPool.length > 0) {
+        notes.push(
+          "Viagem de trabalho curta (menos de 3 diárias): os passeios ficam fora do roteiro automático — o tempo é do trabalho. Se sobrar uma brecha, você pode incluir um passeio pela troca manual de itens.",
+        );
       }
 
       // Destino de PRAIA ou de CIDADE, pelos fits da ficha (mesma régua
@@ -13765,6 +14051,9 @@ export const Actions = {
       // inelegível para aquele turno/dia não aparece naquele item.
       const tourSugestoesPara = (slot: string, day: number): Sugestao[] => {
         if (day === 1) return [];
+        // Trabalho curto (< 3 diárias): nem as recomendações de
+        // passeio entram — mesma régua do nextTour, abaixo.
+        if (args.motivation === "trabalho" && args.nights < 3) return [];
         return tourSugestoes.filter((s) => {
           const fonte = tourSugestaoFonte.get(s.id);
           return fonte !== undefined && tourSlots(fonte).has(slot);
@@ -13774,6 +14063,17 @@ export const Actions = {
       const usedTourNames = new Set<string>();
       const nextTour = (slot: string, day: number) => {
         if (toursOrdered.length === 0) return null;
+        // PASSEIO NO TRABALHO (decisão do proprietário, 15/12/2026;
+        // simulacao_motivacao_trabalho_2026-12-15.md, §2.5): passeio
+        // de lazer não entra em dia útil — em roteiro de trabalho, a
+        // rotação só sorteia passeio com permanência de 3 diárias ou
+        // mais (o sinal de que sobra tempo); abaixo disso, o turno
+        // fica livre e a nota do roteiro explica. A troca MANUAL pelo
+        // viajante (tourPool da resposta) não passa por esta régua: a
+        // escolha explícita dele prevalece, como sempre. (A pesquisa
+        // não tem data de ida, então dia da semana não é computável —
+        // limitação declarada no desenho.)
+        if (args.motivation === "trabalho" && args.nights < 3) return null;
         // Dia 1 é chegada + check-in à tarde: NENHUM passeio entra
         // nele pela rotação automática (defesa em profundidade — o
         // loop de dias já não pede passeio no dia 1).
@@ -13804,8 +14104,8 @@ export const Actions = {
       // devolve null e o turno segue o comportamento atual de falta de
       // opção (item livre) — casa fechada nunca é forçada.
       const nextRest = (slot: string) => {
-        if (rotationPool.length === 0) return null;
-        const fechadaNoTurno = (r: (typeof rotationPool)[number]) =>
+        if (restRotationPool.length === 0) return null;
+        const fechadaNoTurno = (r: (typeof restRotationPool)[number]) =>
           slot === "noite" ? r.abreJantar === false : slot === "tarde" ? r.abreAlmoco === false : false;
         // VARIEDADE (14/12/2026): três passagens, sempre varrendo a
         // partir do restIdx atual e avançando o restIdx para depois da
@@ -13816,14 +14116,14 @@ export const Actions = {
         //  3ª) qualquer casa aberta no turno (o comportamento antigo).
         // Casa servida entra em usedRestIds/usedBrands na hora, para
         // os próximos turnos do mesmo roteiro enxergarem o uso.
-        const passagens: ((r: (typeof rotationPool)[number]) => boolean)[] = [
+        const passagens: ((r: (typeof restRotationPool)[number]) => boolean)[] = [
           (r) => !usedRestIds.has(r.id) && !usedBrands.has(brandOf(r.name)),
           (r) => !usedRestIds.has(r.id),
           () => true,
         ];
         for (const aceita of passagens) {
-          for (let k = 0; k < rotationPool.length; k += 1) {
-            const r = rotationPool[(restIdx + k) % rotationPool.length];
+          for (let k = 0; k < restRotationPool.length; k += 1) {
+            const r = restRotationPool[(restIdx + k) % restRotationPool.length];
             if (!r || fechadaNoTurno(r) || !aceita(r)) continue;
             restIdx += k + 1;
             usedRestIds.add(r.id);
@@ -14262,7 +14562,10 @@ export const Actions = {
             ? { lat: args.destLat, lon: args.destLon, label: args.destText }
             : null;
         if (!dest) {
-          const found = await nominatimSearch(args.destText);
+          // Proximity bias from the (already resolved) origin: a typed
+          // street address is geocoded near where the route starts, not
+          // at the global first homonym (15/12/2026 case above).
+          const found = await nominatimSearch(args.destText, origin);
           if (!found) return fail(`Não encontrei o destino "${args.destText}". Confira o nome do lugar e tente de novo.`);
           dest = found;
         }
