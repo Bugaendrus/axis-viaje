@@ -4463,8 +4463,12 @@ function RouteSection({
                     <p className="mt-1 text-sm text-[var(--dim)]">
                       Faltam <strong className="text-[var(--text)]">{fmtDistM(navInfo.remainingM)}</strong>
                       {navInfo.remainingMin !== null && <> · cerca de <strong className="text-[var(--text)]">{fmtRemainingMin(navInfo.remainingMin)}</strong></>}
-                      {navPos.speedKmh !== null && navPos.speedKmh >= 3 && <> · você está a {Math.round(navPos.speedKmh)} km/h</>}
                     </p>
+                    {navPos.speedKmh !== null && (
+                      <p className="mt-2 font-display text-3xl font-bold leading-none" aria-label={`Você está a ${Math.round(navPos.speedKmh)} quilômetros por hora`}>
+                        {Math.round(navPos.speedKmh)} <span className="text-base font-semibold text-[var(--dim)]">km/h</span>
+                      </p>
+                    )}
                     {navInfo.offRoute && (
                       <div className="mt-3">
                         <p className="text-sm text-[var(--warn)]">Você saiu da rota traçada. Quer que eu recalcule o caminho de onde você está agora?</p>
