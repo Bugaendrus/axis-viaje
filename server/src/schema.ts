@@ -305,3 +305,21 @@ export const accesses = pgTable("accesses", {
   id: serial("id").primaryKey(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
+
+// Assistente Axis (protótipo, decisão do proprietário em 15/12/2026): o log
+// de conversas do chat — uma linha por mensagem (visitante e assistente),
+// agrupadas por session_id (gerado no cliente, sem dado pessoal). Serve a
+// dois fins: a trava anti-abuso (máx. de mensagens do visitante por
+// conversa, contadas no servidor) e a auditoria do proprietário, que lê as
+// perguntas e respostas na Área do Proprietário. `kind` é o tipo de
+// pergunta que o motor determinístico reconheceu (custo, motivos,
+// extracao, contato, fora-da-base...) — nunca o conteúdo interno do
+// modelo, que a assistente jamais revela.
+export const assistantMessages = pgTable("assistant_messages", {
+  id: serial("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  role: text("role").notNull(),
+  kind: text("kind"),
+  text: text("text").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
