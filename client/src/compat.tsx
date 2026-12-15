@@ -177,21 +177,41 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
 
+function pinIcon(): L.DivIcon {
+  return L.divIcon({
+    className: "axis-map-pin",
+    html: `<span style="display:block;width:14px;height:14px;border-radius:9999px;background:#c9a227;border:2px solid #0a1e33;box-shadow:0 1px 6px rgba(0,0,0,.5)"></span>`,
+    iconSize: [14, 14],
+    iconAnchor: [7, 7],
+  });
+}
+
 export function MapViewer({ places, overlays, baseStyle, center, zoom, onUnavailable, className, style }: MapViewerProps): ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerRef = useRef<L.LayerGroup | null>(null);
+  const liveMarkerRef = useRef<L.Marker | null>(null);
   const unavailableRef = useRef(onUnavailable);
   unavailableRef.current = onUnavailable;
-  const placesKey = JSON.stringify(places ?? []);
+  const centerRef = useRef(center);
+  centerRef.current = center;
+  // The live-position pin (the place labeled "Você", present while a
+  // center is being followed) is NOT part of the static layer set: it
+  // gets its own persistent marker that only moves, so GPS ticks never
+  // redraw the route polyline or the fixed pins.
+  const livePlace = center ? (places ?? []).find((p) => p.label === "Você") ?? null : null;
+  const staticPlacesKey = JSON.stringify((places ?? []).filter((p) => p !== livePlace));
   const overlaysKey = JSON.stringify(overlays ?? []);
+  const centerKey = center ? `${center.lat},${center.lng}` : "";
+  const liveKey = livePlace ? `${livePlace.lat},${livePlace.lng}` : "";
 
+  // Create the map once; live navigation updates markers/center in place
+  // instead of recreating the whole map on every GPS tick.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
-    let map: L.Map | null = null;
+    if (!el || mapRef.current) return;
     try {
-      const placesList = JSON.parse(placesKey) as MapViewerPlace[];
-      const overlaysList = JSON.parse(overlaysKey) as OverlayShape[];
-      map = L.map(el, { scrollWheelZoom: false, attributionControl: true });
+      const map = L.map(el, { scrollWheelZoom: false, attributionControl: true });
       const tiles =
         baseStyle === "dark"
           ? L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
@@ -203,7 +223,36 @@ export function MapViewer({ places, overlays, baseStyle, center, zoom, onUnavail
               attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
             });
       tiles.addTo(map);
+      layerRef.current = L.layerGroup().addTo(map);
+      map.setView([0, 0], 2);
+      mapRef.current = map;
+      const timer = setTimeout(() => map.invalidateSize(), 60);
+      return () => {
+        clearTimeout(timer);
+        map.remove();
+        mapRef.current = null;
+        layerRef.current = null;
+        liveMarkerRef.current = null;
+      };
+    } catch {
+      unavailableRef.current();
+      return;
+    }
+    // baseStyle is fixed for the life of this map instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  // Static content — route overlays and fixed pins — redraws ONLY when
+  // the overlays or the fixed-place set actually change (never per GPS
+  // tick, so the drawn route stays still on screen while navigating).
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = layerRef.current;
+    if (!map || !layer) return;
+    try {
+      const placesList = JSON.parse(staticPlacesKey) as MapViewerPlace[];
+      const overlaysList = JSON.parse(overlaysKey) as OverlayShape[];
+      layer.clearLayers();
       const bounds: L.LatLngExpression[] = [];
       for (const overlay of overlaysList) {
         const paint = overlay.layers?.[0]?.paint ?? {};
@@ -213,41 +262,70 @@ export function MapViewer({ places, overlays, baseStyle, center, zoom, onUnavail
           const coords = feature.geometry?.coordinates;
           if (feature.geometry?.type === "LineString" && coords && coords.length > 1) {
             const latLngs = coords.map(([lng, lat]) => [lat, lng] as [number, number]);
-            L.polyline(latLngs, { color, weight }).addTo(map);
+            L.polyline(latLngs, { color, weight }).addTo(layer);
             bounds.push(...latLngs);
           }
         }
       }
       for (const place of placesList) {
-        const icon = L.divIcon({
-          className: "axis-map-pin",
-          html: `<span style="display:block;width:14px;height:14px;border-radius:9999px;background:#c9a227;border:2px solid #0a1e33;box-shadow:0 1px 6px rgba(0,0,0,.5)"></span>`,
-          iconSize: [14, 14],
-          iconAnchor: [7, 7],
-        });
-        L.marker([place.lat, place.lng], { icon }).addTo(map).bindTooltip(escapeHtml(place.label), { direction: "top", offset: [0, -10] });
+        L.marker([place.lat, place.lng], { icon: pinIcon() }).addTo(layer).bindTooltip(escapeHtml(place.label), { direction: "top", offset: [0, -10] });
         bounds.push([place.lat, place.lng]);
       }
-
-      if (bounds.length > 0) {
+      // Fitting the whole route is the non-navigating behavior; while a
+      // center is being followed, the recentring effect owns the view.
+      if (!centerRef.current && bounds.length > 0) {
         map.fitBounds(L.latLngBounds(bounds).pad(0.12));
-      } else if (center) {
-        map.setView([center.lat, center.lng], zoom ?? 13);
-      } else {
-        map.setView([0, 0], 2);
       }
-      // Leaflet measures the container on init; re-measure once laid out.
-      const timer = setTimeout(() => map?.invalidateSize(), 60);
-      return () => {
-        clearTimeout(timer);
-        map?.remove();
-      };
     } catch {
-      map?.remove();
       unavailableRef.current();
-      return;
     }
-  }, [placesKey, overlaysKey, baseStyle, center, zoom]);
+  }, [staticPlacesKey, overlaysKey]);
+
+  // Live-position marker: created once, then only setLatLng per GPS tick.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    try {
+      if (!livePlace) {
+        if (liveMarkerRef.current) {
+          liveMarkerRef.current.remove();
+          liveMarkerRef.current = null;
+        }
+        return;
+      }
+      const pos: L.LatLngExpression = [livePlace.lat, livePlace.lng];
+      if (liveMarkerRef.current) {
+        liveMarkerRef.current.setLatLng(pos);
+      } else {
+        liveMarkerRef.current = L.marker(pos, { icon: pinIcon() })
+          .addTo(map)
+          .bindTooltip(escapeHtml(livePlace.label), { direction: "top", offset: [0, -10] });
+      }
+    } catch {
+      unavailableRef.current();
+    }
+    // liveKey tracks the live place by value; its identity changes often.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey]);
+
+  // Recentring while following: only when the followed point has moved
+  // more than ~25 m from the map's current center, and without animation
+  // — no setView per GPS tick, so the map steps calmly instead of
+  // shaking and the route does not flicker.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !center) return;
+    try {
+      const target = L.latLng(center.lat, center.lng);
+      if (map.distance(target, map.getCenter()) > 25) {
+        map.setView(target, zoom ?? map.getZoom(), { animate: false });
+      }
+    } catch {
+      unavailableRef.current();
+    }
+    // centerKey tracks center by value; center object identity changes often.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [centerKey, zoom]);
 
   return <div ref={containerRef} className={className} style={style} role="img" aria-label="Mapa da rota" />;
 }
