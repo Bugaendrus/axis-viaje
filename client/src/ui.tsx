@@ -1262,6 +1262,70 @@ export function SectionTitle({ children, sub }: { children: ReactNode; sub?: str
 }
 
 /**
+ * Indicador padrão das áreas recolhíveis (pedido do proprietário,
+ * 15/12/2026): a seta antiga era um glifo de texto pequeno (▾/▴ no
+ * tamanho da fonte), quase imperceptível — a pessoa não percebia que
+ * a barra era tocável. Agora é uma seta SVG de 24 px com traço grosso
+ * dentro de um círculo dourado de 40 px (que também garante a área de
+ * toque): bate o olho e já sabe que ali toca para abrir. Recolhido, a
+ * seta aponta para baixo; ao abrir, ela gira para cima.
+ * `onGold` inverte o contraste para as faixas que já nascem douradas
+ * (a dos eletropostos no caminho): círculo escuro, seta dourada.
+ */
+export function ToggleChevron({ open, onGold = false }: { open: boolean; onGold?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+        onGold
+          ? "bg-[var(--on-accent)] text-[var(--accent-2)]"
+          : "bg-[var(--accent)] text-[var(--on-accent)]"
+      }`}
+    >
+      <svg
+        width="24"
+        height="24"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+      >
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </span>
+  );
+}
+
+/**
+ * Variante enxuta do mesmo indicador para os botões de texto dos
+ * cartões de passeio e de casa ("Ver fotos e detalhes"): a mesma seta
+ * dourada de traço grosso, girando com o estado, mas sem o círculo de
+ * 40 px — ali o convite já é o rótulo em palavras e o círculo
+ * quebraria o layout compacto do cartão.
+ */
+export function InlineToggleChevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+/**
  * Lista recolhível no padrão aprovado pelo proprietário (14/12/2026, o
  * mesmo dos eletropostos e dos painéis de resultados): cabeçalho sempre
  * visível com título + contagem de itens, área de lista com altura
@@ -1332,9 +1396,7 @@ export function CollapsibleListSection({
               </>
             )}
           </span>
-          <span aria-hidden="true" className="shrink-0 text-[var(--accent-2)]">
-            {open ? "▴" : "▾"}
-          </span>
+          <ToggleChevron open={open} />
         </button>
         {open && (
           <GhostButton onClick={() => setOpen(false)} aria-expanded={true}>
