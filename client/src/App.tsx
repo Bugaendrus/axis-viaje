@@ -1134,8 +1134,17 @@ function SearchSection({
   // veredito SEMPRE nomear a motivação da avaliação: usa o avaliadoLabel
   // quando ele vem e, na falta dele, o rótulo da motivacaoAvaliada que
   // o payload já traz em todo resultado.
+  // Vocação dupla (15/12/2026): quando o veredito avalia o destino pela
+  // vocação principal dele e ele tem co-vocação, o chip nomeia as duas
+  // ("Avaliado para Praias paradisíacas + Gastronomia"). Quando o
+  // servidor já compôs o avaliadoLabel, ele já vem com a dupla.
+  const verdictVoc = verdict?.vocacao ?? null;
+  const verdictCoVoc = verdict?.coVocacao ?? null;
   const verdictAvaliadoLabel = verdict
-    ? (verdict.avaliadoLabel ?? motivations.find((m) => m.id === verdict.motivacaoAvaliada)?.label ?? null)
+    ? (verdict.avaliadoLabel ??
+      (verdictVoc && verdictCoVoc && verdict.motivacaoAvaliada === verdictVoc.id
+        ? `${verdictVoc.label} + ${verdictCoVoc.label}`
+        : (motivations.find((m) => m.id === verdict.motivacaoAvaliada)?.label ?? null)))
     : null;
   // Presentation order is a product rule, enforced here as well as on the
   // server: what the client searched for (destination or house) is always
@@ -1867,7 +1876,12 @@ function SearchSection({
                             <span className="min-w-0 flex-1">
                               <strong className="underline decoration-[var(--accent)] decoration-2 underline-offset-4">{d.name}</strong>
                               <span className="mt-0.5 block text-xs font-medium text-[var(--accent-2)]">
-                                {d.vocacao ? <>Vocação: {d.vocacao.label} · </> : null}
+                                {d.vocacao ? (
+                                  <>
+                                    Vocação: {d.vocacao.label}
+                                    {d.coVocacao ? <> + {d.coVocacao.label} (co-vocação)</> : null} ·{" "}
+                                  </>
+                                ) : null}
                                 Toque para colocar na pesquisa e ver as três notas
                               </span>
                             </span>
@@ -2998,6 +3012,16 @@ function CityPage({
   const bandCounts = [0, 1, 2].map((b) => hotelList.filter((h) => h.band === b).length);
   const visibleHotels = bandFilter === null ? hotelList : hotelList.filter((h) => h.band === bandFilter);
   const img = result.img ? IMAGES[result.img] : undefined;
+  // Vocação dupla (15/12/2026): a avaliação padrão desta página é a da
+  // vocação principal; quando o destino tem co-vocação, o chip a nomeia
+  // junto ("Avaliado para X + Y") e a caixa das notas mostra a nota
+  // dela ao lado — sem selo próprio: o selo é só da principal.
+  const avaliacaoPadrao =
+    result.vocacao !== null && result.motivacaoAvaliada === result.vocacao.id;
+  const avaliadoChip = result.avaliadoLabel
+    ?? (avaliacaoPadrao && result.coVocacao && result.vocacao
+      ? `${result.vocacao.label} + ${result.coVocacao.label}`
+      : null);
 
   return (
     <div>
@@ -3025,9 +3049,9 @@ function CityPage({
                 FORA DA VOCAÇÃO — SEM SELO
               </span>
             ) : null}
-            {result.avaliadoLabel ? (
+            {avaliadoChip ? (
               <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-xs font-medium text-[var(--dim)]">
-                Avaliado para {result.avaliadoLabel}
+                Avaliado para {avaliadoChip}
               </span>
             ) : null}
             <BudgetChip result={result} />
@@ -3077,12 +3101,28 @@ function CityPage({
                   <strong className="text-[var(--accent-2)]">em coleta</strong>
                 )}
               </p>
+              {avaliacaoPadrao && result.coVocacao ? (
+                <p className="text-sm">
+                  Nota do Destino na co-vocação ({result.coVocacao.label}):{" "}
+                  {result.coVocacao.nota !== null ? (
+                    <strong className="font-display text-xl font-bold text-[var(--accent-2)]">{fmtNota10(result.coVocacao.nota)}</strong>
+                  ) : (
+                    <strong className="text-[var(--accent-2)]">em coleta</strong>
+                  )}
+                </p>
+              ) : null}
               <p className="text-sm">
                 Nota da sua viagem:{" "}
                 <strong className="font-display text-xl font-bold text-[var(--accent-2)]">{fmtNota10(result.iamx * 10)}</strong>
               </p>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{NOTES_EXPLAINER}</p>
+            {avaliacaoPadrao && result.coVocacao && result.vocacao ? (
+              <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+                {result.name} tem duas vocações: {result.vocacao.label}, a principal — é dela o selo desta página —, e{" "}
+                {result.coVocacao.label}, a co-vocação, que entra com a nota dela ao lado, sem selo próprio.
+              </p>
+            ) : null}
           </div>
           <p className="mt-3 text-sm text-[var(--dim)]">
             Esta é a página de {result.name}: fotos reais da cidade, das praias e dos pontos turísticos — e, nas abas abaixo, só o que é desta cidade: hospedagem, restaurantes e passeios, cada um com a sua Nota AXIS. Toque num estabelecimento para abrir o detalhe dele, com as informações completas e as fotos.
