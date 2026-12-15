@@ -1026,9 +1026,9 @@ export const UY_HOTELS: Record<string, SeedHotel[]> = {
       nome: "Argentino Hotel Casino & Resort",
       tipo: "hotel-monumento de 1930 (rambla)",
       diariaExt: "US$ 99",
-      nota: 9.0,
-      aval: 48,
-      fonteNota: "Places 4,5/5 (48 avaliações) convertido ×2 = 9,0/10 — Places, consulta 13/12/2026 — contagem BAIXA para o porte do hotel; plataformas de reserva divergem (KAYAK 7,3/10 com 2.407 opiniões; Expedia 7,4/10 com 135) — tratar a nota como indicativa.",
+      nota: 8.47,
+      aval: 72,
+      fonteNota: "Places 4,5/5 (48 avaliações) convertido ×2 = 9,0/10 — Places, consulta 13/12/2026 — contagem BAIXA para o porte do hotel; plataformas de reserva divergem (KAYAK 7,3/10 com 2.407 opiniões; Expedia 7,4/10 com 135) — tratar a nota como indicativa. ‖ Nota integrada (régua de 15/12/2026): Google 9·48 + Expedia/Hotels.com 7,4·24 = 8,47 · 72 avaliações.",
       site: "https://argentinohotel.com.uy",
       tel: "+598 4432 2791",
       endereco: "Rambla de los Argentinos s/n (esplanada central), Piriápolis",
@@ -2075,9 +2075,9 @@ export const UY_ESTABLISHMENTS: Record<string, SeedEstab[]> = {
     {
       nome: "La Susana",
       tipo: "beach club da Bahia Vik (Playa Mansa)",
-      rExt: 4.1,
-      nAval: 580,
-      fonteNota: "TripAdvisor 4,1/5 (580 avaliações), consulta 13/12/2026. Divergência: Google exibe 4,3/5 com 1.075 avaliações via Wanderlog — plataformas distintas; a ficha usa TripAdvisor.",
+      rExt: 4.23,
+      nAval: 1655,
+      fonteNota: "TripAdvisor 4,1/5 (580 avaliações), consulta 13/12/2026. Divergência: Google exibe 4,3/5 com 1.075 avaliações via Wanderlog — plataformas distintas; a ficha usa TripAdvisor. ‖ Nota integrada (régua de 15/12/2026): TripAdvisor 8,2·580 + Google 8,6·1.075 = 8,46 · 1.655 avaliações.",
       endereco: "Ruta 10 km 182,5, Playa Mansa, José Ignacio",
       pq: "O beach club da Vik: almoço longo, sushi, parrilla, DJ e fogueira ao entardecer na Mansa — o pôr do sol 'oficial' da vila. Preços de faixa altíssima relatados nas avaliações (ex.: milanesa a US$ 27, chardonnay mais barato a US$ 50, relatos de 2025 — NÃO são cardápio lido; servem de alerta de faixa). Horário publicado: 12h30–23h. Ticket sob consulta."
     },
@@ -2499,9 +2499,9 @@ export const UY_ESTABLISHMENTS: Record<string, SeedEstab[]> = {
     {
       nome: "Lo de Edinson",
       tipo: "restaurante familiar (centro)",
-      rExt: 4.3,
-      nAval: 3321,
-      fonteNota: "Google 4,3/5 (3.321 avaliações), consulta 13/12/2026 — ⚠️ DIVERGÊNCIA: TripAdvisor registra 3,8/5 (448 opiniões) para a mesma casa; e a contagem do Google variou entre crawls desta coleta (3.299/3.316/3.321) — usa-se a leitura mais recente, com a divergência registrada.",
+      rExt: 4.24,
+      nAval: 3769,
+      fonteNota: "Google 4,3/5 (3.321 avaliações), consulta 13/12/2026 — ⚠️ DIVERGÊNCIA: TripAdvisor registra 3,8/5 (448 opiniões) para a mesma casa; e a contagem do Google variou entre crawls desta coleta (3.299/3.316/3.321) — usa-se a leitura mais recente, com a divergência registrada. ‖ Nota integrada (régua de 15/12/2026): Google 8,6·3.321 + TripAdvisor 7,6·448 = 8,48 · 3.769 avaliações.",
       endereco: "Juno y Ceres, La Paloma",
       pq: "Instituição local aberta o ano todo (09–00h): pizzas, minutas, peixes, massas caseiras e parrilla num salão familiar enorme. É o restaurante mais avaliado de La Paloma nas duas plataformas — e o mais dividido: o Google o aprova (4,3), o TripAdvisor é duro (3,8). Ticket sob consulta nesta coleta."
     },
