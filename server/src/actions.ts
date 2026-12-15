@@ -8674,15 +8674,52 @@ function listedOriginIn(segment: string): (AssistantOrigin & { cityNorm: string 
   return best;
 }
 
+// Palavras de pergunta/genéricas que nunca fazem parte de um nome de
+// cidade (texto normalizado, sem acento). Se o trecho capturado contém
+// uma delas, ele NÃO é origem — é pedaço da pergunta: em "destino de
+// praia bom para descansar", o "para" é de finalidade ("para
+// descansar"), não de rota, e o trecho "praia bom" não é cidade nenhuma
+// (bug do "João Bom", 15/12/2026: o trecho solto era geocodificado e
+// virava uma origem que o visitante nunca deu).
+const ASSISTANT_GENERIC_SEGMENT_WORDS = new Set([
+  "destino", "praia", "bom", "boa", "bons", "boas", "barato", "barata",
+  "perto", "longe", "descansar", "descanso", "viagem", "lugar", "hotel",
+  "pousada", "restaurante", "passeio", "quero", "procura", "sugestoes",
+  "sugestao", "recomendacao", "ferias", "fds", "semana",
+]);
+
+function assistantSegmentIsGeneric(seg: string): boolean {
+  return seg.split(/\s+/).some((w) => ASSISTANT_GENERIC_SEGMENT_WORDS.has(w));
+}
+
+interface AssistantOriginSegmentInfo {
+  seg: string;
+  kind: "saindo" | "rota";
+  // Na estrutura "de X para Y": o texto depois do "para" (o Y da rota).
+  yText: string | null;
+}
+
 // O trecho de origem quando a pergunta tem estrutura de rota: "saindo
 // de X ..." ou "de X para ...". É ele que manda na origem — nunca o
 // casamento mais longo: em "de Fortaleza para Buenos Aires", Buenos
 // Aires também é origem listada, mas na frase ela é o DESTINO.
+// Trecho com palavra genérica/de pergunta é descartado (não é cidade):
+// o portão vale para os dois padrões, e um "saindo de" genérico não
+// impede tentar o "de X para Y" da mesma frase.
+function assistantOriginSegmentInfo(t: string): AssistantOriginSegmentInfo | null {
+  const ma = /(?:saindo de|partindo de)\s+([a-z0-9 ]+?)(?:\s+(?:para|pra|pro)\s+|$)/.exec(t);
+  const a = ma?.[1]?.trim();
+  if (a && !assistantSegmentIsGeneric(a)) return { seg: a, kind: "saindo", yText: null };
+  const mb = /(?:^|\s)de\s+([a-z0-9 ]+?)\s+(?:para|pra|pro)\s+/.exec(t);
+  const b = mb?.[1]?.trim();
+  if (b && !assistantSegmentIsGeneric(b)) {
+    return { seg: b, kind: "rota", yText: mb ? t.slice(mb.index + mb[0].length).trim() : null };
+  }
+  return null;
+}
+
 function assistantOriginSegment(t: string): string | null {
-  const a = /(?:saindo de|partindo de)\s+([a-z0-9 ]+?)(?:\s+(?:para|pra|pro)\s+|$)/.exec(t)?.[1]?.trim();
-  if (a) return a;
-  const b = /(?:^|\s)de\s+([a-z0-9 ]+?)\s+(?:para|pra|pro)\s+/.exec(t)?.[1]?.trim();
-  return b ?? null;
+  return assistantOriginSegmentInfo(t)?.seg ?? null;
 }
 
 // Rota síncrona da pergunta: resolve origem (trecho de rota > origem
@@ -8730,8 +8767,9 @@ function assistantSyncRoute(
 
 // Origem completa da avaliação: a síncrona (trecho/listada) > outro
 // destino do catálogo citado (cidade que é destino mas não origem
-// listada) > geocodificação do trecho de rota (a mesma resolução de
-// texto livre da pesquisa).
+// listada) > geocodificação do trecho de rota — esta última SÓ com
+// estrutura de rota explícita (ver o portão dentro da função); sem
+// origem resolvida, retorna null e quem chamou pede a origem.
 async function assistantOrigin(
   data: AssistantData,
   t: string,
@@ -8744,14 +8782,24 @@ async function assistantOrigin(
     const d = data.dests.find((x) => x.id === m.destId);
     if (d) return { origin: { id: null, lat: d.lat, lon: d.lon }, label: d.nome };
   }
-  const seg = assistantOriginSegment(t);
-  if (seg && seg.length >= 3 && !isHereExpression(seg)) {
-    const found = await nominatimSearch(seg).catch(() => null);
-    if (found) {
-      return {
-        origin: { id: null, lat: found.lat, lon: found.lon },
-        label: found.label.split(",").slice(0, 2).join(","),
-      };
+  const segInfo = assistantOriginSegmentInfo(t);
+  if (segInfo && segInfo.seg.length >= 3 && !isHereExpression(segInfo.seg)) {
+    // Geocodificar texto livre SÓ com estrutura de rota explícita:
+    // "saindo de/partindo de X", ou "de X para Y" em que Y resolveu
+    // para um destino do catálogo (rota de verdade). Fora disso, um
+    // trecho solto da frase NÃO vira origem — sem origem resolvida,
+    // retorna null e os ramos chamadores pedem a cidade de origem.
+    const rotaExplicita =
+      segInfo.kind === "saindo" ||
+      (segInfo.yText !== null && matchDestination(segInfo.yText, data.dests) !== null);
+    if (rotaExplicita) {
+      const found = await nominatimSearch(segInfo.seg).catch(() => null);
+      if (found) {
+        return {
+          origin: { id: null, lat: found.lat, lon: found.lon },
+          label: found.label.split(",").slice(0, 2).join(","),
+        };
+      }
     }
   }
   return null;
