@@ -3571,6 +3571,9 @@ export const SEED: SeedData = {
   "jpa|Combo Picãozinho + pôr do sol no Jacaré": [
    { "kind": "foto", "asset": "por-do-sol-jacare.jpg", "credito": "Ruy Carvalho — CC BY-SA 3.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:P%C3%B4r_do_Sol_Praia_do_Jacar%C3%A9_-_PB.jpg", "alt": "Pôr do sol na Praia do Jacaré, com o píer e barcos no rio Paraíba" }
   ],
+  "jpa|Pôr do sol do Jacaré da margem — Parque Turístico do Jacaré e feirinha (grátis)": [
+   { "kind": "foto", "asset": "por-do-sol-jacare.jpg", "credito": "Ruy Carvalho — CC BY-SA 3.0", "fonte": "Wikimedia Commons", "fonteUrl": "https://commons.wikimedia.org/wiki/File:P%C3%B4r_do_Sol_Praia_do_Jacar%C3%A9_-_PB.jpg", "alt": "Pôr do sol na Praia do Jacaré, com o píer e barcos no rio Paraíba" }
+  ],
   "mar|Catamarã + mergulho livre nos Parrachos de Maracajaú": [
    { "kind": "foto", "asset": "parrachos-maracajau.jpg", "credito": "Parrachos Praia Clube (foto oficial da operadora)", "fonte": "Blog oficial Parrachos", "fonteUrl": "https://blog.parrachos.com.br/maracajau/", "alt": "Catamarãs ancorados nos parrachos de Maracajaú, sobre os recifes" }
   ],
