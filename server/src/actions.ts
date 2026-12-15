@@ -3797,6 +3797,7 @@ const AM_DEST_IDS = ["man", "pfg", "nai", "pin", "ita", "tef", "sgc"] as const;
 const RNSUL_DEST_IDS = ["baia-formosa", "barra-do-cunhau"] as const;
 const AR_DEST_IDS = ["brc", "vla", "ush", "ecf", "mdz", "cba", "sla", "igr", "elc", "pmy"] as const;
 const UY_DEST_IDS = ["mvd", "pdp", "jin", "col", "carm", "cpo", "pdd", "lpa", "pira", "day"] as const;
+const MOS_ICA_DEST_IDS = ["mos", "ica"] as const;
 
 // Câmbio do ROTEIRO — REGRA DA COTAÇÃO DO DIA (decisão expressa de
 // Adelci, 14/12/2026): o custo do dia e o total do roteiro refletem os
@@ -7037,6 +7038,36 @@ async function loadUruguay(db: Db): Promise<{
   return { loaded: true, destinations: UY_DEST_IDS.length, ...counts };
 }
 
+// Mossoró (RN) + Icapuí (CE) load (15/12/2026): two NEW destinations
+// (mos/ica), collected in dados_rn/base_mossoro.md and
+// dados_ce/base_icapi.md and approved by Adelci on 15/12/2026. Same
+// INSERT-ONLY mechanics as Argentina/Uruguay — the generic inserter
+// reads the merged SEED by destination id, creates the destination
+// rows when absent and dedupes fichas by (destId, normalized name).
+// Anchors: Hotel Thermas (direct HBook channel read on the official
+// site) and Hotel Casa do Mar (Omnibees engine read in the
+// collection; the visual confirmation of the "Reservar" href on the
+// official site is still pending — see ICA_PENDENCIAS — and the
+// recording was expressly authorized by Adelci on 15/12/2026). No
+// house in this load carries the partnership factor (Bugaendrus
+// only). Guarded by the "mossoro_icapui_v1" settings marker.
+async function loadMossoroIcapuiV1(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "mossoro_icapui_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const counts = await insertArgentinaDestinations(db, MOS_ICA_DEST_IDS);
+  await setSetting(db, "mossoro_icapui_v1", new Date().toISOString());
+  return { loaded: true, destinations: MOS_ICA_DEST_IDS.length, ...counts };
+}
+
 interface PlacesPrediction {
   text?: { text?: string };
   structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
@@ -8718,31 +8749,57 @@ function assistantOriginSegmentInfo(t: string): AssistantOriginSegmentInfo | nul
   return null;
 }
 
-function assistantOriginSegment(t: string): string | null {
-  return assistantOriginSegmentInfo(t)?.seg ?? null;
-}
-
 // Rota síncrona da pergunta: resolve origem (trecho de rota > origem
 // listada no texto) e o destino-alvo (casado DEPOIS de tirar a origem
 // do caminho — "sao paulo → noronha" = destino Noronha, não São Paulo).
+// O destino casado na FRASE INTEIRA só aceita casamento difuso (tier 0,
+// tolerância a grafia) quando há estrutura de rota explícita ("de X
+// para Y" / "saindo de X ..."): sem ela, palavra comum da pergunta
+// parecida com apelido de destino viraria "o destino" inventado —
+// "uma cidadezinha chamada Praia Bom" casava "chamada"~"chapada"
+// (distância 1) e a pergunta ganhava a Chapada dos Veadeiros como
+// destino (resíduo do bug do "João Bom", 15/12/2026). Sem rota
+// explícita, destino citado tem de casar exato (tier >= 1); com rota,
+// "de Fortaleza para Buenos Aire" segue tolerando a grafia. O
+// matchDestination compartilhado com a pesquisa não muda: lá o texto é
+// o campo de destino, onde a tolerância é desejada.
+//
+// Cidade que é destino E origem listada citada sozinha ("Quanto custa
+// ir para Buenos Aires?") é o DESTINO da pergunta — a origem listada
+// casada na mesma menção não vale como origem, senão a assistente
+// calcularia Buenos Aires→Buenos Aires (ou, com o guarda antigo,
+// apagaria o destino e responderia "não encontrei"). Nesse caso
+// originSameAsDest=true: os ramos de custo/motivos descartam essa
+// origem e pedem a cidade de onde a pessoa sai; o ramo de sugestão,
+// onde não há destino-alvo, segue usando a cidade como origem. Com
+// estrutura de rota explícita declarando os dois lados ("de Buenos
+// Aires para Buenos Aires", "Buenos Aires saindo de Buenos Aires") o
+// comportamento atual fica: a pessoa declarou origem e destino.
+// Menção de residência ("moro em Natal, quanto custa Buenos Aire?")
+// continua sendo só origem: ela não vira o destino quando o destino
+// de verdade não casou.
 function assistantSyncRoute(
   data: AssistantData,
   t: string,
-): { dest: DestData | null; origin: AssistantOrigin | null } {
+): { dest: DestData | null; origin: AssistantOrigin | null; originSameAsDest: boolean } {
   let origin: AssistantOrigin | null = null;
   let strip: string | null = null;
-  const seg = assistantOriginSegment(t);
+  let originFromSegment = false;
+  const segInfo = assistantOriginSegmentInfo(t);
+  const seg = segInfo?.seg ?? null;
   if (seg) {
     const lo = listedOriginIn(seg);
     if (lo) {
       origin = { origin: lo.origin, label: lo.label };
       strip = lo.cityNorm;
+      originFromSegment = true;
     } else {
       const m = matchDestination(seg, data.dests);
       const d = m ? data.dests.find((x) => x.id === m.destId) : undefined;
       if (d) {
         origin = { origin: { id: null, lat: d.lat, lon: d.lon }, label: d.nome };
         strip = norm(d.nome.split(" (")[0] ?? d.nome);
+        originFromSegment = true;
       }
     }
   }
@@ -8753,16 +8810,35 @@ function assistantSyncRoute(
       strip = lo.cityNorm;
     }
   }
+  const destFrom = (text: string): DestData | null => {
+    const m = matchDestination(text, data.dests);
+    if (!m) return null;
+    if (!segInfo && m.tier < 1) return null;
+    return data.dests.find((d) => d.id === m.destId) ?? null;
+  };
   let dest: DestData | null = null;
-  if (strip) {
-    const m = matchDestination(t.replace(strip, " "), data.dests);
-    if (m) dest = data.dests.find((d) => d.id === m.destId) ?? null;
-  }
+  // Destino casado já sem a menção da origem: é outra menção (outro
+  // destino, ou a mesma cidade citada de novo como destino) — os dois
+  // lados foram declarados e nada muda.
+  if (strip) dest = destFrom(t.replace(strip, " "));
+  let originSameAsDest = false;
   if (!dest) {
-    const m = matchDestination(t, data.dests);
-    if (m) dest = data.dests.find((d) => d.id === m.destId) ?? null;
+    dest = destFrom(t);
+    if (dest && strip && norm(dest.nome.split(" (")[0] ?? dest.nome) === strip) {
+      // Na frase inteira, a única menção é a própria cidade resolvida
+      // como origem listada. Se ela veio do trecho de rota ("quanto
+      // custa saindo de Buenos Aires?") ou de residência ("moro em
+      // Natal..."), a menção é só origem e não vira destino. Sem
+      // rota explícita nem residência, ela é o destino citado
+      // sozinho: o destino fica e quem cai é a origem inventada.
+      const residence = new RegExp(
+        `\\b(?:moro|vivo|resido|estou|sou)\\s+(?:em|de)\\s+${strip.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
+      ).test(t);
+      if (originFromSegment || residence) dest = null;
+      else originSameAsDest = true;
+    }
   }
-  return { dest, origin };
+  return { dest, origin, originSameAsDest };
 }
 
 // Origem completa da avaliação: a síncrona (trecho/listada) > outro
@@ -8777,10 +8853,27 @@ async function assistantOrigin(
   targetDest: DestData | null,
 ): Promise<AssistantOrigin | null> {
   if (syncOrigin) return syncOrigin;
+  // Destino do catálogo citado na frase como origem: só casamento EXATO
+  // (tier >= 1). Casamento só difuso sobre a frase inteira não vira
+  // origem — palavra comum da pergunta parecida com apelido de destino
+  // inventava a origem ("...uma cidadezinha chamada Praia Bom" →
+  // "chamada"~"chapada" → sugestões "saindo de Chapada dos Veadeiros";
+  // resíduo do bug do "João Bom", 15/12/2026). Cidade-destino citada
+  // exatamente ("moro em Pipa") segue valendo como origem.
   const m = matchDestination(t, data.dests);
-  if (m && m.destId !== targetDest?.id) {
+  if (m && m.tier >= 1 && m.destId !== targetDest?.id) {
     const d = data.dests.find((x) => x.id === m.destId);
-    if (d) return { origin: { id: null, lat: d.lat, lon: d.lon }, label: d.nome };
+    // A própria cidade do destino-alvo não volta como origem por este
+    // caminho (ids de origem/destino nem sempre coincidem: gru/sao,
+    // bueo/bue) — origem igual ao destino só vale com rota explícita,
+    // que chega pelo syncOrigin ou pela geocodificação abaixo.
+    if (
+      d &&
+      (!targetDest ||
+        norm(d.nome.split(" (")[0] ?? d.nome) !== norm(targetDest.nome.split(" (")[0] ?? targetDest.nome))
+    ) {
+      return { origin: { id: null, lat: d.lat, lon: d.lon }, label: d.nome };
+    }
   }
   const segInfo = assistantOriginSegmentInfo(t);
   if (segInfo && segInfo.seg.length >= 3 && !isHereExpression(segInfo.seg)) {
@@ -9069,8 +9162,9 @@ function assistantWhyNoOriginReply(d: DestData): string {
     `${d.nome} — Nota do Mercado: ${d.nota !== null ? fmtNota1(d.nota) : "em coleta"} · Nota do Destino${voc ? ` (na vocação dele, ${motivationShort(voc.id)})` : ""}: ${notaDestino !== null ? fmtNota1(notaDestino) : "em coleta"}.`,
   );
   lines.push(ASSISTANT_NOTE_DESTINO);
+  const exemploOrigem = norm(d.nome.split(" (")[0] ?? d.nome) === "natal" ? "Fortaleza" : "Natal";
   lines.push(
-    "A Nota da Viagem e os motivos completos dependem de onde você sai e de quantos dias fica — me diga a origem (por exemplo: “de Natal”) que eu mostro as três notas e todos os motivos desta rota.",
+    `A Nota da Viagem e os motivos completos dependem de onde você sai e de quantos dias fica — me diga a origem (por exemplo: “de ${exemploOrigem}”) que eu mostro as três notas e todos os motivos desta rota.`,
   );
   return lines.join("\n");
 }
@@ -9233,12 +9327,16 @@ export async function assistantAnswer(
     return { kind: "contato", reply: assistantContactReply(data, hit, dest) };
   }
 
-  const { dest, origin: syncOrigin } = assistantSyncRoute(data, t);
+  const { dest, origin: syncOrigin, originSameAsDest } = assistantSyncRoute(data, t);
+  // Destino que também é origem listada citado sozinho: a origem
+  // casada na mesma menção não vale para custo/motivos (pedir a
+  // cidade de onde a pessoa sai); na sugestão ela segue valendo.
+  const syncOriginForDest = originSameAsDest ? null : syncOrigin;
 
   // 5) Por que a nota / motivos de um destino.
   if (ASSISTANT_RX.porqueNota.test(t) && /(nota|selo)/.test(t)) {
     if (dest) {
-      const org = await assistantOrigin(data, t, syncOrigin, dest);
+      const org = await assistantOrigin(data, t, syncOriginForDest, dest);
       if (org) {
         const ev = assistantEvaluate(data, dest, org.origin, p);
         return { kind: "motivos", reply: assistantWhyReply(ev, org.label, p) };
@@ -9272,11 +9370,12 @@ export async function assistantAnswer(
 
   // 7) Quanto custa — precisa de destino e origem reais da base.
   if (ASSISTANT_RX.custo.test(t) && dest) {
-    const org = await assistantOrigin(data, t, syncOrigin, dest);
+    const org = await assistantOrigin(data, t, syncOriginForDest, dest);
     if (!org) {
+      const exemploOrigem = norm(dest.nome.split(" (")[0] ?? dest.nome) === "natal" ? "Fortaleza" : "Natal";
       return {
         kind: "custo",
-        reply: `Para calcular ${dest.nome}, preciso saber de onde você sai. Me diga a cidade de origem (por exemplo: “de Natal para ${dest.nome}”) que eu monto a conta com as parcelas e as três notas.`,
+        reply: `Para calcular ${dest.nome}, preciso saber de onde você sai. Me diga a cidade de origem (por exemplo: “de ${exemploOrigem} para ${dest.nome}”) que eu monto a conta com as parcelas e as três notas.`,
       };
     }
     const ev = assistantEvaluate(data, dest, org.origin, p);
@@ -9289,8 +9388,11 @@ export async function assistantAnswer(
     };
   }
 
-  // 8) Sugestão de destino por vocação.
-  if (p.motivation && (ASSISTANT_RX.sugestao.test(t) || ASSISTANT_RX.custo.test(t) || !dest)) {
+  // 8) Sugestão de destino por vocação. Sem destino-alvo, a cidade
+  // citada sozinha segue sendo a origem (originSameAsDest não muda
+  // este ramo — só mantém a porta aberta como quando o destino
+  // casado na menção da origem era descartado).
+  if (p.motivation && (ASSISTANT_RX.sugestao.test(t) || ASSISTANT_RX.custo.test(t) || !dest || originSameAsDest)) {
     const org = await assistantOrigin(data, t, syncOrigin, null);
     if (!org) {
       return {
@@ -9397,6 +9499,11 @@ export const Actions = {
         await loadRnLitoralSul(db);
         await loadArgentina(db);
         await loadUruguay(db);
+        // Mossoró (RN) + Icapuí (CE), destinos novos de 15/12/2026:
+        // insere os 2 destinos e as fichas das bases aprovadas por
+        // Adelci (9+10 hospedagens, 10+9 restaurantes, 9+8 passeios).
+        // INSERT-only, guardado pelo marcador mossoro_icapui_v1.
+        await loadMossoroIcapuiV1(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -9675,6 +9782,11 @@ export const Actions = {
       // (14/12/2026): on a fresh seed the rows just inserted already
       // carry the collected hours, so this only records its marker.
       await backfillHorariosV1(db);
+      // Same Mossoró + Icapuí load as the existing-db branch
+      // (15/12/2026): on a fresh seed the two destinations and their
+      // fichas were just inserted from the merged SEED, so the loader
+      // dedupe-skips everything and only records its marker.
+      await loadMossoroIcapuiV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
