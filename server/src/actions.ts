@@ -51,6 +51,7 @@ import { UY_PENDENCIAS } from "./seed-uy";
 import { BUE_ESTABLISHMENTS, BUE_HOTELS, BUE_MENUS, BUE_PENDENCIAS, BUE_TOURS } from "./seed-bue";
 import { NAT_PASSEIOS_TOURS } from "./seed-nat-passeios";
 import { JPA_JACARE_MARGEM_TOURS } from "./seed-jpa-jacare-margem";
+import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2706,6 +2707,46 @@ async function applySeedMedia(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "media_seed_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
+// Fotos verificadas — onda 1 (16/12/2026): aplica as galerias coletadas
+// (seed-fotos-onda1.ts: 23 casas da fila "Casa em destaque" + hospedagens,
+// passeios e restaurantes do RN e dos destinos da fila) nas fichas que
+// ainda estão sem mídia. Fill-only, como o applySeedMedia: edição do
+// proprietário (inclusive limpar uma galeria) nunca é sobrescrita.
+// Guardada pelo marcador "fotos_onda1_v1". Os registros são lidos do
+// módulo da onda, NÃO do SEED.*Media, de propósito: o marcador
+// media_seed_v1 já rodou em produção, então uma onda nova de mídia
+// precisa da própria passagem — no banco fresco, o merge do seed.ts já
+// leva as mesmas fotos nas linhas recém-inseridas e esta passagem
+// encontra a mídia no lugar, só registrando o marcador.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda1V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda1_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA1_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA1_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA1_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda1_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -10409,6 +10450,11 @@ export const Actions = {
         // the same reason as the Argentina correction above.
         await fixCanelaIds(db);
         await applySeedMedia(db);
+        // Fotos verificadas — onda 1 (16/12/2026): galerias das 23 casas
+        // da fila + RN e destinos da fila (hospedagens, passeios e
+        // restaurantes), fill-only onde a ficha está sem mídia. Guardada
+        // pelo marcador fotos_onda1_v1.
+        await applyFotosOnda1V1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -10616,6 +10662,11 @@ export const Actions = {
       // fit.trabalho from the seed files, so the pass finds every value
       // in place and only records its marker.
       await applyTrabalhoFitsV1(db);
+      // Same verified-photos wave-1 pass as the existing-db branch
+      // (16/12/2026): on a fresh seed the rows just inserted already
+      // carry the collected galleries from the merged SEED media, so
+      // the pass finds the media in place and only records its marker.
+      await applyFotosOnda1V1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
