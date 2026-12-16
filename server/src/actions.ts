@@ -13043,9 +13043,21 @@ export const Actions = {
       profile: z.string().min(1).max(20),
       pinHotelId: z.number().int().nullable(),
     }),
-    response: z.object({ hotels: z.array(hotelSchema) }),
+    // destMedia/destName (16/12/2026): a ficha da casa mostra, separada e
+    // rotulada ("O destino"), a galeria de fotos do destino da casa —
+    // pedido do proprietário: o visitante "viaja pelas fotos" do lugar
+    // mesmo quando a casa ainda não tem fotos próprias coletadas. Só vai
+    // o que a ficha do destino já tem de mídia verificada; destino sem
+    // galeria devolve a lista vazia e a faixa não aparece no cliente.
+    response: z.object({
+      hotels: z.array(hotelSchema),
+      destName: z.string().nullable(),
+      destMedia: mediaSchema,
+    }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const destRows = await db.select().from(schema.destinations).where(eq(schema.destinations.id, args.destId));
+      const dest = destRows[0];
       const rows = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, args.destId));
       const hotels = rows
         .map((h) => {
@@ -13086,7 +13098,11 @@ export const Actions = {
           if (pinned) hotels.unshift(pinned);
         }
       }
-      return { hotels };
+      return {
+        hotels,
+        destName: dest?.name ?? null,
+        destMedia: dest ? parseMedia(dest.mediaJson) : [],
+      };
     },
   }),
 
