@@ -658,6 +658,35 @@ function catalogDestSuggestions(
   return ranked.slice(0, 5).map(({ base, detail }) => ({ label: base, detail }));
 }
 
+// Sugestões de ORIGEM ao digitar (16/12/2026): a caixa "Digitar outra
+// cidade" não mostrava sugestão nenhuma — quem digitava "Touros" não
+// via "Touros (RN)" para escolher, embora a origem já estivesse no
+// catálogo inteiro. Mesma régua de casamento da caixa de destino
+// (exato > começo > começo de palavra > trecho), sobre a lista de
+// origens; tocar numa sugestão escolhe a origem da lista, com as
+// coordenadas dela — sem geocodificar texto livre. Cidade fora do
+// catálogo continua valendo como texto livre, como antes.
+function originSuggestions(
+  origins: { id: string; nome: string }[],
+  text: string,
+): { id: string; nome: string }[] {
+  const q = normNameText(text);
+  if (q.length < 2) return [];
+  const ranked: { id: string; nome: string; rank: number }[] = [];
+  for (const o of origins) {
+    const nb = normNameText(destBaseName(o.nome));
+    let rank = -1;
+    if (nb === q) rank = 0;
+    else if (nb.startsWith(q)) rank = 1;
+    else if (nb.split(" ").some((w) => w.startsWith(q))) rank = 2;
+    else if (nb.includes(q)) rank = 3;
+    if (rank < 0) continue;
+    ranked.push({ id: o.id, nome: o.nome, rank });
+  }
+  ranked.sort((a, b) => a.rank - b.rank || a.nome.localeCompare(b.nome, "pt-BR"));
+  return ranked.slice(0, 6).map(({ id, nome }) => ({ id, nome }));
+}
+
 // Agrupamento do catálogo cru (tela inicial, sem busca — painel "Explore
 // outros destinos" antes da pesquisa): a MESMA regra de destinationGroup
 // para o Brasil (prefixo do micro via STATE_GROUP_LABELS; fallbacks:
@@ -739,6 +768,8 @@ function SearchSection({
   const [originMode, setOriginMode] = useState<"listed" | "gps" | "text">("listed");
   const [originId, setOriginId] = useState("for");
   const [originText, setOriginText] = useState("");
+  const [originSuggestOpen, setOriginSuggestOpen] = useState(false);
+  const typedOriginSuggestions = originSuggestions(origins, originText);
   const [gps, setGps] = useState<GpsState | null>(null);
   const [gpsMsg, setGpsMsg] = useState<string | null>(null);
   // One destination box, two modes: "regiao" (only knows the state/region)
@@ -1435,16 +1466,48 @@ function SearchSection({
             label="Cidade de origem (qualquer cidade, inclusive no exterior)"
             hint="Não precisa digitar o endereço onde você está: escreva “onde eu estou” ou “minha localização” que usamos a sua posição atual."
           >
-            <input
-              {...FIELDS.searchTrip.originLabel}
-              className={inputCls}
-              placeholder="Ex.: Nova York, Lisboa, Natal — ou “onde eu estou”"
-              value={originText}
-              onChange={(e) => {
-                setOriginText(e.target.value);
-                if (isHereExpression(e.target.value)) locate();
-              }}
-            />
+            <span className="relative block">
+              <input
+                {...FIELDS.searchTrip.originLabel}
+                className={inputCls}
+                placeholder="Ex.: Touros, Nova York, Lisboa — ou “onde eu estou”"
+                value={originText}
+                onChange={(e) => {
+                  setOriginText(e.target.value);
+                  setOriginSuggestOpen(true);
+                  if (isHereExpression(e.target.value)) locate();
+                }}
+                onFocus={() => setOriginSuggestOpen(true)}
+                onBlur={() => window.setTimeout(() => setOriginSuggestOpen(false), 180)}
+                aria-label="Cidade de origem — digite e escolha na lista, ou escreva qualquer cidade"
+                aria-expanded={originSuggestOpen && typedOriginSuggestions.length > 0}
+                autoComplete="off"
+              />
+              {originSuggestOpen && typedOriginSuggestions.length > 0 && (
+                <span className="absolute inset-x-0 top-full z-20 mt-1 block overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)] shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
+                  {typedOriginSuggestions.map((sg) => (
+                    <button
+                      key={sg.id}
+                      type="button"
+                      className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-2)]"
+                      aria-label={`Sair de ${sg.nome}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setOriginId(sg.id);
+                        setOriginText(sg.nome);
+                        setOriginMode("listed");
+                        setOriginSuggestOpen(false);
+                      }}
+                    >
+                      <span className="font-medium">{destBaseName(sg.nome)}</span>
+                      {sg.nome.match(/\(([^()]*)\)\s*$/)?.[1] ? (
+                        <span className="text-[var(--dim)]"> · {sg.nome.match(/\(([^()]*)\)\s*$/)?.[1]}</span>
+                      ) : null}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </span>
           </Field>
         )}
         {originMode === "gps" && (
