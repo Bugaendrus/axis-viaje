@@ -460,6 +460,56 @@ export function matchDestination(
   return best;
 }
 
+/**
+ * Every origin the search can offer: the curated city list (SEED.origins)
+ * PLUS every catalog destination (16/12/2026, owner's report: "digitei
+ * Touros na origem e ele não está indexado, não mostra pra escolher
+ * Touros (RN)"). SEED.origins is a hand-kept set of 18 hub cities, so a
+ * catalog destination that is not also a hub — Touros, São Miguel do
+ * Gostoso, Jericoacoara, most of the 239 — could never be picked as an
+ * origin, even though the catalog sells trips TO it and the traveler's
+ * home is very often one of those places. Destinations enter with their
+ * own name/coordinates; a destination whose city the curated list
+ * already covers — under the same id ("nat"), another id ("gru" for
+ * São Paulo, "bueo" for Buenos Aires) or a slightly different label —
+ * is skipped, so the curated entry stays the origin of record. The one
+ * exception is an id COLLISION with a DIFFERENT city: in SEED.origins
+ * "par" is Paris and "lon" is Londres, while in the catalog "par" is
+ * Paraty (RJ) and "lon" is Londrina (PR) — those destinations enter
+ * with a "dest-" prefixed origin id and resolve by their own
+ * coordinates (see the origin resolution in searchTrip), never as the
+ * other city.
+ */
+function catalogOrigins(
+  dests: { id: string; nome: string; lat: number; lon: number }[],
+): { id: string; nome: string; lat: number; lon: number }[] {
+  const baseOf = (nome: string): string => norm(nome.replace(/\s*\([^)]*\)\s*/g, " "));
+  const curated = Object.entries(SEED.origins).map(([id, o]) => ({ id, nome: o.nome, lat: o.lat, lon: o.lon }));
+  const out = [...curated];
+  const nomes = new Set(curated.map((o) => norm(o.nome)));
+  const curatedBases = new Set(curated.map((o) => baseOf(o.nome)));
+  for (const d of dests) {
+    const nomeN = norm(d.nome);
+    if (nomes.has(nomeN)) continue;
+    const curatedSameId = SEED.origins[d.id];
+    if (curatedSameId) {
+      if (baseOf(curatedSameId.nome) === baseOf(d.nome)) continue;
+      out.push({ id: `dest-${d.id}`, nome: d.nome, lat: d.lat, lon: d.lon });
+      nomes.add(nomeN);
+      continue;
+    }
+    if (curatedBases.has(baseOf(d.nome))) continue;
+    out.push({ id: d.id, nome: d.nome, lat: d.lat, lon: d.lon });
+    nomes.add(nomeN);
+  }
+  return out;
+}
+
+/** Destination id behind an origin id (plain, or "dest-"-prefixed on an id collision). */
+function destIdOfOriginId(originId: string): string {
+  return originId.startsWith("dest-") ? originId.slice("dest-".length) : originId;
+}
+
 /** State/region label that contains a microregion (for "other options" scope). */
 function regionLabelForMicro(micro: string): string {
   const scope = REGION_SCOPES.find((r) => r.micros.includes(micro) && r.micros.length > 1);
@@ -11546,7 +11596,7 @@ export const Actions = {
       const itemCounts = await itemCountsByDest(db);
       const ownerHash = await getSetting(db, "owner_hash");
       return {
-        origins: Object.entries(SEED.origins).map(([id, o]) => ({ id, nome: o.nome, lat: o.lat, lon: o.lon })),
+        origins: catalogOrigins(dests),
         micros: Object.entries(SEED.microLabels).map(([id, label]) => ({
           id,
           label,
@@ -11811,9 +11861,27 @@ export const Actions = {
       let origin: { id: string | null; lat: number; lon: number } | null = null;
       let originUsed = args.originLabel;
       const listedOrigin = args.originId ? SEED.origins[args.originId] : undefined;
+      // A catalog DESTINATION picked as origin (16/12/2026): the origin
+      // list now includes every destination (see catalogOrigins), so an
+      // originId that is not a curated city resolves by the destination's
+      // own coordinates — "sair de Touros" starts from Touros itself,
+      // not from a geocoding guess of the label.
+      let destOrigin: DestData | null = null;
+      if (!listedOrigin && args.originId) {
+        const drow = (
+          await db
+            .select()
+            .from(schema.destinations)
+            .where(eq(schema.destinations.id, destIdOfOriginId(args.originId)))
+        )[0];
+        if (drow) destOrigin = destFromRow(drow);
+      }
       if (listedOrigin) {
         origin = { id: args.originId, lat: listedOrigin.lat, lon: listedOrigin.lon };
         originUsed = listedOrigin.nome;
+      } else if (destOrigin) {
+        origin = { id: args.originId, lat: destOrigin.lat, lon: destOrigin.lon };
+        originUsed = destOrigin.nome;
       } else if (args.originLat !== null && args.originLon !== null) {
         origin = { id: null, lat: args.originLat, lon: args.originLon };
       } else if (!isHereExpression(args.originLabel)) {
@@ -11999,9 +12067,22 @@ export const Actions = {
       // destination/region words and generic lodging words are removed
       // ("Pousada Bugaendrus em Touros" -> "bugaendrus"; "hotel em Pipa" ->
       // nothing left, so Pipa itself is the answer, not a random house).
+      // Só casamento EXATO (toda palavra do alias escrita na caixa,
+      // tier >= 1) consome palavras: um palpite difuso (tier 0) NÃO
+      // pode roubar palavras do nome de uma casa (16/12/2026, caso
+      // "Ilha do Vento"): o alias difuso "ilhabela" — casado só pelo
+      // prefixo "ilha" — consumia o token "ilha", a busca de casas
+      // rodava só com "vento", a Pousada Ilha do Vento perdia para
+      // casas com "vento" no nome/tipo e ainda falhava no guarda da
+      // palavra-chefe; no fim, Ilhabela (SP) vencia a busca pela
+      // pousada de São Miguel do Gostoso. Com o consumo só-exato, a
+      // caixa que nomeia a casa chega inteira à busca de casas — e o
+      // destino difuso continua valendo como palpite quando nenhuma
+      // casa é nomeada (a tolerância a grafia da caixa de destino
+      // não muda).
       const consumed = new Set<string>([
-        ...(destMatch?.aliasTokens ?? []),
-        ...(regionMatch?.aliasTokens ?? []),
+        ...(destMatch?.exact ? destMatch.aliasTokens : []),
+        ...(regionMatch?.exact ? regionMatch.aliasTokens : []),
       ]);
       const hotelTokens = typed.filter(
         (t) =>
@@ -12817,8 +12898,22 @@ export const Actions = {
       // coordenadas de GPS, ou texto geocodificado no servidor.
       let origin: { lat: number; lon: number } | null = null;
       const listedOrigin = args.originId ? SEED.origins[args.originId] : undefined;
+      // Como no searchTrip: originId de DESTINO do catálogo resolve
+      // pelas coordenadas do destino (16/12/2026).
+      let destOrigin: DestData | null = null;
+      if (!listedOrigin && args.originId) {
+        const drow = (
+          await db
+            .select()
+            .from(schema.destinations)
+            .where(eq(schema.destinations.id, destIdOfOriginId(args.originId)))
+        )[0];
+        if (drow) destOrigin = destFromRow(drow);
+      }
       if (listedOrigin) {
         origin = { lat: listedOrigin.lat, lon: listedOrigin.lon };
+      } else if (destOrigin) {
+        origin = { lat: destOrigin.lat, lon: destOrigin.lon };
       } else if (args.originLat !== null && args.originLon !== null) {
         origin = { lat: args.originLat, lon: args.originLon };
       } else if (!isHereExpression(args.originLabel)) {
