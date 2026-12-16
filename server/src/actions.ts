@@ -53,6 +53,7 @@ import { NAT_PASSEIOS_TOURS } from "./seed-nat-passeios";
 import { JPA_JACARE_MARGEM_TOURS } from "./seed-jpa-jacare-margem";
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
+import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2787,6 +2788,44 @@ async function applyFotosOnda2V1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_onda2_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
+// Fotos — onda 3 (16/12/2026): Instagram oficial como fonte de ÚLTIMO
+// RECURSO (direção do Adelci), só para fichas que seguiram sem foto nas
+// ondas 1–2 por não terem fonte gravável melhor — registros em
+// seed-fotos-onda3.ts (Île de Pipa e Casa de Taipa; a coleta dos demais
+// grupos foi interrompida por 429 do conector e fica para a continuação
+// desta onda). Fill-only, como as ondas 1–2. Guardada pelo marcador
+// "fotos_onda3_v1". ⚠️ As URLs são do CDN do Instagram e EXPIRAM: a
+// atualização mensal do catálogo precisa recapturá-las (a galeria do
+// cliente pula foto que falha ao carregar, sem mostrar imagem quebrada).
+// ---------------------------------------------------------------------------
+async function applyFotosOnda3V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda3_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA3_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA3_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA3_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda3_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -10499,6 +10538,10 @@ export const Actions = {
         // (não coletados, 5 casas da fila, pontos fracos), fill-only onde
         // a ficha está sem mídia. Guardada pelo marcador fotos_onda2_v1.
         await applyFotosOnda2V1(db);
+        // Fotos — onda 3 (16/12/2026): Instagram oficial como último
+        // recurso (Île de Pipa e Casa de Taipa), fill-only onde a ficha
+        // está sem mídia. Guardada pelo marcador fotos_onda3_v1.
+        await applyFotosOnda3V1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -10716,6 +10759,11 @@ export const Actions = {
       // carry the wave-2 galleries from the merged SEED media, so the
       // pass finds the media in place and only records its marker.
       await applyFotosOnda2V1(db);
+      // Same wave-3 pass as the existing-db branch (16/12/2026): on a
+      // fresh seed the rows just inserted already carry the wave-3
+      // Instagram galleries from the merged SEED media, so the pass
+      // finds the media in place and only records its marker.
+      await applyFotosOnda3V1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
