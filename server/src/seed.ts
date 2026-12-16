@@ -40,6 +40,7 @@ import { UY_DEST_MEDIA, UY_DESTINATIONS, UY_ESTABLISHMENTS, UY_HOTELS, UY_MENUS,
 import { MOS_DEST_MEDIA, MOS_DESTINATIONS, MOS_ESTABLISHMENTS, MOS_HOTELS, MOS_MENUS, MOS_TOURS } from "./seed-mos";
 import { ICA_DEST_MEDIA, ICA_DESTINATIONS, ICA_ESTABLISHMENTS, ICA_HOTELS, ICA_MENUS, ICA_TOURS } from "./seed-ica";
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
+import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4889,3 +4890,13 @@ export const ESTAB_COORDS: Record<string, { lat: number; lon: number }> = {
 Object.assign(SEED.hotelMedia, FOTOS_ONDA1_HOTEL_MEDIA);
 Object.assign(SEED.tourMedia, FOTOS_ONDA1_TOUR_MEDIA);
 Object.assign(SEED.estabMedia, FOTOS_ONDA1_ESTAB_MEDIA);
+
+// Fotos verificadas — onda 2 (16/12/2026, seed-fotos-onda2.ts): os 114
+// itens "não coletado" da onda 1, as 5 casas da fila que ficaram sem
+// foto e os pontos fracos (Maracajaú, Cunhaú, Touros, Jeri). Mesmo
+// desenho da onda 1: no banco fresco as linhas já nascem com a mídia;
+// no banco vivo, quem aplica é a passagem guardada applyFotosOnda2V1
+// (marcador "fotos_onda2_v1"), fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA2_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA2_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA2_ESTAB_MEDIA);
