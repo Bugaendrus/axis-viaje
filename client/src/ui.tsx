@@ -579,18 +579,45 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
   const fotos = media.filter((m) => m.kind === "foto" && mediaSrc(m));
   const videos = media.filter((m) => m.kind === "video" && mediaSrc(m));
   const [idx, setIdx] = useState(0);
+  // Lightbox (16/12/2026): tocar na foto abre a foto grande, com
+  // anterior/próxima, contador e o crédito/fonte da foto — o visitante
+  // "viaja pelas fotos" sem sair da ficha. Esc/setas do teclado também
+  // navegam; tocar fora da foto fecha.
+  const [box, setBox] = useState<number | null>(null);
+  useEffect(() => {
+    if (box === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBox(null);
+      else if (e.key === "ArrowRight" && fotos.length > 1) setBox((b) => (b === null ? b : (b + 1) % fotos.length));
+      else if (e.key === "ArrowLeft" && fotos.length > 1)
+        setBox((b) => (b === null ? b : (b - 1 + fotos.length) % fotos.length));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [box === null, fotos.length]); // eslint-disable-line react-hooks/exhaustive-deps
   if (fotos.length === 0 && videos.length === 0) return null;
   const current = fotos[Math.min(idx, fotos.length - 1)];
+  const boxFoto = box !== null ? fotos[Math.min(box, fotos.length - 1)] : undefined;
   return (
     <div className="mt-3">
       {current && (
-        <figure>
-          <img
-            src={mediaSrc(current) ?? ""}
-            alt={current.alt ?? `Foto real de ${title}`}
-            className="h-56 w-full rounded-[10px] object-cover sm:h-72"
-            loading="lazy"
-          />
+        <figure className="relative">
+          <button
+            type="button"
+            onClick={() => setBox(Math.min(idx, fotos.length - 1))}
+            aria-label={`Ampliar as fotos de ${title}`}
+            className="block w-full cursor-zoom-in"
+          >
+            <img
+              src={mediaSrc(current) ?? ""}
+              alt={current.alt ?? `Foto real de ${title}`}
+              className="h-56 w-full rounded-[10px] object-cover sm:h-72"
+              loading="lazy"
+            />
+          </button>
+          <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white">
+            Ampliar
+          </span>
           <figcaption className="mt-1.5 text-xs text-[var(--dim)]">
             {current.alt ? `${current.alt}. ` : ""}Foto: {current.credito} · Fonte:{" "}
             {current.fonteUrl ? (
@@ -649,6 +676,67 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
           </figure>
         );
       })}
+      {box !== null && boxFoto && (
+        <div
+          className="fixed inset-0 z-[90] flex flex-col bg-black/95"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Fotos de ${title}`}
+          onClick={() => setBox(null)}
+        >
+          <div className="flex items-center justify-between px-4 py-3 text-white">
+            <span className="text-sm font-semibold">
+              {Math.min(box, fotos.length - 1) + 1} / {fotos.length}
+            </span>
+            <span className="min-w-0 flex-1 truncate px-3 text-center text-sm text-white/70">{title}</span>
+            <button
+              type="button"
+              onClick={() => setBox(null)}
+              aria-label="Fechar as fotos"
+              className="rounded-full border border-white/40 px-3.5 py-1.5 text-sm font-semibold text-white"
+            >
+              Fechar ✕
+            </button>
+          </div>
+          <div className="relative flex min-h-0 flex-1 items-center justify-center px-2">
+            <img
+              src={mediaSrc(boxFoto) ?? ""}
+              alt={boxFoto.alt ?? `Foto real de ${title}`}
+              className="max-h-full max-w-full rounded-[8px] object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+            {fotos.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Foto anterior"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBox((b) => (b === null ? b : (b - 1 + fotos.length) % fotos.length));
+                  }}
+                  className="absolute left-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-2xl font-bold text-white"
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  aria-label="Próxima foto"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBox((b) => (b === null ? b : (b + 1) % fotos.length));
+                  }}
+                  className="absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-2xl font-bold text-white"
+                >
+                  ›
+                </button>
+              </>
+            )}
+          </div>
+          <p className="px-4 pb-5 pt-2 text-center text-xs text-white/75">
+            {boxFoto.alt ? `${boxFoto.alt}. ` : ""}Foto: {boxFoto.credito} · Fonte: {boxFoto.fonte}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
