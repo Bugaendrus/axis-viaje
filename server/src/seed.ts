@@ -39,6 +39,7 @@ import { AR_DEST_MEDIA, AR_DESTINATIONS, AR_ESTABLISHMENTS, AR_HOTELS, AR_MENUS,
 import { UY_DEST_MEDIA, UY_DESTINATIONS, UY_ESTABLISHMENTS, UY_HOTELS, UY_MENUS, UY_TOURS } from "./seed-uy";
 import { MOS_DEST_MEDIA, MOS_DESTINATIONS, MOS_ESTABLISHMENTS, MOS_HOTELS, MOS_MENUS, MOS_TOURS } from "./seed-mos";
 import { ICA_DEST_MEDIA, ICA_DESTINATIONS, ICA_ESTABLISHMENTS, ICA_HOTELS, ICA_MENUS, ICA_TOURS } from "./seed-ica";
+import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4878,3 +4879,13 @@ export const ESTAB_COORDS: Record<string, { lat: number; lon: number }> = {
   "tou|Restaurante da Pousada Bugaendrus": { lat: -5.217926, lon: -35.428712 },
   "tou|Restaurante Joais do Nordeste": { lat: -5.210708, lon: -35.442139 },
 };
+
+// Fotos verificadas — onda 1 (16/12/2026, seed-fotos-onda1.ts): galerias
+// coletadas das 23 casas da fila "Casa em destaque" e das hospedagens,
+// passeios e restaurantes do RN e dos destinos da fila. No banco fresco,
+// as linhas já nascem com a mídia (seedHotelRow/seedTourRow/seedEstabRow
+// leem SEED.*Media); no banco vivo, quem aplica é a passagem guardada
+// applyFotosOnda1V1 (marcador "fotos_onda1_v1"), fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA1_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA1_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA1_ESTAB_MEDIA);
