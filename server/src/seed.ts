@@ -42,6 +42,7 @@ import { ICA_DEST_MEDIA, ICA_DESTINATIONS, ICA_ESTABLISHMENTS, ICA_HOTELS, ICA_M
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
 import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
+import { FOTOS_ONDA4_ESTAB_MEDIA, FOTOS_ONDA4_HOTEL_MEDIA, FOTOS_ONDA4_TOUR_MEDIA } from "./seed-fotos-onda4";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4911,3 +4912,13 @@ Object.assign(SEED.estabMedia, FOTOS_ONDA2_ESTAB_MEDIA);
 Object.assign(SEED.hotelMedia, FOTOS_ONDA3_HOTEL_MEDIA);
 Object.assign(SEED.tourMedia, FOTOS_ONDA3_TOUR_MEDIA);
 Object.assign(SEED.estabMedia, FOTOS_ONDA3_ESTAB_MEDIA);
+
+// Fotos — onda 4 (16/12/2026, seed-fotos-onda4.ts): Nordeste restante
+// (CE, BA, PE, AL, SE, PB, PI e MA — 46 destinos), de site oficial e
+// Wikimedia Commons com licença livre, toda URL reverificada na
+// consolidação. Mesmo desenho: no banco fresco as linhas já nascem com
+// a mídia; no banco vivo, quem aplica é a passagem guardada
+// applyFotosOnda4V1 (marcador "fotos_onda4_v1"), fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA4_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA4_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA4_ESTAB_MEDIA);
