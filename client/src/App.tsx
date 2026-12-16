@@ -34,6 +34,7 @@ type Client,
 type GoNow,
 type GuestId,
 type Hotel,
+type MediaItem,
 type PlaceHerePlace,
 type TripResult,
 } from "./ui";
@@ -2061,7 +2062,7 @@ function SearchSection({
             <div className="mt-6">
               <h3 className="font-display mb-3 text-xl font-semibold">A casa que você procurou</h3>
               {showPinnedEarly && pinnedHotel ? (
-                <HotelCard hotel={pinnedHotel} token={token} pinned />
+                <HotelCard hotel={pinnedHotel} token={token} pinned destMedia={hotels.data?.destMedia} destName={hotels.data?.destName} />
               ) : (
                 <p className="text-sm text-[var(--dim)]">
                   {hotels.isPending
@@ -2238,7 +2239,7 @@ function SearchSection({
             )}
             <div className="space-y-4">
               {lequeHotels.map((h) => (
-                <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
+                <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} destMedia={hotels.data?.destMedia} destName={hotels.data?.destName} />
               ))}
             </div>
             {hotels.data && hotels.data.hotels.length === 0 && (
@@ -3297,7 +3298,7 @@ function CityPage({
             )}
             <div className="space-y-4">
               {visibleHotels.map((h) => (
-                <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} />
+                <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} destMedia={hotels.data?.destMedia} destName={hotels.data?.destName} />
               ))}
             </div>
             {hotels.data && hotelList.length > 0 && visibleHotels.length === 0 && (
@@ -3457,7 +3458,23 @@ function MoreOptionsRequest({
 // ---------------------------------------------------------------------------
 // Hotel card with direct-booking contact registration.
 
-function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | null; pinned: boolean }) {
+function HotelCard({
+  hotel,
+  token,
+  pinned,
+  destMedia,
+  destName,
+}: {
+  hotel: Hotel;
+  token: string | null;
+  pinned: boolean;
+  // Galeria do DESTINO da casa (vem do listHotels, 16/12/2026): a ficha
+  // mostra as fotos do destino numa faixa separada e rotulada "O
+  // destino", sem misturar com as fotos da casa. Sem galeria no destino,
+  // a faixa não aparece.
+  destMedia?: MediaItem[];
+  destName?: string | null;
+}) {
   const [checkin, setCheckin] = useState("");
   const [checkout, setCheckout] = useState("");
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
@@ -3516,6 +3533,7 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
   const bandLabel = hotel.band === 0 ? "Econômica" : hotel.band === 1 ? "Intermediária" : hotel.band === 2 ? "Premium" : null;
   const coverFoto = hotel.media.find((m) => m.kind === "foto" && mediaSrc(m));
   const coverSrc = coverFoto ? mediaSrc(coverFoto) : null;
+  const destFotos = (destMedia ?? []).filter((m) => m.kind === "foto" && mediaSrc(m));
 
   return (
     <article className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
@@ -3579,7 +3597,7 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
         <GhostButton onClick={() => setShowDetail((v) => !v)} aria-expanded={showDetail}>
           {showDetail
             ? `Fechar os detalhes de ${hotel.name}`
-            : hotel.media.length > 0
+            : hotel.media.length > 0 || destFotos.length > 0
               ? `Ver fotos e detalhes de ${hotel.name}`
               : `Ver detalhes de ${hotel.name}`}
         </GhostButton>
@@ -3592,6 +3610,18 @@ function HotelCard({ hotel, token, pinned }: { hotel: Hotel; token: string | nul
             <p className="mt-3 text-sm text-[var(--dim)]">
               Ainda não temos fotos verificadas desta casa na base — a equipe está coletando fotos reais do local (fachada, piscina, quarto e vista), com fonte e crédito. Enquanto isso, peça fotos atuais no contato direto abaixo.
             </p>
+          )}
+          {destFotos.length > 0 && (
+            <div className="mt-6">
+              <p className="font-display text-lg font-semibold text-[var(--text)]">
+                O destino{destName ? ` — ${destName}` : ""}
+              </p>
+              <div className="mt-2 h-px w-16 bg-[var(--accent)]" />
+              <p className="mt-2 text-xs text-[var(--dim)]">
+                Fotos de {destName ?? "o destino"} — o lugar onde a casa fica, para você viajar pelas fotos antes de ir. As fotos da casa, quando coletadas, aparecem acima, separadas destas.
+              </p>
+              <MediaGallery media={destMedia ?? []} title={destName ?? "O destino"} />
+            </div>
           )}
           <RideButtons destName={hotel.name} address={hotel.endereco} lat={hotel.lat} lon={hotel.lon} />
         </div>
