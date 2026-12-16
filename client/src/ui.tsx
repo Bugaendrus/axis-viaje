@@ -578,6 +578,25 @@ export function PlacePhotoCover({
 export function MediaGallery({ media, title }: { media: MediaItem[]; title: string }) {
   const fotos = media.filter((m) => m.kind === "foto" && mediaSrc(m));
   const videos = media.filter((m) => m.kind === "video" && mediaSrc(m));
+  // Defesa das URLs que expiram (onda 3, 16/12/2026): as fotos vindas do
+  // CDN do Instagram têm URL assinada com prazo — quando uma foto falha
+  // ao carregar, ela é PULADA da galeria (some da faixa, das miniaturas
+  // e do lightbox) em vez de aparecer como imagem quebrada na ficha.
+  const [brokenSrcs, setBrokenSrcs] = useState<ReadonlySet<string>>(new Set());
+  const fotosOk = fotos.filter((f) => {
+    const s = mediaSrc(f);
+    return s !== null && !brokenSrcs.has(s);
+  });
+  const markBroken = (f: MediaItem) => {
+    const s = mediaSrc(f);
+    if (!s) return;
+    setBrokenSrcs((prev) => {
+      if (prev.has(s)) return prev;
+      const next = new Set(prev);
+      next.add(s);
+      return next;
+    });
+  };
   const [idx, setIdx] = useState(0);
   // Lightbox (16/12/2026): tocar na foto abre a foto grande, com
   // anterior/próxima, contador e o crédito/fonte da foto — o visitante
@@ -588,23 +607,23 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
     if (box === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setBox(null);
-      else if (e.key === "ArrowRight" && fotos.length > 1) setBox((b) => (b === null ? b : (b + 1) % fotos.length));
-      else if (e.key === "ArrowLeft" && fotos.length > 1)
-        setBox((b) => (b === null ? b : (b - 1 + fotos.length) % fotos.length));
+      else if (e.key === "ArrowRight" && fotosOk.length > 1) setBox((b) => (b === null ? b : (b + 1) % fotosOk.length));
+      else if (e.key === "ArrowLeft" && fotosOk.length > 1)
+        setBox((b) => (b === null ? b : (b - 1 + fotosOk.length) % fotosOk.length));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [box === null, fotos.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (fotos.length === 0 && videos.length === 0) return null;
-  const current = fotos[Math.min(idx, fotos.length - 1)];
-  const boxFoto = box !== null ? fotos[Math.min(box, fotos.length - 1)] : undefined;
+  }, [box === null, fotosOk.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (fotosOk.length === 0 && videos.length === 0) return null;
+  const current = fotosOk[Math.min(idx, fotosOk.length - 1)];
+  const boxFoto = box !== null ? fotosOk[Math.min(box, fotosOk.length - 1)] : undefined;
   return (
     <div className="mt-3">
       {current && (
         <figure className="relative">
           <button
             type="button"
-            onClick={() => setBox(Math.min(idx, fotos.length - 1))}
+            onClick={() => setBox(Math.min(idx, fotosOk.length - 1))}
             aria-label={`Ampliar as fotos de ${title}`}
             className="block w-full cursor-zoom-in"
           >
@@ -613,6 +632,7 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
               alt={current.alt ?? `Foto real de ${title}`}
               className="h-56 w-full rounded-[10px] object-cover sm:h-72"
               loading="lazy"
+              onError={() => markBroken(current)}
             />
           </button>
           <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white">
@@ -630,9 +650,9 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
           </figcaption>
         </figure>
       )}
-      {fotos.length > 1 && (
+      {fotosOk.length > 1 && (
         <div className="mt-2 flex gap-2">
-          {fotos.map((f, i) => (
+          {fotosOk.map((f, i) => (
             <button
               key={`${f.asset ?? f.url}-${i}`}
               type="button"
@@ -641,7 +661,7 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
               aria-pressed={i === idx}
               className={`overflow-hidden rounded-[8px] border-2 ${i === idx ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
             >
-              <img src={mediaSrc(f) ?? ""} alt="" className="h-14 w-20 object-cover" loading="lazy" />
+              <img src={mediaSrc(f) ?? ""} alt="" className="h-14 w-20 object-cover" loading="lazy" onError={() => markBroken(f)} />
             </button>
           ))}
         </div>
@@ -686,7 +706,7 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
         >
           <div className="flex items-center justify-between px-4 py-3 text-white">
             <span className="text-sm font-semibold">
-              {Math.min(box, fotos.length - 1) + 1} / {fotos.length}
+              {Math.min(box, fotosOk.length - 1) + 1} / {fotosOk.length}
             </span>
             <span className="min-w-0 flex-1 truncate px-3 text-center text-sm text-white/70">{title}</span>
             <button
@@ -704,15 +724,16 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
               alt={boxFoto.alt ?? `Foto real de ${title}`}
               className="max-h-full max-w-full rounded-[8px] object-contain"
               onClick={(e) => e.stopPropagation()}
+              onError={() => markBroken(boxFoto)}
             />
-            {fotos.length > 1 && (
+            {fotosOk.length > 1 && (
               <>
                 <button
                   type="button"
                   aria-label="Foto anterior"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setBox((b) => (b === null ? b : (b - 1 + fotos.length) % fotos.length));
+                    setBox((b) => (b === null ? b : (b - 1 + fotosOk.length) % fotosOk.length));
                   }}
                   className="absolute left-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-2xl font-bold text-white"
                 >
@@ -723,7 +744,7 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
                   aria-label="Próxima foto"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setBox((b) => (b === null ? b : (b + 1) % fotos.length));
+                    setBox((b) => (b === null ? b : (b + 1) % fotosOk.length));
                   }}
                   className="absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-2xl font-bold text-white"
                 >
