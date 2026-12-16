@@ -54,6 +54,7 @@ import { JPA_JACARE_MARGEM_TOURS } from "./seed-jpa-jacare-margem";
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
 import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
+import { FOTOS_ONDA4_ESTAB_MEDIA, FOTOS_ONDA4_HOTEL_MEDIA, FOTOS_ONDA4_TOUR_MEDIA } from "./seed-fotos-onda4";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2826,6 +2827,41 @@ async function applyFotosOnda3V1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_onda3_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
+// Fotos — onda 4 (16/12/2026): Nordeste restante (CE, BA, PE, AL, SE, PB,
+// PI e MA — 46 destinos), registros em seed-fotos-onda4.ts. Fontes: site
+// oficial do estabelecimento/operador e Wikimedia Commons com licença
+// livre; toda URL reverificada na consolidação (URLs http:// promovidas
+// a https:// só quando a versão segura respondeu com a imagem). Fill-only,
+// como as ondas 1–3. Guardada pelo marcador "fotos_onda4_v1".
+// ---------------------------------------------------------------------------
+async function applyFotosOnda4V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda4_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA4_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA4_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA4_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda4_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -10542,6 +10578,10 @@ export const Actions = {
         // recurso (Île de Pipa e Casa de Taipa), fill-only onde a ficha
         // está sem mídia. Guardada pelo marcador fotos_onda3_v1.
         await applyFotosOnda3V1(db);
+        // Fotos verificadas — onda 4 (16/12/2026): Nordeste restante
+        // (CE, BA, PE, AL, SE, PB, PI e MA), fill-only onde a ficha
+        // está sem mídia. Guardada pelo marcador fotos_onda4_v1.
+        await applyFotosOnda4V1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -10764,6 +10804,11 @@ export const Actions = {
       // Instagram galleries from the merged SEED media, so the pass
       // finds the media in place and only records its marker.
       await applyFotosOnda3V1(db);
+      // Same wave-4 pass as the existing-db branch (16/12/2026): on a
+      // fresh seed the rows just inserted already carry the wave-4
+      // galleries (Nordeste restante) from the merged SEED media, so
+      // the pass finds the media in place and only records its marker.
+      await applyFotosOnda4V1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
