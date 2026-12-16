@@ -41,6 +41,7 @@ import { MOS_DEST_MEDIA, MOS_DESTINATIONS, MOS_ESTABLISHMENTS, MOS_HOTELS, MOS_M
 import { ICA_DEST_MEDIA, ICA_DESTINATIONS, ICA_ESTABLISHMENTS, ICA_HOTELS, ICA_MENUS, ICA_TOURS } from "./seed-ica";
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
+import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4900,3 +4901,13 @@ Object.assign(SEED.estabMedia, FOTOS_ONDA1_ESTAB_MEDIA);
 Object.assign(SEED.hotelMedia, FOTOS_ONDA2_HOTEL_MEDIA);
 Object.assign(SEED.tourMedia, FOTOS_ONDA2_TOUR_MEDIA);
 Object.assign(SEED.estabMedia, FOTOS_ONDA2_ESTAB_MEDIA);
+// Fotos — onda 3 (16/12/2026, seed-fotos-onda3.ts): Instagram oficial
+// como último recurso para fichas que seguiram sem foto nas ondas 1–2
+// (Île de Pipa e Casa de Taipa). Mesmo desenho: no banco fresco as
+// linhas já nascem com a mídia; no banco vivo, quem aplica é a
+// passagem guardada applyFotosOnda3V1 (marcador "fotos_onda3_v1"),
+// fill-only. ⚠️ URLs do CDN do Instagram expiram — recapturar na
+// atualização mensal do catálogo.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA3_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA3_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA3_ESTAB_MEDIA);
