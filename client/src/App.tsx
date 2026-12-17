@@ -47,6 +47,7 @@ import { AIRPORT_CATEGORIES, AIRPORT_HUBS, airportShortName, airportSiteUrl, mat
 import { InstallAppSection } from "./pwa";
 import { AssistantFab } from "./Assistant";
 import { OwnerSection } from "./Owner";
+import { RadarSection } from "./Radar";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection, type SearchSummary } from "./Modules";
 import { PrintDocumentHost, curadoriaPrintPayload, requestAxisPrint } from "./PrintDoc";
 import { suggestLocalidades } from "./localidades";
@@ -114,6 +115,27 @@ export function App() {
     setInternoAxis(false);
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
   };
+  // Public Radar page (#/radar): editorial content of the platform — the
+  // opposite of the owner route above, this one HAS a visible entry point
+  // (a link in the brand footer) because it is meant to be read and shared.
+  // While it is open it replaces the home sections between the brand hero
+  // and the footer; closing it returns home and clears the hash.
+  const [radar, setRadar] = useState<boolean>(
+    () => typeof window !== "undefined" && window.location.hash === "#/radar",
+  );
+  useEffect(() => {
+    const onHash = () => {
+      const open = window.location.hash === "#/radar";
+      setRadar(open);
+      if (open) window.scrollTo({ top: 0 });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const closeRadar = () => {
+    setRadar(false);
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  };
   // "Ir agora" from any card: prefill the route destination and scroll to it.
   const [goNowRequest, setGoNowRequest] = useState<{
     text: string;
@@ -162,6 +184,10 @@ export function App() {
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main className="mx-auto w-full max-w-3xl px-4 pb-16">
         <BrandHero />
+        {radar ? (
+          <RadarSection onClose={closeRadar} />
+        ) : (
+          <>
         {/* Account strip below the brand hero. */}
         <div className="flex flex-wrap items-center justify-between gap-2 py-4">
           {client ? (
@@ -238,6 +264,8 @@ export function App() {
 
         {internoAxis && (
           <OwnerSection ownerConfigured={catalog.data?.ownerConfigured ?? false} onClose={closeInternoAxis} />
+        )}
+          </>
         )}
 
         <BrandFooter />
