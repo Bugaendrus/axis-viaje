@@ -1306,7 +1306,7 @@ export function ItinerarySection({
   const swapItem = (item: ItineraryItem, value: string) => {
     if (!data) return;
     if (value === "livre") {
-      setItems(items.map((i) => (i.id === item.id ? { ...i, kind: "livre", refId: null, title: "Horário livre", subtitle: "Tempo seu, sem compromisso marcado.", cost: 0, site: null, whats: null, tel: null, horarioTxt: null, horarioAviso: false, sugestoes: [] } : i)));
+      setItems(items.map((i) => (i.id === item.id ? { ...i, kind: "livre", refId: null, title: "Horário livre", subtitle: "Tempo seu, sem compromisso marcado.", desc: null, cost: 0, site: null, whats: null, tel: null, horarioTxt: null, horarioAviso: false, sugestoes: [] } : i)));
       return;
     }
     const [kind, idTxt] = value.split(":");
@@ -1323,6 +1323,7 @@ export function ItinerarySection({
                 refId: t.id,
                 title: t.name,
                 subtitle: [t.duracao, t.horarioSaida].filter(Boolean).join(" · ") || "Horário a combinar com a operadora",
+                desc: t.descricao ?? t.pq ?? null,
                 cost: tourCost(t),
                 site: t.site,
                 whats: t.whats,
@@ -1351,6 +1352,7 @@ export function ItinerarySection({
                 refId: r.id,
                 title: `${label} — ${r.name}`,
                 subtitle: r.menu.length > 0 ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}` : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
+                desc: r.pq ?? null,
                 cost: r.ticket === null ? null : Math.round(r.ticket * peopleNum * 100) / 100,
                 site: r.site,
                 whats: r.whats,
@@ -1386,6 +1388,7 @@ export function ItinerarySection({
               refId: s.id,
               title: kind === "restaurante" ? `${label} — ${s.nome}` : s.nome,
               subtitle: s.subtitle,
+              desc: s.desc ?? null,
               cost: s.custo,
               site: s.site,
               whats: s.whats,
@@ -1542,6 +1545,8 @@ export function ItinerarySection({
             tel: data.hotel.tel,
             site: data.hotel.site,
             reserva: data.hotel.reserva,
+            // Descrição curta da ficha da casa (PDF do roteiro).
+            desc: data.hotel.pq ?? null,
           }
         : null,
       hotelRecord: recordMsg["hotel"] ?? null,
@@ -1562,6 +1567,7 @@ export function ItinerarySection({
             kind: item.kind === "passeio" ? "PASSEIO" : item.kind === "restaurante" ? "RESTAURANTE" : "LIVRE",
             title: item.title,
             subtitle: item.subtitle,
+            desc: item.desc ?? null,
             costTxt: item.cost === null ? "a confirmar" : item.cost === 0 ? "—" : fmtBRL(item.cost),
             horarioTxt: item.kind === "restaurante" ? item.horarioTxt : null,
             record: recordMsg[item.id] ?? null,
