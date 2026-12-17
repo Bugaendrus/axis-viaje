@@ -13579,7 +13579,7 @@ export const Actions = {
       // WhatsApp e e-mail, que usam este mesmo texto.
       const message =
         nights !== null && args.checkin && args.checkout
-          ? `${baseMessage.trimEnd()} ${fraseDatas(args.checkin, args.checkout, nights, args.people ?? null)}`
+          ? `${/[.!?…]$/.test(baseMessage.trimEnd()) ? `${baseMessage.trimEnd()} ` : `${baseMessage.trimEnd()}. `}${fraseDatas(args.checkin, args.checkout, nights, args.people ?? null)}`
           : baseMessage;
       return { ok: true, error: null, code, voucherCode, message, nights, total };
     },
