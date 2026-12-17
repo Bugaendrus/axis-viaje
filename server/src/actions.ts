@@ -2241,6 +2241,21 @@ function withVoucherRef(text: string, voucherCode: string): string {
   return `${text.trimEnd()} Vim pela Axis Viaje (código ${voucherCode}).`;
 }
 
+// Formata "2027-01-15" como "15/01/2027" (fatia da própria string, sem fuso).
+function dataBR(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return d && m && y ? `${d}/${m}/${y}` : iso;
+}
+
+// Frase de datas do contato de hospedagem (modelo ditado por Adelci,
+// 16/12/2026): as datas informadas no cartão VIAJAM no texto pré-preenchido,
+// com a intenção declarada de verificar valores e disponibilidade. O número
+// de pessoas só entra quando o fluxo o conhece — nunca inventado.
+function fraseDatas(checkin: string, checkout: string, nights: number, people: number | null): string {
+  const pessoas = people !== null && people > 0 ? `, para ${people} ${people === 1 ? "pessoa" : "pessoas"}` : "";
+  return `Quero verificar valores e disponibilidade para check-in em ${dataBR(checkin)} e check-out em ${dataBR(checkout)}${pessoas} (${nights} ${nights === 1 ? "diária" : "diárias"}).`;
+}
+
 // ---------------------------------------------------------------------------
 // Geocoding / routing through Nominatim + OSRM (no key required; the server
 // calls them so the page never depends on the client's connection to them).
@@ -13490,7 +13505,7 @@ export const Actions = {
 
   registerContact: defineAction({
     description:
-      "Records a direct-booking contact on the server (internal management record with the establishment's AXIS voucher code and estimated 9% commission) and returns the code and the message the client presents to the hotel. EVERY public contact registers here first (owner rule, 12/12/2026): a logged-in client is linked automatically; a visitor may leave a light identification (guestName/guestWhats) or none at all — the record is created either way.",
+      "Records a direct-booking contact on the server (internal management record with the establishment's AXIS voucher code and estimated 9% commission) and returns the code and the message the client presents to the hotel. EVERY public contact registers here first (owner rule, 12/12/2026): a logged-in client is linked automatically; a visitor may leave a light identification (guestName/guestWhats) or none at all — the record is created either way. When valid check-in/check-out dates are given, the returned message ends with the dates sentence (owner model, 16/12/2026) so the dates travel with the WhatsApp/e-mail text; the optional people count joins that sentence only when the calling flow knows it.",
     request: z.object({
       token: z.string().max(200).nullable(),
       hotelId: z.number().int().positive(),
@@ -13499,6 +13514,10 @@ export const Actions = {
       checkout: z.string().max(10).nullable(),
       guestName: z.string().max(120).nullable(),
       guestWhats: z.string().max(30).nullable(),
+      // Opcional (16/12/2026): quando o fluxo conhece o nº de pessoas (o
+      // roteiro conhece; o cartão do hotel, não), ele entra na frase de
+      // datas da mensagem. Ausente = a frase sai sem o trecho de pessoas.
+      people: z.number().int().min(1).max(30).nullable().optional(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -13550,9 +13569,18 @@ export const Actions = {
         status: "indicado",
       });
       ctx.invalidateQueries();
-      const message = hotel.whatsMsg
+      const baseMessage = hotel.whatsMsg
         ? withVoucherRef(hotel.whatsMsg, voucherCode)
         : `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar na ${hotel.name}. Pode me passar a disponibilidade?`;
+      // Com check-in/check-out válidos, a frase de datas entra no FIM da
+      // mensagem (depois do texto da casa/padrão e do voucher) — é o que faz
+      // os campos de data do cartão merecerem existir (Adelci, 16/12/2026).
+      // Sem datas válidas, a mensagem é exatamente a de antes. Vale para
+      // WhatsApp e e-mail, que usam este mesmo texto.
+      const message =
+        nights !== null && args.checkin && args.checkout
+          ? `${baseMessage.trimEnd()} ${fraseDatas(args.checkin, args.checkout, nights, args.people ?? null)}`
+          : baseMessage;
       return { ok: true, error: null, code, voucherCode, message, nights, total };
     },
   }),
