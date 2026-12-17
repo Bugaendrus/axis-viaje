@@ -65,3 +65,187 @@ button,
 a.btn-like {
   min-height: 36px;
 }
+
+/* ------------------------------------------------------------------
+   Documento de impressão — PDF do roteiro/curadoria (16/12/2026).
+   O PrintDocumentHost só monta o documento (.axis-print-doc) e marca
+   o <body> com .axis-printing quando alguém toca em "Imprimir /
+   baixar PDF"; aí, na impressão, o app inteiro some e só o documento
+   sai. Sem a marca, a impressão comum da página não muda em nada. */
+.axis-print-doc {
+  display: none;
+}
+
+@media print {
+  body.axis-printing .axis-screen-root {
+    display: none !important;
+  }
+  body.axis-printing [role="alert"] {
+    display: none !important;
+  }
+  body.axis-printing .axis-print-doc {
+    display: block !important;
+  }
+  @page {
+    margin: 13mm;
+  }
+}
+
+/* O documento é claro e neutro de propósito: papel e PDF legíveis em
+   qualquer impressora, com o dourado da marca só nos títulos. */
+.axis-print-doc {
+  background: #ffffff;
+  color: #1b1b1b;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.axis-print-doc .ap-head {
+  border-bottom: 2.5px solid #8a6d1f;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+}
+.axis-print-doc .ap-brand {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  color: #8a6d1f;
+  margin: 0;
+}
+.axis-print-doc .ap-brandsub {
+  font-size: 11px;
+  color: #555;
+  margin: 2px 0 0;
+}
+.axis-print-doc .ap-title {
+  font-size: 26px;
+  font-weight: 700;
+  margin: 12px 0 0;
+}
+.axis-print-doc .ap-sub {
+  color: #555;
+  margin: 2px 0 0;
+}
+.axis-print-doc .ap-meta {
+  color: #333;
+  margin: 6px 0 0;
+}
+.axis-print-doc .ap-seal {
+  display: inline-block;
+  margin: 10px 0 0;
+  padding: 3px 12px;
+  border: 1.5px solid #8a6d1f;
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #6d5616;
+}
+.axis-print-doc .ap-section {
+  margin-bottom: 16px;
+}
+.axis-print-doc .ap-h2 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #6d5616;
+  border-bottom: 1px solid #d8cf9f;
+  padding-bottom: 3px;
+  margin: 0 0 8px;
+}
+.axis-print-doc .ap-h3 {
+  font-size: 13.5px;
+  font-weight: 700;
+  margin: 10px 0 4px;
+}
+.axis-print-doc .ap-notes p {
+  margin: 2px 0;
+}
+.axis-print-doc .ap-list {
+  margin: 4px 0;
+  padding-left: 16px;
+}
+.axis-print-doc .ap-list li {
+  margin: 2px 0;
+}
+.axis-print-doc .ap-note {
+  color: #444;
+  font-size: 11.5px;
+  margin: 4px 0;
+}
+.axis-print-doc .ap-table {
+  margin: 6px 0;
+}
+.axis-print-doc .ap-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0;
+  border-bottom: 1px dotted #bbb;
+}
+.axis-print-doc .ap-row-strong {
+  font-weight: 700;
+  border-bottom: 1px solid #999;
+}
+.axis-print-doc .ap-hotel {
+  border: 1px solid #d8cf9f;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+.axis-print-doc .ap-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #6d5616;
+  margin: 0;
+}
+.axis-print-doc .ap-hotelname {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 2px 0;
+}
+.axis-print-doc .ap-day {
+  margin-bottom: 12px;
+  break-inside: avoid;
+}
+.axis-print-doc .ap-dayhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  border-bottom: 1px solid #ddd;
+}
+.axis-print-doc .ap-dayhead .ap-h3 {
+  margin: 0 0 2px;
+}
+.axis-print-doc .ap-dayhead span {
+  color: #444;
+  font-size: 11.5px;
+}
+.axis-print-doc .ap-item {
+  padding: 5px 0 5px 10px;
+  border-bottom: 1px dotted #ddd;
+}
+.axis-print-doc .ap-itemhead {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #6d5616;
+  margin: 0;
+}
+.axis-print-doc .ap-itemtitle {
+  font-weight: 700;
+  margin: 1px 0;
+}
+.axis-print-doc .ap-itemcost {
+  float: right;
+  font-weight: 400;
+}
+.axis-print-doc .ap-foot {
+  border-top: 2.5px solid #8a6d1f;
+  margin-top: 16px;
+  padding-top: 8px;
+}
+.axis-print-doc .ap-stamp {
+  font-weight: 700;
+  color: #333;
+}
