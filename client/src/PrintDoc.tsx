@@ -5,6 +5,11 @@
 // cidade (Visão geral) — monta um DOCUMENTO LIMPO de impressão com a curadoria
 // (destino, as três notas com os motivos, o selo e o total discriminado)
 // e, vindo do roteiro, o dia a dia completo com a hospedagem indicada.
+// Vindo do roteiro, o documento também imprime a descrição curta de
+// cada ficha (hospedagem, passeios e restaurantes — textos reais do
+// catálogo, cortados por frases na régua de 2–4 linhas; decisão de
+// Adelci, 16/12/2026). O documento da pesquisa NÃO ganha descrições:
+// segue enxuto, como referência de custo.
 //
 // Implementação contida para o PWA: quem quer imprimir despacha um evento
 // com um retrato (snapshot) dos dados já exibidos na tela; o
@@ -29,6 +34,11 @@ export type AxisPrintItineraryItem = {
   kind: string;
   title: string;
   subtitle: string;
+  // Descrição curta da ficha do item (passeio/restaurante), vinda da
+  // resposta do buildItinerary via tela do roteiro. Opcional: roteiros
+  // montados por clientes antigos não a trazem — sem texto, sem
+  // parágrafo (nada é inventado para preencher).
+  desc?: string | null;
   costTxt: string;
   horarioTxt: string | null;
   // Mensagem de registro do item (contato/reserva já feitos na tela) —
@@ -45,6 +55,9 @@ export type AxisPrintItinerary = {
     tel: string | null;
     site: string | null;
     reserva: string | null;
+    // Descrição curta da ficha da casa (`pq` público do cartão).
+    // Opcional pelo mesmo motivo do desc do item.
+    desc?: string | null;
   } | null;
   // Registro da hospedagem (com o código do voucher, quando a pessoa já
   // registrou o contato na tela).
@@ -112,6 +125,27 @@ export function curadoriaPrintPayload(
 
 function fmtNota(v: number): string {
   return v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+// Régua do papel para a descrição da ficha (decisão de Adelci,
+// 16/12/2026): o texto entra CURTO — de 2 a 4 linhas do documento.
+// Quem cabe vai inteiro; quem passa é cortado por FRASES COMPLETAS,
+// sem reescrever nada; só quando nem a primeira frase cabe é que ela
+// é cortada na última palavra inteira, com reticências.
+function textoCurto(texto: string, max = 340): string {
+  const limpo = texto.replace(/\s+/g, " ").trim();
+  if (limpo.length <= max) return limpo;
+  const frases = limpo.split(/(?<=[.!?])\s+/);
+  let out = "";
+  for (const f of frases) {
+    const cand = out ? `${out} ${f}` : f;
+    if (cand.length > max) break;
+    out = cand;
+  }
+  if (out) return `${out} …`;
+  const corte = limpo.slice(0, max - 1);
+  const ultimoEspaco = corte.lastIndexOf(" ");
+  return `${(ultimoEspaco > 0 ? corte.slice(0, ultimoEspaco) : corte).trimEnd()}…`;
 }
 
 function sealLabel(result: TripResult): string | null {
@@ -327,6 +361,7 @@ function PrintDocument({ payload }: { payload: AxisPrintPayload }) {
                 Nota AXIS {itinerary.hotel.notaAxis !== null ? itinerary.hotel.notaAxis.toFixed(1) : "em coleta"}{" "}
                 · {itinerary.hotel.diariaTxt}
               </p>
+              {itinerary.hotel.desc && <p className="ap-desc">{textoCurto(itinerary.hotel.desc)}</p>}
               {(itinerary.hotel.whats || itinerary.hotel.tel || itinerary.hotel.site || itinerary.hotel.reserva) && (
                 <p className="ap-note">
                   Contato da casa:
@@ -358,6 +393,7 @@ function PrintDocument({ payload }: { payload: AxisPrintPayload }) {
                     {item.title} <span className="ap-itemcost">{item.costTxt}</span>
                   </p>
                   <p className="ap-note">{item.subtitle}</p>
+                  {item.desc && <p className="ap-desc">{textoCurto(item.desc)}</p>}
                   {item.horarioTxt && <p className="ap-note">Horário de funcionamento: {item.horarioTxt}</p>}
                   {item.record && <p className="ap-note">{item.record}</p>}
                 </div>
