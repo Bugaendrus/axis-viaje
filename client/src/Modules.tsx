@@ -1494,6 +1494,9 @@ export function ItinerarySection({
         channel,
         checkin: startDate || null,
         checkout: startDate ? addDays(startDate, data.nights) : null,
+        // O roteiro conhece o nº de pessoas: ele entra na frase de datas da
+        // mensagem (o cartão do hotel não conhece e não passa — 16/12/2026).
+        people: data.people,
         guestName: guest?.name ?? null,
         guestWhats: guest?.whats ?? null,
       });
