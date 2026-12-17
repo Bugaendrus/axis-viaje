@@ -171,6 +171,13 @@ a.btn-like {
   font-size: 14px;
   margin: 4px 0;
 }
+/* Descrição curta da ficha (hospedagem/passeio/restaurante) no PDF do
+   roteiro: texto de conteúdo, no tamanho-base do documento — não é
+   nota de rodapé. */
+.axis-print-doc .ap-desc {
+  color: #333;
+  margin: 2px 0 4px;
+}
 .axis-print-doc .ap-table {
   margin: 6px 0;
 }
