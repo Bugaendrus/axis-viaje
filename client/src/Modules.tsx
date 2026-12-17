@@ -37,7 +37,9 @@ type PlaceHerePlace,
 type Itinerary,
 type ItineraryItem,
 type Tour,
+type TripResult,
 } from "./ui";
+import { requestAxisPrint, type AxisPrintItinerary } from "./PrintDoc";
 
 
 function openUrl(url: string) {
@@ -1065,6 +1067,8 @@ export function ItinerarySection({
   pinnedHotelId,
   token,
   searchSummary,
+  printResult,
+  printFoodMode,
 }: {
   destId: string;
   destName: string;
@@ -1082,6 +1086,11 @@ export function ItinerarySection({
   // ou com nº de pessoas diferente do da pesquisa — o bloco de
   // fechamento não aparece (não inventar números).
   searchSummary?: SearchSummary | null;
+  // Resultado da pesquisa que gerou o roteiro (opcional): é o cabeçalho
+  // de curadoria (notas, selo, motivos, total) do PDF de impressão. Sem
+  // ele, o PDF sai só com o roteiro.
+  printResult?: TripResult | null;
+  printFoodMode?: "restaurantes" | "lanches";
 }) {
   const [people, setPeople] = useState(String(initialPeople ?? 2));
   const [startDate, setStartDate] = useState("");
@@ -1487,6 +1496,93 @@ export function ItinerarySection({
 
   const days = data ? Array.from({ length: data.nights }, (_, i) => i + 1) : [];
 
+  // PDF do roteiro (16/12/2026): monta o retrato do roteiro EXATAMENTE
+  // como ele está na tela — itens já trocados incluídos, registros de
+  // contato/reserva (onde mora o código do voucher) incluídos — e pede
+  // a impressão do documento limpo (PrintDoc). Os textos de custo
+  // replicam os da tela, para o papel nunca divergir do app.
+  const printItinerary = () => {
+    if (!data) return;
+    const itin: AxisPrintItinerary = {
+      hotel: data.hotel
+        ? {
+            name: data.hotel.name,
+            notaAxis: data.hotel.notaAxis,
+            diariaTxt:
+              diaria !== null
+                ? `${fmtBRL(diaria)} × ${data.nights} diárias${hotelRooms > 1 ? ` × ${hotelRooms} quartos` : ""} = ${fmtBRL(hotelTotal)}`
+                : data.hotel.diariaExt
+                  ? `diária ${data.hotel.diariaExt} — total a confirmar com a casa`
+                  : "diária a confirmar com a casa",
+            whats: data.hotel.whats,
+            tel: data.hotel.tel,
+            site: data.hotel.site,
+            reserva: data.hotel.reserva,
+          }
+        : null,
+      hotelRecord: recordMsg["hotel"] ?? null,
+      nights: data.nights,
+      people: peopleNum,
+      startDate,
+      days: days.map((day) => {
+        const dayItems = items.filter((i) => i.day === day);
+        const dayCost = (diaria ?? 0) + dayItems.reduce((a, i) => a + (i.cost ?? 0), 0);
+        return {
+          day,
+          dateLabel: startDate ? addDays(startDate, day - 1).split("-").reverse().join("/") : null,
+          costTxt: `Custo estimado do dia: ${fmtBRL(dayCost)}${
+            diaria !== null ? ` (inclui a diária de ${fmtBRL(diaria)})` : " (sem a diária, a confirmar)"
+          }`,
+          items: dayItems.map((item) => ({
+            slot: (SLOT_LABEL[item.slot] ?? item.slot).toUpperCase(),
+            kind: item.kind === "passeio" ? "PASSEIO" : item.kind === "restaurante" ? "RESTAURANTE" : "LIVRE",
+            title: item.title,
+            subtitle: item.subtitle,
+            costTxt: item.cost === null ? "a confirmar" : item.cost === 0 ? "—" : fmtBRL(item.cost),
+            horarioTxt: item.kind === "restaurante" ? item.horarioTxt : null,
+            record: recordMsg[item.id] ?? null,
+          })),
+        };
+      }),
+      total,
+      totalLabel: hasAnyPrice ? fmtBRL(total) : "Total a confirmar com as casas",
+      hasAnyPrice,
+      hasUnknownCost,
+      notes: data.notes,
+      fechamento:
+        fechamento && searchSummary
+          ? {
+              lines: [
+                { label: "Total do roteiro", value: fmtBRL(total) },
+                { label: "+ Deslocamento (da pesquisa)", value: fmtBRL(searchSummary.transpGrupo) },
+                ...(fechamento.alimLabel && fechamento.alimEstimada > 0
+                  ? [{ label: `+ ${fechamento.alimLabel}`, value: fmtBRL(fechamento.alimEstimada) }]
+                  : []),
+                ...(fechamento.taxas > 0
+                  ? [{ label: "+ Taxas do destino (da pesquisa)", value: fmtBRL(fechamento.taxas) }]
+                  : []),
+              ],
+              totalViagem: fechamento.totalViagem,
+              pesquisaTotal: fechamento.pesquisaTotal,
+              diferencaTxt:
+                Math.abs(fechamento.diferenca) < 1
+                  ? "Fecha com a pesquisa: o total da viagem pelo roteiro é o mesmo que a pesquisa mostrou."
+                  : `Diferença para a pesquisa: ${fmtBRL(Math.abs(fechamento.diferenca))} ${fechamento.diferenca > 0 ? "a mais" : "a menos"}.`,
+              causas: fechamento.causas.map(
+                (c) => `${fmtBRL(Math.abs(c.valor))} ${c.valor > 0 ? "a mais" : "a menos"} — ${c.texto}.`,
+              ),
+            }
+          : null,
+    };
+    requestAxisPrint({
+      result: printResult ?? null,
+      destName,
+      foodMode: printFoodMode ?? "restaurantes",
+      avaliadoLabel: null,
+      itinerary: itin,
+    });
+  };
+
   return (
     <div className="mt-10">
       <SectionTitle sub={`O dia a dia da sua viagem a ${destName}: ${nights} ${nights === 1 ? "diária" : "diárias"}, na sua motivação${teto > 0 ? " e dentro do seu teto" : ""} — com hospedagem, passeios e restaurantes do catálogo, sem encher o dia. É uma sugestão editável: troque, remova e reserve direto em cada item.`}>
@@ -1734,7 +1830,12 @@ export function ItinerarySection({
               <GoldButton onClick={() => save.mutate()} disabled={save.isPending}>
                 {save.isPending ? "Salvando…" : "Salvar este roteiro"}
               </GoldButton>
+              <GhostButton onClick={printItinerary}>Imprimir / baixar PDF</GhostButton>
             </div>
+            <p className="mt-2 text-xs text-[var(--dim)]">
+              O PDF traz a curadoria completa — notas, motivos, total e o roteiro dia a dia com a hospedagem —
+              para guardar no celular ou imprimir.
+            </p>
             {savedCode && (
               <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
                 Roteiro salvo: {savedCode}. Ele fica registrado na Axis Viaje com os itens que você escolheu.
