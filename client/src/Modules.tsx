@@ -13,6 +13,7 @@ Field,
 GhostButton,
 InlineToggleChevron,
 GoldButton,
+MarkChoiceControl,
 MediaGallery,
 PHOTO_PILOT_DEST_IDS,
 PlacePhotoCover,
@@ -32,6 +33,7 @@ type Estab,
 type GoNow,
 type GuestId,
 type Hotel,
+type MarkControl,
 type NearbyEstab,
 type PlaceHerePlace,
 type Itinerary,
@@ -73,6 +75,7 @@ export function ToursSection({
   token,
   onGoNow,
   defaultOpen = false,
+  marking,
 }: {
   destId: string;
   destName: string;
@@ -83,6 +86,15 @@ export function ToursSection({
   // (regra geral de 14/12/2026 20:29: toda área recolhe, com barra
   // dourada e a linha explicativa no estado recolhido).
   defaultOpen?: boolean;
+  // Marcação de UM passeio (especificação de Adelci, 16–17/12/2026):
+  // só a página do destino passa — ela guarda a seleção única do
+  // destino. Sem `marking`, os cartões seguem sem o botão de marcar.
+  marking?: {
+    markedId: number | null;
+    markedName: string | null;
+    onMark: (tour: Tour) => void;
+    onUnmark: () => void;
+  };
 }) {
   const tours = useQuery({
     queryKey: ["tours", destId, ticketBand],
@@ -111,14 +123,43 @@ export function ToursSection({
       )}
       <div className="space-y-4">
         {list.map((t) => (
-          <TourCard key={t.id} tour={t} token={token} destName={destName} onGoNow={onGoNow} />
+          <TourCard
+            key={t.id}
+            tour={t}
+            token={token}
+            destName={destName}
+            onGoNow={onGoNow}
+            mark={
+              marking
+                ? {
+                    marked: marking.markedId === t.id,
+                    otherName: marking.markedId !== null && marking.markedId !== t.id ? marking.markedName : null,
+                    onMark: () => marking.onMark(t),
+                    onUnmark: marking.onUnmark,
+                  }
+                : undefined
+            }
+          />
         ))}
       </div>
     </CollapsibleListSection>
   );
 }
 
-function TourCard({ tour, token, destName, onGoNow }: { tour: Tour; token: string | null; destName: string; onGoNow: GoNow }) {
+function TourCard({
+  tour,
+  token,
+  destName,
+  onGoNow,
+  mark,
+}: {
+  tour: Tour;
+  token: string | null;
+  destName: string;
+  onGoNow: GoNow;
+  // Marcação única do destino (página do destino): ver ToursSection.
+  mark?: MarkControl;
+}) {
   const [detailOpen, setDetailOpen] = useState(false);
   const [date, setDate] = useState("");
   const [people, setPeople] = useState("2");
@@ -173,7 +214,9 @@ function TourCard({ tour, token, destName, onGoNow }: { tour: Tour; token: strin
   };
 
   return (
-    <article className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <article
+      className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-xl font-semibold">
@@ -309,6 +352,16 @@ function TourCard({ tour, token, destName, onGoNow }: { tour: Tour; token: strin
           </GhostButton>
         )}
       </div>
+      {mark && (
+        <div className="mt-4 border-t border-[var(--border)] pt-3">
+          <MarkChoiceControl control={mark} kindLabel="passeio" itemName={tour.name} />
+          {mark.marked && (
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              Este é o seu passeio marcado neste destino: ele entra com prioridade quando você montar o roteiro.
+            </p>
+          )}
+        </div>
+      )}
       {guestGate.prompt}
       <p className="mt-2 text-xs text-[var(--dim)]">
         Reserva direta com a operadora, sem intermediário.
@@ -334,6 +387,7 @@ export function RestaurantsSection({
   token,
   onGoNow,
   defaultOpen = false,
+  marking,
 }: {
   destId: string;
   destName: string;
@@ -345,6 +399,16 @@ export function RestaurantsSection({
   // (regra geral de 14/12/2026 20:29: toda área recolhe, com barra
   // dourada e a linha explicativa no estado recolhido).
   defaultOpen?: boolean;
+  // Marcação de UM restaurante (especificação de Adelci,
+  // 16–17/12/2026): só a página do destino passa — ela guarda a
+  // seleção única do destino. Sem `marking`, os cartões seguem sem o
+  // botão de marcar.
+  marking?: {
+    markedId: number | null;
+    markedName: string | null;
+    onMark: (estab: Estab) => void;
+    onUnmark: () => void;
+  };
 }) {
   const estabs = useQuery({
     queryKey: ["estabs", destId, ticketBand],
@@ -382,7 +446,23 @@ export function RestaurantsSection({
       )}
       <div className="space-y-4">
         {list.map((e) => (
-          <RestaurantCard key={e.id} estab={e} token={token} destName={destName} onGoNow={onGoNow} />
+          <RestaurantCard
+            key={e.id}
+            estab={e}
+            token={token}
+            destName={destName}
+            onGoNow={onGoNow}
+            mark={
+              marking
+                ? {
+                    marked: marking.markedId === e.id,
+                    otherName: marking.markedId !== null && marking.markedId !== e.id ? marking.markedName : null,
+                    onMark: () => marking.onMark(e),
+                    onUnmark: marking.onUnmark,
+                  }
+                : undefined
+            }
+          />
         ))}
       </div>
     </CollapsibleListSection>
@@ -395,12 +475,16 @@ function RestaurantCard({
   destName,
   onGoNow,
   alwaysNav,
+  mark,
 }: {
   estab: Estab & { distanceKm?: number; destName?: string };
   token: string | null;
   destName: string;
   onGoNow: GoNow;
   alwaysNav?: boolean;
+  // Marcação única do destino (página do destino): ver
+  // RestaurantsSection.
+  mark?: MarkControl;
 }) {
   const [detailOpen, setDetailOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -473,7 +557,9 @@ function RestaurantCard({
   const showOwnCover = PHOTO_PILOT_DEST_IDS.has(estab.destId) && ownCoverSrc !== null;
 
   return (
-    <article className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <article
+      className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+    >
       {showOwnCover && ownCoverFoto && ownCoverSrc && (
         <img
           src={ownCoverSrc}
@@ -666,6 +752,16 @@ function RestaurantCard({
           </GhostButton>
         )}
       </div>
+      {mark && (
+        <div className="mt-4 border-t border-[var(--border)] pt-3">
+          <MarkChoiceControl control={mark} kindLabel="restaurante" itemName={estab.name} />
+          {mark.marked && (
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              Este é o seu restaurante marcado neste destino: ele entra com prioridade quando você montar o roteiro.
+            </p>
+          )}
+        </div>
+      )}
       {guestGate.prompt}
       <p className="mt-2 text-xs text-[var(--dim)]">
         Reserva antecipada direto com a casa: a mensagem já vai com restaurante, data, horário e número de pessoas.
@@ -1069,6 +1165,12 @@ export function ItinerarySection({
   searchSummary,
   printResult,
   printFoodMode,
+  markedHotelId,
+  markedHotelCheckin,
+  markedTourId,
+  markedRestId,
+  markedTourName,
+  markedRestName,
 }: {
   destId: string;
   destName: string;
@@ -1082,6 +1184,19 @@ export function ItinerarySection({
   hotels: Hotel[];
   pinnedHotelId: number | null;
   token: string | null;
+  // ESCOLHAS MARCADAS NA PÁGINA DO DESTINO (especificação de Adelci,
+  // 16–17/12/2026): o hotel marcado entra como a hospedagem do
+  // roteiro (acima do pinnedHotelId — é a escolha mais recente e
+  // explícita da pessoa) e o check-in marcado preenche a data de
+  // início; o passeio e o restaurante marcados vão na chamada como
+  // prefTourId/prefRestId (prioridade na montagem, no servidor). Só a
+  // página do destino passa estes props.
+  markedHotelId?: number | null;
+  markedHotelCheckin?: string | null;
+  markedTourId?: number | null;
+  markedRestId?: number | null;
+  markedTourName?: string | null;
+  markedRestName?: string | null;
   // Componentes da pesquisa que gerou o roteiro (opcional): sem eles —
   // ou com nº de pessoas diferente do da pesquisa — o bloco de
   // fechamento não aparece (não inventar números).
@@ -1093,8 +1208,14 @@ export function ItinerarySection({
   printFoodMode?: "restaurantes" | "lanches";
 }) {
   const [people, setPeople] = useState(String(initialPeople ?? 2));
-  const [startDate, setStartDate] = useState("");
-  const [hotelId, setHotelId] = useState<string>(pinnedHotelId ? String(pinnedHotelId) : "");
+  // Data de início nasce do check-in do hotel MARCADO, quando há um
+  // (as datas do cartão marcado são as datas da escolha).
+  const [startDate, setStartDate] = useState(markedHotelCheckin ?? "");
+  // Hospedagem inicial: o hotel MARCADO na página do destino manda;
+  // sem marcação, vale o pinnedHotelId de sempre (a casa procurada).
+  const [hotelId, setHotelId] = useState<string>(
+    markedHotelId ? String(markedHotelId) : pinnedHotelId ? String(pinnedHotelId) : "",
+  );
   // Lista de troca aberta dentro do bloco do hotel do roteiro já
   // montado (usabilidade, 16/12/2026 — ver applyHotel).
   const [showHotelPicker, setShowHotelPicker] = useState(false);
@@ -1124,6 +1245,10 @@ export function ItinerarySection({
         teto,
         people: peopleNum,
         hotelId: (hotelOverride ?? hotelId) ? Number(hotelOverride ?? hotelId) : null,
+        // Prioridades das escolhas marcadas (página do destino): o
+        // servidor as põe na frente da fila de rotação do seu tipo.
+        prefTourId: markedTourId ?? null,
+        prefRestId: markedRestId ?? null,
       }),
     onSuccess: (res) => {
       if (!res.ok) {
@@ -1153,6 +1278,25 @@ export function ItinerarySection({
     setHotelId(next);
     if (data) build.mutate(next);
   };
+
+  // Marcação feita com esta seção já montada (a pessoa marcou ou
+  // desmarcou o hotel sem sair da página do destino): a hospedagem do
+  // formulário acompanha — marcar adota o hotel marcado (e remonta na
+  // hora, se já há roteiro, pelo mesmo applyHotel da troca manual);
+  // desmarcar o hotel que estava escolhido aqui volta o seletor para
+  // "a mesma da pesquisa".
+  const prevMarkedHotelRef = useRef<number | null>(markedHotelId ?? null);
+  useEffect(() => {
+    const prev = prevMarkedHotelRef.current;
+    const cur = markedHotelId ?? null;
+    if (cur === prev) return;
+    prevMarkedHotelRef.current = cur;
+    if (cur !== null) applyHotel(String(cur));
+    else if (prev !== null && hotelId === String(prev)) applyHotel("");
+    // applyHotel/hotelId lidos do render atual de propósito: o gatilho
+    // é só a mudança da marcação.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markedHotelId]);
 
   const diaria = data?.hotel?.diaria ?? null;
   // Hospedagem por QUARTO (mesma convenção da pesquisa, 13/12/2026): um
@@ -1523,6 +1667,16 @@ export function ItinerarySection({
 
   const days = data ? Array.from({ length: data.nights }, (_, i) => i + 1) : [];
 
+  // Opções do seletor de hospedagem: as 30 primeiras da lista + o
+  // hotel MARCADO, se ele estiver além das 30 — o seletor precisa
+  // mostrar a escolha que está valendo.
+  const hotelOptions = (() => {
+    const opts = hotels.slice(0, 30);
+    const marked = markedHotelId ? hotels.find((h) => h.id === markedHotelId) : undefined;
+    return marked && !opts.some((h) => h.id === marked.id) ? [...opts, marked] : opts;
+  })();
+  const markedHotelName = markedHotelId ? (hotels.find((h) => h.id === markedHotelId)?.name ?? null) : null;
+
   // PDF do roteiro (16/12/2026): monta o retrato do roteiro EXATAMENTE
   // como ele está na tela — itens já trocados incluídos, registros de
   // contato/reserva (onde mora o código do voucher) incluídos — e pede
@@ -1642,7 +1796,7 @@ export function ItinerarySection({
         <Field label="Hospedagem do roteiro" hint="Com o roteiro montado, trocar aqui remonta o roteiro na hora com o novo hotel.">
           <select className={inputCls} value={hotelId} onChange={(e) => applyHotel(e.target.value)} aria-label="Hospedagem do roteiro">
             <option value="">A mesma da pesquisa (mesmo valor)</option>
-            {hotels.slice(0, 30).map((h) => (
+            {hotelOptions.map((h) => (
               <option key={h.id} value={h.id}>
                 {h.name}
                 {h.diaria !== null ? ` — ${fmtBRL(h.diaria)}/diária` : h.diariaExt ? ` — ${h.diariaExt}/diária` : ""}
@@ -1656,6 +1810,33 @@ export function ItinerarySection({
           </GoldButton>
         </div>
       </form>
+      {(markedHotelId || markedTourId || markedRestId) && (
+        <p className="mt-3 text-sm text-[var(--dim)]">
+          Suas escolhas marcadas neste destino entram neste roteiro com prioridade
+          {markedHotelName ? (
+            <>
+              : hotel <strong className="text-[var(--text)]">{markedHotelName}</strong>
+            </>
+          ) : (
+            ""
+          )}
+          {markedTourName ? (
+            <>
+              {" · "}passeio <strong className="text-[var(--text)]">{markedTourName}</strong>
+            </>
+          ) : (
+            ""
+          )}
+          {markedRestName ? (
+            <>
+              {" · "}restaurante <strong className="text-[var(--text)]">{markedRestName}</strong>
+            </>
+          ) : (
+            ""
+          )}
+          .
+        </p>
+      )}
       {error && <p role="alert" className="mt-3 text-sm text-[var(--bad)]">{error}</p>}
       {guestGate.prompt}
 
