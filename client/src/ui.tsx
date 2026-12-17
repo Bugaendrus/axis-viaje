@@ -60,6 +60,31 @@ export function BrandHero() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Número institucional da Axis Viaje (decisão do proprietário, 16/12/2026):
+// WhatsApp Business (84) 99483-3737, canal MANUAL da equipe para dúvidas
+// sobre destinos, hospedagens e roteiros. É o contato público da
+// plataforma — distinto do WhatsApp de cada casa (reserva direta) e do
+// WhatsApp da Bugaendrus. Nada de atendimento automático prometido: quem
+// responde é a equipe. A mensagem pré-preenchida é a saudação dos
+// contatos da Axis ("Vim pela Axis Viaje").
+export const AXIS_WHATSAPP_DISPLAY = "(84) 99483-3737";
+export const AXIS_WHATSAPP_URL = `https://wa.me/5584994833737?text=${encodeURIComponent("Olá! Vim pela Axis Viaje.")}`;
+
+/** Botão-link para o WhatsApp da equipe Axis Viaje (abre o WhatsApp). */
+export function AxisWhatsAppLink({ label }: { label?: string }) {
+  return (
+    <a
+      href={AXIS_WHATSAPP_URL}
+      target="_blank"
+      rel="noreferrer"
+      className="btn-like inline-flex items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-transparent px-4 py-2.5 font-medium text-[var(--text)] transition-opacity"
+    >
+      {label ?? "Fale com a Axis Viaje no WhatsApp"}
+    </a>
+  );
+}
+
 /** Brand footer: compass symbol + name, closing the page. */
 export function BrandFooter() {
   return (
@@ -74,6 +99,18 @@ export function BrandFooter() {
       <p className="max-w-md text-xs text-[var(--dim)]">
         Curadoria de viagens com descanso de verdade: destinos avaliados pelo método AXIS, hospedagem com reserva
         direta, passeios, restaurantes e roteiro dia a dia.
+      </p>
+      <a
+        href={AXIS_WHATSAPP_URL}
+        target="_blank"
+        rel="noreferrer"
+        className="btn-like mt-2 inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-5 py-2.5 font-semibold text-[var(--on-accent)] transition-opacity"
+      >
+        Fale com a Axis Viaje no WhatsApp
+      </a>
+      <p className="max-w-md text-xs text-[var(--dim)]">
+        Canal da equipe Axis Viaje — {AXIS_WHATSAPP_DISPLAY}. Atendimento manual da nossa equipe para dúvidas
+        sobre destinos, hospedagens e roteiros.
       </p>
     </footer>
   );
