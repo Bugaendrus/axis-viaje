@@ -2449,7 +2449,7 @@ export const SEED: SeedData = {
    {
     "nome": "Pousada Bugaendrus",
     "tipo": "Pousada · Touros",
-    "diaria": 582,
+    "diaria": 390,
     "nota": 9.4,
     "aval": 117,
     "voucher": "AXIS-BUGAENDRUS",
