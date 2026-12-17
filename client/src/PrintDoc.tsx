@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // PDF do roteiro/curadoria (decisão do proprietário, 16/12/2026): o botão
-// "Imprimir / baixar PDF" — no cartão de resultado da pesquisa e na tela
-// do roteiro — monta um DOCUMENTO LIMPO de impressão com a curadoria
+// "Imprimir / baixar PDF" — no cartão de resultado da pesquisa (logo
+// abaixo do total discriminado), na tela do roteiro e na página da
+// cidade (Visão geral) — monta um DOCUMENTO LIMPO de impressão com a curadoria
 // (destino, as três notas com os motivos, o selo e o total discriminado)
 // e, vindo do roteiro, o dia a dia completo com a hospedagem indicada.
 //
@@ -71,6 +72,16 @@ export type AxisPrintItinerary = {
   } | null;
 };
 
+export type AxisPrintDestino = {
+  // Destaques públicos do destino (nome + Nota AXIS), montados com os
+  // dados que a página da cidade já carregou quando o botão é tocado —
+  // hoje, as hospedagens mais bem avaliadas (a lista da aba Hospedagem
+  // já vem ranqueada pela Nota AXIS). Passeios e restaurantes NÃO entram:
+  // as listas deles são buscadas dentro dos componentes das próprias
+  // abas e não estão em mãos na Visão geral sem nova chamada ao servidor.
+  hospedagem: { name: string; notaAxis: number | null }[];
+};
+
 export type AxisPrintPayload = {
   // Resultado da pesquisa que originou o documento; null só no caso
   // (defensivo) de um roteiro reaberto sem o contexto da pesquisa.
@@ -79,6 +90,9 @@ export type AxisPrintPayload = {
   foodMode: "restaurantes" | "lanches";
   avaliadoLabel: string | null;
   itinerary: AxisPrintItinerary | null;
+  // Folha de curadoria do destino (botão da página da cidade): quando
+  // presente, o documento ganha a seção de destaques do destino.
+  destino?: AxisPrintDestino | null;
 };
 
 /** Pede a impressão do documento com este retrato dos dados da tela. */
@@ -91,8 +105,9 @@ export function curadoriaPrintPayload(
   result: TripResult,
   foodMode: "restaurantes" | "lanches",
   avaliadoLabel: string | null,
+  destino?: AxisPrintDestino | null,
 ): AxisPrintPayload {
-  return { result, destName: result.name, foodMode, avaliadoLabel, itinerary: null };
+  return { result, destName: result.name, foodMode, avaliadoLabel, itinerary: null, destino: destino ?? null };
 }
 
 function fmtNota(v: number): string {
@@ -275,6 +290,25 @@ function PrintDocument({ payload }: { payload: AxisPrintPayload }) {
               quádruplos podem sair mais baratos do que dois quartos duplos.
             </p>
           )}
+        </section>
+      )}
+
+      {payload.destino && payload.destino.hospedagem.length > 0 && (
+        <section className="ap-section">
+          <h2 className="ap-h2">Destaques de hospedagem em {payload.destName}</h2>
+          <div className="ap-table">
+            {payload.destino.hospedagem.map((h) => (
+              <div key={h.name} className="ap-row">
+                <span>{h.name}</span>
+                <span>{h.notaAxis !== null ? `Nota AXIS ${fmtNota(h.notaAxis)}` : "Nota AXIS em coleta"}</span>
+              </div>
+            ))}
+          </div>
+          <p className="ap-note">
+            As hospedagens mais bem avaliadas de {payload.destName} na curadoria da Axis Viaje, pela Nota
+            AXIS de cada casa. A lista completa, com fotos e reserva direta, está na página do destino em
+            axis-viaje.com.br.
+          </p>
         </section>
       )}
 
