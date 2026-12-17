@@ -1472,6 +1472,123 @@ export function InlineToggleChevron({ open }: { open: boolean }) {
 }
 
 /**
+ * ------------------------------------------------------------------
+ * ESCOLHAS MARCADAS NA PÁGINA DO DESTINO (especificação de Adelci,
+ * 16/12/2026 23:49 + 17/12/2026 00:01): seleção ÚNICA por tipo — um
+ * hotel, um passeio e um restaurante marcados por destino — e troca
+ * SEMPRE confirmada, nunca silenciosa. Ao pedir a marcação de outro
+ * item já havendo um marcado do mesmo tipo, o cartão pergunta
+ * "Você já tem um {tipo} escolhido: {atual}. Atualizar para {novo}?"
+ * e só a confirmação troca; "Manter o atual" não muda nada. As
+ * escolhas alimentam o roteiro do destino: o hotel marcado entra
+ * como hospedagem e o passeio/restaurante marcados entram com
+ * prioridade na montagem (ver buildItinerary: prefTourId/prefRestId).
+ */
+export interface MarkedChoice {
+  id: number;
+  name: string;
+}
+
+/** Hotel marcado: carrega as datas digitadas no cartão da casa — as
+ * datas do cartão marcado SÃO as datas da escolha. */
+export interface MarkedHotelChoice extends MarkedChoice {
+  checkin: string;
+  checkout: string;
+}
+
+/** Controle de marcação de UM cartão, montado por quem guarda a
+ * seleção (a página do destino): `marked` = este cartão é o marcado;
+ * `otherName` = nome do item marcado quando é OUTRO cartão. */
+export interface MarkControl {
+  marked: boolean;
+  otherName: string | null;
+  onMark: () => void;
+  onUnmark: () => void;
+}
+
+/** Caixa de confirmação da troca — o texto é o da especificação do
+ * proprietário; sem a confirmação dele, nada muda. */
+export function SwapConfirmBox({
+  kindLabel,
+  currentName,
+  newName,
+  onConfirm,
+  onCancel,
+}: {
+  kindLabel: string;
+  currentName: string;
+  newName: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="mt-3 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] p-3">
+      <p className="text-sm">
+        Você já tem um {kindLabel} escolhido: <strong>{currentName}</strong>. Atualizar para{" "}
+        <strong>{newName}</strong>?
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <GoldButton onClick={onConfirm}>Confirmar a troca</GoldButton>
+        <GhostButton onClick={onCancel}>Manter o atual</GhostButton>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Linha de marcação de um cartão (hotel, passeio ou restaurante):
+ * - cartão marcado: etiqueta dourada "ESCOLHIDO" + botão Desmarcar;
+ * - outro cartão marcado: o botão "Escolher este …" abre ANTES a
+ *   SwapConfirmBox — a troca só acontece na confirmação;
+ * - nada marcado: o botão marca direto.
+ */
+export function MarkChoiceControl({
+  control,
+  kindLabel,
+  itemName,
+}: {
+  control: MarkControl;
+  kindLabel: string;
+  itemName: string;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (control.marked) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">
+          ESCOLHIDO
+        </span>
+        <GhostButton onClick={control.onUnmark}>Desmarcar</GhostButton>
+      </div>
+    );
+  }
+  if (confirming && control.otherName) {
+    return (
+      <SwapConfirmBox
+        kindLabel={kindLabel}
+        currentName={control.otherName}
+        newName={itemName}
+        onConfirm={() => {
+          setConfirming(false);
+          control.onMark();
+        }}
+        onCancel={() => setConfirming(false)}
+      />
+    );
+  }
+  return (
+    <GhostButton
+      onClick={() => {
+        if (control.otherName) setConfirming(true);
+        else control.onMark();
+      }}
+    >
+      Escolher este {kindLabel}
+    </GhostButton>
+  );
+}
+
+/**
  * Lista recolhível no padrão aprovado pelo proprietário (14/12/2026, o
  * mesmo dos eletropostos e dos painéis de resultados): cabeçalho sempre
  * visível com título + contagem de itens, área de lista com altura
