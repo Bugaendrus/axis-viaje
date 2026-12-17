@@ -1095,6 +1095,9 @@ export function ItinerarySection({
   const [people, setPeople] = useState(String(initialPeople ?? 2));
   const [startDate, setStartDate] = useState("");
   const [hotelId, setHotelId] = useState<string>(pinnedHotelId ? String(pinnedHotelId) : "");
+  // Lista de troca aberta dentro do bloco do hotel do roteiro já
+  // montado (usabilidade, 16/12/2026 — ver applyHotel).
+  const [showHotelPicker, setShowHotelPicker] = useState(false);
   const [data, setData] = useState<Itinerary | null>(null);
   // Contador de montagens: é o resetKey da seção recolhível do roteiro —
   // montar (ou remontar) reabre a seção mesmo se a pessoa a recolheu.
@@ -1108,7 +1111,11 @@ export function ItinerarySection({
   const peopleNum = Math.max(1, Number(people) || 1);
 
   const build = useMutation({
-    mutationFn: () =>
+    // hotelOverride: a troca de hospedagem com o roteiro já montado
+    // passa o novo hotel direto na chamada (o estado hotelId pode ainda
+    // não ter atualizado quando a remontagem dispara). Sem override,
+    // usa o hotelId do estado — o caminho do formulário.
+    mutationFn: (hotelOverride?: string) =>
       api.buildItinerary({
         destId,
         nights,
@@ -1116,7 +1123,7 @@ export function ItinerarySection({
         profile,
         teto,
         people: peopleNum,
-        hotelId: hotelId ? Number(hotelId) : null,
+        hotelId: (hotelOverride ?? hotelId) ? Number(hotelOverride ?? hotelId) : null,
       }),
     onSuccess: (res) => {
       if (!res.ok) {
@@ -1132,6 +1139,20 @@ export function ItinerarySection({
     },
     onError: () => setError("Não consegui montar o roteiro agora. Tente de novo."),
   });
+
+  // TROCA DE HOSPEDAGEM (usabilidade, 16/12/2026): o criador não achou
+  // como trocar o hotel do roteiro — o seletor do formulário ficava
+  // longe do bloco do hotel e mudar o seletor, sozinho, não aplicava
+  // nada. Agora escolher outro hotel — no seletor do formulário ou na
+  // lista dentro do bloco do hotel — REMONTA o roteiro na hora, pelo
+  // mesmo caminho do botão "Remontar o roteiro": os totais e os dias
+  // atualizam sem clique extra. Sem roteiro montado, só guarda a
+  // escolha para a montagem. (Remontar sempre refez os itens a partir
+  // da montagem — é a semântica que o "Remontar" já tinha.)
+  const applyHotel = (next: string) => {
+    setHotelId(next);
+    if (data) build.mutate(next);
+  };
 
   const diaria = data?.hotel?.diaria ?? null;
   // Hospedagem por QUARTO (mesma convenção da pesquisa, 13/12/2026): um
@@ -1592,7 +1613,7 @@ export function ItinerarySection({
         className="grid gap-4 sm:grid-cols-3"
         onSubmit={(e) => {
           e.preventDefault();
-          build.mutate();
+          build.mutate(undefined);
         }}
       >
         <Field label="Pessoas">
@@ -1609,8 +1630,8 @@ export function ItinerarySection({
         <Field label="Data de início (opcional)" hint="Usada nas reservas de passeio e mesa.">
           <input className={inputCls} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} aria-label="Data de início da viagem" />
         </Field>
-        <Field label="Hospedagem do roteiro">
-          <select className={inputCls} value={hotelId} onChange={(e) => setHotelId(e.target.value)} aria-label="Hospedagem do roteiro">
+        <Field label="Hospedagem do roteiro" hint="Com o roteiro montado, trocar aqui remonta o roteiro na hora com o novo hotel.">
+          <select className={inputCls} value={hotelId} onChange={(e) => applyHotel(e.target.value)} aria-label="Hospedagem do roteiro">
             <option value="">A mesma da pesquisa (mesmo valor)</option>
             {hotels.slice(0, 30).map((h) => (
               <option key={h.id} value={h.id}>
@@ -1672,7 +1693,63 @@ export function ItinerarySection({
                 {data.hotel.whats && <GoldButton onClick={() => void reserveHotel("whatsapp")}>WhatsApp da casa</GoldButton>}
                 {data.hotel.site && !data.hotel.reserva && <GhostButton onClick={() => void reserveHotel("site")}>Site oficial</GhostButton>}
                 {data.hotel.tel && <GhostButton onClick={() => void reserveHotel("telefone")}>Ligar {data.hotel.tel}</GhostButton>}
+                <GhostButton onClick={() => setShowHotelPicker((v) => !v)} aria-expanded={showHotelPicker}>
+                  {showHotelPicker ? "Fechar a troca" : "Trocar hospedagem"}
+                </GhostButton>
               </div>
+              {showHotelPicker && (
+                <div className="mt-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-2">
+                  <p className="px-2 pb-2 text-xs text-[var(--dim)]">
+                    Toque numa hospedagem para trocar: o roteiro remonta na hora com o novo hotel e os totais atualizam.
+                  </p>
+                  <div className="max-h-72 space-y-1 overflow-y-auto">
+                    <button
+                      type="button"
+                      disabled={build.isPending}
+                      aria-pressed={hotelId === ""}
+                      onClick={() => {
+                        applyHotel("");
+                        setShowHotelPicker(false);
+                      }}
+                      className={`block w-full rounded-[8px] border px-3 py-2 text-left ${hotelId === "" ? "border-[var(--accent)] bg-[var(--surface)]" : "border-transparent hover:border-[var(--border)]"}`}
+                    >
+                      <span className="block font-medium">
+                        A mesma da pesquisa (mesmo valor)
+                        {hotelId === "" && <span className="ml-2 text-xs font-semibold text-[var(--accent-2)]">NO ROTEIRO</span>}
+                      </span>
+                      <span className="block text-sm text-[var(--dim)]">
+                        A hospedagem que a pesquisa contou{hotelId === "" ? ` — hoje, ${data.hotel.name}` : ""}
+                      </span>
+                    </button>
+                    {hotels.slice(0, 30).map((h) => {
+                      const selected = hotelId === String(h.id);
+                      const isCurrent = selected || (hotelId === "" && h.id === data.hotel?.id);
+                      return (
+                        <button
+                          key={h.id}
+                          type="button"
+                          disabled={build.isPending}
+                          aria-pressed={selected}
+                          onClick={() => {
+                            applyHotel(String(h.id));
+                            setShowHotelPicker(false);
+                          }}
+                          className={`block w-full rounded-[8px] border px-3 py-2 text-left ${isCurrent ? "border-[var(--accent)] bg-[var(--surface)]" : "border-transparent hover:border-[var(--border)]"}`}
+                        >
+                          <span className="block font-medium">
+                            {h.name}
+                            {isCurrent && <span className="ml-2 text-xs font-semibold text-[var(--accent-2)]">NO ROTEIRO</span>}
+                          </span>
+                          <span className="block text-sm text-[var(--dim)]">
+                            Nota AXIS {h.notaAxis !== null ? h.notaAxis.toFixed(1) : "em coleta"} ·{" "}
+                            {h.diaria !== null ? `${fmtBRL(h.diaria)}/diária` : h.diariaExt ? `${h.diariaExt}/diária` : "diária a confirmar com a casa"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {recordMsg["hotel"] && <p role="status" className="mt-2 text-sm text-[var(--ok)]">{recordMsg["hotel"]}</p>}
             </article>
           )}
