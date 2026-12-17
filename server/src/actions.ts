@@ -13719,6 +13719,18 @@ export const Actions = {
       teto: z.number().min(0).max(200000),
       people: z.number().int().min(1).max(10),
       hotelId: z.number().int().positive().nullable(),
+      // ESCOLHAS MARCADAS NA PÁGINA DO DESTINO (especificação de
+      // Adelci, 16/12/2026 23:49 + 17/12/2026 00:01): o passeio e o
+      // restaurante que a pessoa MARCOU nas abas do destino entram na
+      // montagem com PRIORIDADE — vão para a frente da fila de rotação
+      // do seu tipo (o hotel marcado já entra pelo hotelId acima, que
+      // é a escolha explícita de sempre). É preferência ordenada, não
+      // filtro nem imposição: valem as réguas de sempre por cima dela
+      // (turno certo do passeio, casa fechada no turno nunca entra,
+      // variedade de restaurantes, passeio não repete). Opcionais e
+      // anuláveis: chamada sem eles monta exatamente como antes.
+      prefTourId: z.number().int().positive().nullable().optional(),
+      prefRestId: z.number().int().positive().nullable().optional(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -14087,12 +14099,31 @@ export const Actions = {
       // podendo entrar (com o aviso de horário de sempre), e a régua
       // absoluta do nextRest (casa com abreJantar === false nunca
       // entra à noite) segue valendo por cima desta ordem.
-      const restRotationPool =
+      let restRotationPool =
         args.motivation === "trabalho"
           ? [...rotationPool].sort(
               (a, b) => Number(b.abreJantar === true) - Number(a.abreJantar === true),
             )
           : rotationPool;
+
+      // RESTAURANTE MARCADO PELA PESSOA (especificação de Adelci,
+      // 16–17/12/2026 — ver prefRestId no schema): a casa marcada vai
+      // para a FRENTE da fila de rotação das refeições. Se o filtro de
+      // perfil de gasto a tinha deixado fora da rotação automática, a
+      // escolha explícita prevalece e ela entra mesmo assim — a mesma
+      // doutrina da troca manual, que sempre pôde trazer qualquer casa
+      // do pool completo. As réguas absolutas seguem por cima: casa
+      // fechada no turno nunca entra (nextRest) e a variedade continua
+      // decidindo os demais turnos. `prefRestAplicado` alimenta a nota
+      // de transparência no fim da montagem.
+      let prefRestAplicado = false;
+      if (args.prefRestId) {
+        const pref = restaurantPool.find((r) => r.id === args.prefRestId);
+        if (pref) {
+          prefRestAplicado = true;
+          restRotationPool = [pref, ...restRotationPool.filter((r) => r.id !== pref.id)];
+        }
+      }
 
       // FILTRO DE PERFIL DE GASTO DOS PASSEIOS (decisão de Adelci,
       // 14/12/2026): a MESMA régua dos restaurantes (o mesmo
@@ -14256,13 +14287,37 @@ export const Actions = {
       // A rotação automática sorteia do pool JÁ filtrado pelo perfil
       // de gasto (tourRotationPool); o tourPool completo segue na
       // resposta para a troca manual.
-      const toursOrdered = cultureFirst
+      let toursOrdered = cultureFirst
         ? [...tourRotationPool].sort((a, b) => {
             const score = (t: (typeof tourPool)[number]) =>
               /visita|city|hist/i.test(`${t.tipo ?? ""} ${t.name}`) ? 0 : 1;
             return score(a) - score(b) || (b.notaAxis ?? -1) - (a.notaAxis ?? -1);
           })
         : tourRotationPool;
+
+      // PASSEIO MARCADO PELA PESSOA (especificação de Adelci,
+      // 16–17/12/2026 — ver prefTourId no schema): o passeio marcado
+      // vai para a FRENTE da fila de rotação — o nextTour o sorteia no
+      // primeiro turno em que ele é elegível. Se o filtro de perfil o
+      // tinha deixado fora da rotação automática, a escolha explícita
+      // prevalece e ele entra mesmo assim (a mesma doutrina do
+      // restaurante marcado, acima). As réguas de sempre seguem por
+      // cima: turno certo (tourSlots), dia 1 sem passeio, trabalho
+      // curto sem passeio e passeio nunca repete. `prefTourAplicado`
+      // alimenta a nota de transparência no fim da montagem.
+      let prefTourAplicado = false;
+      if (args.prefTourId) {
+        const pref = tourPool.find((t) => t.id === args.prefTourId);
+        if (pref) {
+          prefTourAplicado = true;
+          toursOrdered = [pref, ...toursOrdered.filter((t) => t.id !== pref.id)];
+        }
+      }
+      if (prefTourAplicado || prefRestAplicado) {
+        notes.push(
+          "Este roteiro deu prioridade às suas escolhas marcadas na página do destino: o que você marcou entra primeiro na fila de cada turno, respeitando o horário e o turno de cada passeio e restaurante.",
+        );
+      }
 
       interface Item {
         id: string;
