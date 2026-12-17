@@ -112,6 +112,12 @@ export function BrandFooter() {
         Canal da equipe Axis Viaje — {AXIS_WHATSAPP_DISPLAY}. Atendimento manual da nossa equipe para dúvidas
         sobre destinos, hospedagens e roteiros.
       </p>
+      <a
+        href="#/radar"
+        className="mt-2 text-sm font-medium text-[var(--accent-2)] underline decoration-[var(--accent)] underline-offset-4"
+      >
+        Radar Axis Viaje — os destinos mais buscados do momento
+      </a>
     </footer>
   );
 }
