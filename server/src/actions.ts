@@ -13740,6 +13740,10 @@ export const Actions = {
           whats: z.string().nullable(),
           tel: z.string().nullable(),
           voucher: z.string().nullable(),
+          // Texto público da ficha da casa (o mesmo `pq` do cartão):
+          // o PDF do roteiro o imprime como descrição curta da
+          // hospedagem escolhida (decisão de Adelci, 16/12/2026).
+          pq: z.string().nullable(),
         })
         .nullable(),
       items: z.array(
@@ -13751,6 +13755,11 @@ export const Actions = {
           refId: z.number().nullable(),
           title: z.string(),
           subtitle: z.string(),
+          // Texto descritivo curto da ficha do item (passeio:
+          // `descricao` da ficha, com `pq` como reserva; restaurante:
+          // `pq` da ficha; null em turnos livres e quando a ficha não
+          // tem texto). Só o PDF do roteiro o usa (16/12/2026).
+          desc: z.string().nullable(),
           cost: z.number().nullable(),
           site: z.string().nullable(),
           whats: z.string().nullable(),
@@ -13770,6 +13779,9 @@ export const Actions = {
               custo: z.number(),
               custoPessoa: z.number(),
               subtitle: z.string(),
+              // Mesma descrição de ficha do item (ver `desc` acima):
+              // a troca por uma sugestão mantém o texto no PDF.
+              desc: z.string().nullable(),
               site: z.string().nullable(),
               whats: z.string().nullable(),
               tel: z.string().nullable(),
@@ -14138,6 +14150,7 @@ export const Actions = {
         custo: number;
         custoPessoa: number;
         subtitle: string;
+        desc: string | null;
         site: string | null;
         whats: string | null;
         tel: string | null;
@@ -14176,6 +14189,7 @@ export const Actions = {
               r.menu.length > 0
                 ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`
                 : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
+            desc: r.pq,
             site: r.site,
             whats: r.whats,
             tel: r.tel,
@@ -14199,6 +14213,7 @@ export const Actions = {
             custo: t.precoTipo === "veiculo" ? base : round2(base * args.people),
             custoPessoa: round2(pp as number),
             subtitle: [t.duracao, t.horarioSaida].filter(Boolean).join(" · ") || "Horário a combinar com a operadora",
+            desc: t.descricao ?? t.pq,
             site: t.site,
             whats: t.whats,
             tel: t.tel,
@@ -14257,6 +14272,9 @@ export const Actions = {
         refId: number | null;
         title: string;
         subtitle: string;
+        // Descrição curta da ficha (passeio: descricao/pq; restaurante:
+        // pq) — null em turnos livres e fichas sem texto. Ver o schema.
+        desc: string | null;
         cost: number | null;
         site: string | null;
         whats: string | null;
@@ -14520,6 +14538,7 @@ export const Actions = {
             subtitle: praia
               ? "Sem passeio cadastrado para este destino ainda — aproveite a praia e a região no seu ritmo."
               : "Sem passeio cadastrado para este destino ainda — aproveite a cidade no seu ritmo.",
+            desc: null,
             cost: 0,
             site: null,
             whats: null,
@@ -14547,6 +14566,7 @@ export const Actions = {
           refId: t.id,
           title: t.name,
           subtitle: [t.duracao, t.horarioSaida].filter(Boolean).join(" · ") || "Horário a combinar com a operadora",
+          desc: t.descricao ?? t.pq,
           cost,
           site: t.site,
           whats: t.whats,
@@ -14567,6 +14587,7 @@ export const Actions = {
             refId: null,
             title: `${label} livre`,
             subtitle: "Sem restaurante cadastrado para este destino ainda.",
+            desc: null,
             cost: 0,
             site: null,
             whats: null,
@@ -14603,6 +14624,7 @@ export const Actions = {
             r.menu.length > 0
               ? `Cardápio no app (${r.menu.length} pratos) · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`
               : `Cardápio a confirmar com a casa · Nota AXIS ${r.notaAxis !== null ? r.notaAxis.toFixed(1) : "em coleta"}`,
+          desc: r.pq,
           cost,
           site: r.site,
           whats: r.whats,
@@ -14620,6 +14642,7 @@ export const Actions = {
         refId: null,
         title,
         subtitle,
+        desc: null,
         cost: 0,
         site: null,
         whats: null,
@@ -14781,6 +14804,9 @@ export const Actions = {
               whats: chosenHotel.h.whats,
               tel: chosenHotel.h.tel,
               voucher: chosenHotel.h.voucher,
+              // Texto público da ficha (mesma limpeza dos demais
+              // textos públicos) para a descrição no PDF do roteiro.
+              pq: cleanPublicText(chosenHotel.h.pq),
             }
           : null,
         items,
@@ -14802,7 +14828,9 @@ export const Actions = {
       profile: z.string().min(1).max(20),
       teto: z.number().min(0).max(200000),
       totalEstimado: z.number().min(0).max(1000000).nullable(),
-      itemsJson: z.string().min(2).max(20000),
+      // Teto folgado: desde 16/12/2026 os itens carregam também a
+      // descrição curta da ficha (desc), que engorda o JSON salvo.
+      itemsJson: z.string().min(2).max(40000),
     }),
     response: z.object({ ok: z.boolean(), error: z.string().nullable(), code: z.string().nullable() }),
     async handler(ctx, args) {
