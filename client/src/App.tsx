@@ -2859,6 +2859,15 @@ function VerdictCard({
             <CostBreakdown result={result} foodMode={foodMode} />
           </div>
         )}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <GoldButton onClick={() => requestAxisPrint(curadoriaPrintPayload(result, foodMode, avaliadoChip))}>
+            Imprimir / baixar PDF
+          </GoldButton>
+          <span className="text-xs text-[var(--dim)]">
+            A curadoria completa desta viagem — notas, motivos e o total — num documento para salvar ou
+            imprimir.
+          </span>
+        </div>
         {result.mode === "carro-eletrico" && evOrigin && (
           <ChargingStationsSection origin={evOrigin} destLat={result.lat} destLon={result.lon} />
         )}
@@ -2904,9 +2913,6 @@ function VerdictCard({
         <div className="mt-4 flex flex-wrap gap-2">
           <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
           <GhostButton onClick={onOpenCity}>Ver fotos, hospedagem, restaurantes e passeios</GhostButton>
-          <GhostButton onClick={() => requestAxisPrint(curadoriaPrintPayload(result, foodMode, avaliadoChip))}>
-            Imprimir / baixar PDF
-          </GhostButton>
           <AxisWhatsAppLink />
         </div>
         <p className="mt-2 text-xs text-[var(--dim)]">
@@ -3261,10 +3267,27 @@ function CityPage({
           )}
           {result.snapUsed && result.snapNote && <p className="mt-2 text-sm text-[var(--dim)]">{result.snapNote}</p>}
           <div className="mt-5 flex flex-wrap gap-2">
+            <GoldButton
+              onClick={() =>
+                requestAxisPrint(
+                  curadoriaPrintPayload(result, searchedParams.foodMode, avaliadoChip, {
+                    hospedagem: hotelList
+                      .slice(0, 5)
+                      .map((h) => ({ name: h.name, notaAxis: h.notaAxis })),
+                  }),
+                )
+              }
+            >
+              Imprimir / baixar PDF
+            </GoldButton>
             <GoldButton onClick={() => setTab("hospedagem")}>Ver hospedagem em {result.name}</GoldButton>
             <GhostButton onClick={() => setTab("restaurantes")}>Ver restaurantes</GhostButton>
             <GhostButton onClick={() => setTab("passeios")}>Ver passeios</GhostButton>
           </div>
+          <p className="mt-2 text-xs text-[var(--dim)]">
+            O PDF traz a folha de curadoria de {result.name}: as notas do destino, os motivos e os destaques
+            de hospedagem, com a data de geração.
+          </p>
           <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />
         </section>
       )}
