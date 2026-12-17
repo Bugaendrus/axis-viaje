@@ -13,6 +13,7 @@ Field,
 GhostButton,
 GoldButton,
 IMAGES,
+MarkChoiceControl,
 MediaGallery,
 mediaSrc,
 PlacePhotoCover,
@@ -36,6 +37,8 @@ type Client,
 type GoNow,
 type GuestId,
 type Hotel,
+type MarkedChoice,
+type MarkedHotelChoice,
 type MediaItem,
 type PlaceHerePlace,
 type TripResult,
@@ -3039,6 +3042,13 @@ const BAND_FILTERS: { id: number | null; label: string; detail: string | null }[
   { id: 2, label: "Premium", detail: "acima de R$ 600" },
 ];
 
+// Data de campo date (aaaa-mm-dd) → dd/mm/aaaa, por fatiamento — sem
+// passar por Date, para fuso nenhum virar o dia.
+function fmtDataCampo(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return y && m && d ? `${d}/${m}/${y}` : iso;
+}
+
 // Perfil de hospedagem do cliente (PROFILES: economica/intermediaria/
 // premium) → faixa do filtro. Sem login ou sem perfil conhecido: null
 // ("Todos").
@@ -3098,6 +3108,22 @@ function CityPage({
   useEffect(() => {
     setBandFilter(bandFromProfile(clientProfile));
   }, [result.destId, initialTab, clientProfile]);
+  // ESCOLHAS MARCADAS (especificação de Adelci, 16/12/2026 23:49 +
+  // 17/12/2026 00:01): seleção ÚNICA por tipo neste destino — um
+  // hotel (com as datas de check-in/check-out do cartão dele), um
+  // passeio e um restaurante. A troca de um marcado por outro pede
+  // confirmação no próprio cartão (MarkChoiceControl, em ui.tsx) —
+  // nunca é silenciosa. Trocar de destino zera as três marcações: a
+  // escolha é do contexto desta página. Sem persistência no servidor:
+  // as escolhas vivem nesta página e alimentam a aba Roteiro daqui.
+  const [markedHotel, setMarkedHotel] = useState<MarkedHotelChoice | null>(null);
+  const [markedTour, setMarkedTour] = useState<MarkedChoice | null>(null);
+  const [markedRest, setMarkedRest] = useState<MarkedChoice | null>(null);
+  useEffect(() => {
+    setMarkedHotel(null);
+    setMarkedTour(null);
+    setMarkedRest(null);
+  }, [result.destId]);
   const bandCounts = [0, 1, 2].map((b) => hotelList.filter((h) => h.band === b).length);
   const visibleHotels = bandFilter === null ? hotelList : hotelList.filter((h) => h.band === bandFilter);
   const img = result.img ? IMAGES[result.img] : undefined;
@@ -3238,6 +3264,81 @@ function CityPage({
         })}
       </div>
 
+      {/* SUAS ESCOLHAS (16–17/12/2026): o resumo das marcações deste
+          destino — hotel com as datas, passeio e restaurante — sempre
+          visível acima das abas, nascendo recolhido atrás da barra
+          dourada (regra geral de interface), com o atalho para montar
+          o roteiro já com as escolhas. */}
+      <CollapsibleListSection
+        className="mt-5"
+        title="Suas escolhas"
+        defaultOpen={false}
+        resetKey={result.destId}
+        hint="O hotel, o passeio e o restaurante que você marcar nas abas entram no seu roteiro com prioridade."
+      >
+        <ul className="space-y-3 text-sm">
+          <li>
+            <span className="font-semibold">Hotel: </span>
+            {markedHotel ? (
+              <>
+                {markedHotel.name}
+                {markedHotel.checkin || markedHotel.checkout ? (
+                  <span className="text-[var(--dim)]">
+                    {" "}· check-in {markedHotel.checkin ? fmtDataCampo(markedHotel.checkin) : "a definir"} · check-out{" "}
+                    {markedHotel.checkout ? fmtDataCampo(markedHotel.checkout) : "a definir"}
+                  </span>
+                ) : (
+                  <span className="text-[var(--dim)]"> · datas a definir no cartão da casa</span>
+                )}{" "}
+                <button type="button" onClick={() => setMarkedHotel(null)} className="font-medium text-[var(--accent-2)] underline underline-offset-2">
+                  desmarcar
+                </button>
+              </>
+            ) : (
+              <span className="text-[var(--dim)]">
+                nenhum marcado — na aba Hospedagem, toque em “Escolher este hotel” no cartão da casa.
+              </span>
+            )}
+          </li>
+          <li>
+            <span className="font-semibold">Passeio: </span>
+            {markedTour ? (
+              <>
+                {markedTour.name}{" "}
+                <button type="button" onClick={() => setMarkedTour(null)} className="font-medium text-[var(--accent-2)] underline underline-offset-2">
+                  desmarcar
+                </button>
+              </>
+            ) : (
+              <span className="text-[var(--dim)]">
+                nenhum marcado — na aba Passeios, toque em “Escolher este passeio” no cartão do passeio.
+              </span>
+            )}
+          </li>
+          <li>
+            <span className="font-semibold">Restaurante: </span>
+            {markedRest ? (
+              <>
+                {markedRest.name}{" "}
+                <button type="button" onClick={() => setMarkedRest(null)} className="font-medium text-[var(--accent-2)] underline underline-offset-2">
+                  desmarcar
+                </button>
+              </>
+            ) : (
+              <span className="text-[var(--dim)]">
+                nenhum marcado — na aba Restaurantes, toque em “Escolher este restaurante” no cartão da casa.
+              </span>
+            )}
+          </li>
+        </ul>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <GoldButton onClick={() => setTab("roteiro")}>Montar o roteiro com as minhas escolhas</GoldButton>
+          {!markedHotel && <GhostButton onClick={() => setTab("hospedagem")}>Escolher o hotel</GhostButton>}
+          {!markedTour && <GhostButton onClick={() => setTab("passeios")}>Escolher o passeio</GhostButton>}
+          {!markedRest && <GhostButton onClick={() => setTab("restaurantes")}>Escolher o restaurante</GhostButton>}
+        </div>
+      </CollapsibleListSection>
+
       {tab === "geral" && (
         <section role="tabpanel" aria-label={`Fotos e visão geral de ${result.name}`} className="mt-5">
           <SectionTitle sub={`Fotos reais verificadas de ${result.name} — cidade, pontos turísticos e praias, cada uma com crédito e fonte.`}>
@@ -3340,7 +3441,24 @@ function CityPage({
             )}
             <div className="space-y-4">
               {visibleHotels.map((h) => (
-                <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} destMedia={hotels.data?.destMedia} destName={hotels.data?.destName} />
+                <HotelCard
+                  key={h.id}
+                  hotel={h}
+                  token={token}
+                  pinned={h.id === pinHotelId}
+                  destMedia={hotels.data?.destMedia}
+                  destName={hotels.data?.destName}
+                  markHotel={{
+                    marked: markedHotel?.id === h.id,
+                    otherName: markedHotel && markedHotel.id !== h.id ? markedHotel.name : null,
+                    selCheckin: markedHotel && markedHotel.id === h.id ? markedHotel.checkin : "",
+                    selCheckout: markedHotel && markedHotel.id === h.id ? markedHotel.checkout : "",
+                    onMark: (ci, co) => setMarkedHotel({ id: h.id, name: h.name, checkin: ci, checkout: co }),
+                    onUnmark: () => setMarkedHotel(null),
+                    onDatesChange: (ci, co) =>
+                      setMarkedHotel((cur) => (cur && cur.id === h.id ? { ...cur, checkin: ci, checkout: co } : cur)),
+                  }}
+                />
               ))}
             </div>
             {hotels.data && hotelList.length > 0 && visibleHotels.length === 0 && (
@@ -3373,6 +3491,12 @@ function CityPage({
             token={token}
             onGoNow={onGoNow}
             defaultOpen={false}
+            marking={{
+              markedId: markedRest?.id ?? null,
+              markedName: markedRest?.name ?? null,
+              onMark: (e) => setMarkedRest({ id: e.id, name: e.name }),
+              onUnmark: () => setMarkedRest(null),
+            }}
           />
         </section>
       )}
@@ -3387,6 +3511,12 @@ function CityPage({
             token={token}
             onGoNow={onGoNow}
             defaultOpen={false}
+            marking={{
+              markedId: markedTour?.id ?? null,
+              markedName: markedTour?.name ?? null,
+              onMark: (t) => setMarkedTour({ id: t.id, name: t.name }),
+              onUnmark: () => setMarkedTour(null),
+            }}
           />
         </section>
       )}
@@ -3408,6 +3538,12 @@ function CityPage({
             printResult={result}
             printFoodMode={searchedParams.foodMode}
             searchSummary={searchSummaryOf(result)}
+            markedHotelId={markedHotel?.id ?? null}
+            markedHotelCheckin={markedHotel?.checkin || null}
+            markedTourId={markedTour?.id ?? null}
+            markedRestId={markedRest?.id ?? null}
+            markedTourName={markedTour?.name ?? null}
+            markedRestName={markedRest?.name ?? null}
           />
         </section>
       )}
@@ -3508,6 +3644,7 @@ function HotelCard({
   pinned,
   destMedia,
   destName,
+  markHotel,
 }: {
   hotel: Hotel;
   token: string | null;
@@ -3518,9 +3655,24 @@ function HotelCard({
   // a faixa não aparece.
   destMedia?: MediaItem[];
   destName?: string | null;
+  // Marcação única de hotel da página do destino (especificação de
+  // Adelci, 16–17/12/2026): só a página do destino passa — ela guarda
+  // a seleção. `marked` = ESTE cartão é o hotel marcado (e as datas
+  // dele nascem das datas guardadas na seleção); `otherName` = nome
+  // do hotel marcado quando é OUTRO (a troca pede confirmação no
+  // MarkChoiceControl). Sem `markHotel`, o cartão segue como sempre.
+  markHotel?: {
+    marked: boolean;
+    otherName: string | null;
+    selCheckin: string;
+    selCheckout: string;
+    onMark: (checkin: string, checkout: string) => void;
+    onUnmark: () => void;
+    onDatesChange: (checkin: string, checkout: string) => void;
+  };
 }) {
-  const [checkin, setCheckin] = useState("");
-  const [checkout, setCheckout] = useState("");
+  const [checkin, setCheckin] = useState(markHotel?.marked ? markHotel.selCheckin : "");
+  const [checkout, setCheckout] = useState(markHotel?.marked ? markHotel.selCheckout : "");
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
@@ -3580,7 +3732,7 @@ function HotelCard({
   const destFotos = (destMedia ?? []).filter((m) => m.kind === "foto" && mediaSrc(m));
 
   return (
-    <article className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
+    <article className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || markHotel?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
       {coverSrc && coverFoto && (
         <button
           type="button"
@@ -3680,12 +3832,53 @@ function HotelCard({
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <Field label="Check-in (opcional)">
-          <input className={inputCls} type="date" value={checkin} onChange={(e) => setCheckin(e.target.value)} aria-label={`Check-in em ${hotel.name}`} />
+          <input
+            className={inputCls}
+            type="date"
+            value={checkin}
+            onChange={(e) => {
+              setCheckin(e.target.value);
+              // Cartão marcado: as datas dele SÃO as datas da escolha —
+              // mudar a data aqui atualiza a seleção na hora.
+              if (markHotel?.marked) markHotel.onDatesChange(e.target.value, checkout);
+            }}
+            aria-label={`Check-in em ${hotel.name}`}
+          />
         </Field>
         <Field label="Check-out (opcional)">
-          <input className={inputCls} type="date" value={checkout} onChange={(e) => setCheckout(e.target.value)} aria-label={`Check-out em ${hotel.name}`} />
+          <input
+            className={inputCls}
+            type="date"
+            value={checkout}
+            onChange={(e) => {
+              setCheckout(e.target.value);
+              if (markHotel?.marked) markHotel.onDatesChange(checkin, e.target.value);
+            }}
+            aria-label={`Check-out em ${hotel.name}`}
+          />
         </Field>
       </div>
+
+      {markHotel && (
+        <div className="mt-3">
+          <MarkChoiceControl
+            kindLabel="hotel"
+            itemName={hotel.name}
+            control={{
+              marked: markHotel.marked,
+              otherName: markHotel.otherName,
+              // A marcação carrega as datas digitadas NESTE cartão.
+              onMark: () => markHotel.onMark(checkin, checkout),
+              onUnmark: markHotel.onUnmark,
+            }}
+          />
+          {markHotel.marked && (
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              Este é o seu hotel marcado neste destino: ele é a hospedagem do seu roteiro, com as datas de check-in e check-out acima.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap gap-2">
         {hotel.reserva && (
