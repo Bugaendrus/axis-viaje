@@ -3224,6 +3224,44 @@ async function fixParceiroBugaendrus(db: Db): Promise<{ fixed: boolean; ids: num
   return { fixed: ids.length > 0, ids };
 }
 
+// ---------------------------------------------------------------------------
+// Correção ÚNICA de dado — a diária "a partir de" da Pousada Bugaendrus
+// (decisão do proprietário, 17/12/2026). A ficha exibia R$ 582, valor que
+// NÃO corresponde a nenhuma tarifa vigente da casa: o piso real publicado
+// no motor oficial de reservas (HBook, hbook.hsystem.com.br — o mesmo
+// canal do campo `reserva` da ficha; coleta de 17/12/2026) é R$ 390 —
+// Duplo Comum, dia de semana (dom–ter, jan/2027), tarifa Não
+// Reembolsável. Levantamento completo das 10 categorias × 3 períodos em
+// ~/workspace/bugaendrus/tarifas-motor-hbook-2026-12-17.md. O seed já
+// nasce corrigido (diaria: 390); esta passagem acerta a linha que a
+// produção já tem (os loaders são INSERT-only). Só mexe na linha cuja
+// diária ainda é o valor errado (582): qualquer outro valor é tratado
+// como edição posterior do proprietário e NÃO é tocado. Escopo medido
+// antes de subir: a faixa (priceBand) não muda — 582 e 390 são
+// Intermediário (250–600) —, a mediana da faixa Intermediário de Touros
+// continua R$ 340 (Vila Farol) com ou sem a correção e a mediana geral
+// do destino continua R$ 325; logo Nota AXIS/Mercado e os totais de
+// pesquisa NÃO mudam — só a exibição do "a partir de" da ficha.
+// Guardada pelo marcador "bugaendrus_diaria_v1" em settings.
+const BUGAENDRUS_DIARIA_KEY = "bugaendrus_diaria_v1";
+
+async function fixBugaendrusDiariaV1(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, BUGAENDRUS_DIARIA_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const ids: number[] = [];
+  const rows = await db
+    .select()
+    .from(schema.hotels)
+    .where(and(eq(schema.hotels.destId, "tou"), eq(schema.hotels.name, "Pousada Bugaendrus")));
+  for (const row of rows) {
+    if (row.diaria !== 582) continue;
+    await db.update(schema.hotels).set({ diaria: 390 }).where(eq(schema.hotels.id, row.id));
+    ids.push(row.id);
+  }
+  await setSetting(db, BUGAENDRUS_DIARIA_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
+}
+
 // Correção ÚNICA de dado — IDs da carga da Argentina (13/12/2026). A
 // carga original (argentina_v1) usou os ids "bar" (Bariloche), "cor"
 // (Córdoba) e "sal" (Salta), que JÁ eram Barra dos Coqueiros/SE,
@@ -10519,6 +10557,13 @@ export const Actions = {
         // Bugaendrus (pousada + restaurante); Joais and Ilha do Vento
         // come back to 0. Guarded by its own settings marker.
         await fixParceiroBugaendrus(db);
+        // One-time data correction (owner decision, 17/12/2026): the
+        // Bugaendrus "a partir de" rate — the ficha showed R$ 582, which
+        // matches no current rate of the house; the real published
+        // floor in her official booking engine (HBook, read 17/12/2026)
+        // is R$ 390. Display-only: band, category median and notes are
+        // unchanged (measured). Guarded by its own settings marker.
+        await fixBugaendrusDiariaV1(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         // One-time data correction (13/12/2026): the Argentina load's
@@ -10746,6 +10791,10 @@ export const Actions = {
       // flags (Bugaendrus pousada + restaurante = parceiro; Joais and
       // Ilha do Vento = não), so this only records its marker.
       await fixParceiroBugaendrus(db);
+      // Same one-time Bugaendrus rate correction as the existing-db
+      // branch (17/12/2026): on a fresh seed the ficha already carries
+      // diaria R$ 390, so this only records its marker.
+      await fixBugaendrusDiariaV1(db);
       const loaded = await seedToursMenus(db);
       // Same one-time Argentina-ids correction as the existing-db
       // branch, AFTER seedToursMenus on purpose (the correction inserts
