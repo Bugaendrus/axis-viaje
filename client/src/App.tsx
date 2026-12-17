@@ -4,6 +4,8 @@ import { SafeAreaTopScrim, MapViewer } from "./compat";
 import { FIELDS } from "./fields";
 import { api, type ApiResponse } from "./api";
 import {
+AXIS_WHATSAPP_DISPLAY,
+AxisWhatsAppLink,
 BrandFooter,
 BrandHero,
 CollapsibleListSection,
@@ -43,6 +45,7 @@ import { InstallAppSection } from "./pwa";
 import { AssistantFab } from "./Assistant";
 import { OwnerSection } from "./Owner";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection, type SearchSummary } from "./Modules";
+import { PrintDocumentHost, curadoriaPrintPayload, requestAxisPrint } from "./PrintDoc";
 import { suggestLocalidades } from "./localidades";
 
 const SNAPSHOT_NOTE =
@@ -148,7 +151,11 @@ export function App() {
   });
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+    <>
+    {/* axis-screen-root: é o que some na impressão do PDF do roteiro —
+        o documento limpo (PrintDocumentHost, irmão desta raiz) é o que
+        sai no papel/PDF. Sem pedido de impressão, nada muda. */}
+    <div className="axis-screen-root min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main className="mx-auto w-full max-w-3xl px-4 pb-16">
         <BrandHero />
@@ -238,6 +245,8 @@ export function App() {
           as a test bench inside the panel, next to the audit log. */}
       {!internoAxis && <AssistantFab />}
     </div>
+    <PrintDocumentHost />
+    </>
   );
 }
 
@@ -2291,6 +2300,8 @@ function SearchSection({
             pinnedHotelId={pinHotelId}
             token={token}
             searchSummary={selected ? searchSummaryOf(selected) : null}
+            printResult={selected}
+            printFoodMode={searchedParams.foodMode}
           />
         </div>
       )}
@@ -2893,7 +2904,15 @@ function VerdictCard({
         <div className="mt-4 flex flex-wrap gap-2">
           <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
           <GhostButton onClick={onOpenCity}>Ver fotos, hospedagem, restaurantes e passeios</GhostButton>
+          <GhostButton onClick={() => requestAxisPrint(curadoriaPrintPayload(result, foodMode, avaliadoChip))}>
+            Imprimir / baixar PDF
+          </GhostButton>
+          <AxisWhatsAppLink />
         </div>
+        <p className="mt-2 text-xs text-[var(--dim)]">
+          Dúvidas sobre esta viagem? Fale com a equipe da Axis Viaje no WhatsApp {AXIS_WHATSAPP_DISPLAY} —
+          atendimento manual da nossa equipe.
+        </p>
         <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />
       </div>
     </article>
@@ -3363,6 +3382,8 @@ function CityPage({
             hotels={hotelList}
             pinnedHotelId={pinHotelId}
             token={token}
+            printResult={result}
+            printFoodMode={searchedParams.foodMode}
             searchSummary={searchSummaryOf(result)}
           />
         </section>
