@@ -55,6 +55,7 @@ import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDI
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
 import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
 import { FOTOS_ONDA4_ESTAB_MEDIA, FOTOS_ONDA4_HOTEL_MEDIA, FOTOS_ONDA4_TOUR_MEDIA } from "./seed-fotos-onda4";
+import { FOTOS_REVEILLON1_ESTAB_MEDIA, FOTOS_REVEILLON1_HOTEL_MEDIA, FOTOS_REVEILLON1_TOUR_MEDIA } from "./seed-fotos-reveillon1";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2880,6 +2881,45 @@ async function applyFotosOnda4V1(db: Db): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Fotos — fila Réveillon, onda 1 (17/12/2026): as 3 primeiras fichas-lacuna
+// da fila "Casa em destaque" do Réveillon — Hotel das Cataratas (Foz do
+// Iguaçu, 5 fotos do site oficial Belmond), Pousada Belluno (Gramado, 5
+// fotos do site oficial) e Hotel Guinza (Balneário Camboriú, 4 fotos do
+// Instagram oficial @hotelguinza como último recurso: sem site próprio,
+// motor oficial 403 e Wikimedia vazio) — registros em
+// seed-fotos-reveillon1.ts. Fill-only, como as ondas 1–4. Guardada pelo
+// marcador "fotos_reveillon1_v1". ⚠️ As URLs do Guinza são do CDN do
+// Instagram e EXPIRAM (recapturadas na carga a partir dos permalinks): a
+// atualização mensal do catálogo precisa recapturá-las.
+// ---------------------------------------------------------------------------
+async function applyFotosReveillon1V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_reveillon1_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_REVEILLON1_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_REVEILLON1_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_REVEILLON1_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_reveillon1_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
 // Sincronização ÚNICA dos insumos do modelo nos destinos (decisão do
 // proprietário, 12/12/2026). Os carregadores estaduais são insert-only
 // (ON CONFLICT DO NOTHING): uma ficha corrigida no SEED nunca atualizava a
@@ -3259,6 +3299,48 @@ async function fixBugaendrusDiariaV1(db: Db): Promise<{ fixed: boolean; ids: num
     ids.push(row.id);
   }
   await setSetting(db, BUGAENDRUS_DIARIA_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
+}
+
+// ---------------------------------------------------------------------------
+// Correção ÚNICA de dado — a diária "a partir de" da Pousada Belluno
+// (Gramado/RS), na mesma rodada da foto da ficha (fila Réveillon, onda 1,
+// 17/12/2026). A ficha exibia R$ 308, valor de GUIA (Melhores Destinos),
+// não do canal oficial: o piso real do calendário publicado no motor
+// oficial de reservas da casa (Bukly, linkado no site oficial
+// pousadabelluno.com.br; leitura de 17/12/2026) é R$ 364 — menor diária
+// do calendário 28/12/2026–03/09/2027, em 01/02/2027 (na semana do
+// Réveillon, 28/12/2026 sai a R$ 945; pico de R$ 1.330 em 01/01/2027).
+// O seed já nasce corrigido (diaria: 364 e pq novo em seed-rs.ts); esta
+// passagem acerta a linha que a produção já tem (os loaders são
+// INSERT-only). Só mexe na linha cuja diária ainda é o valor errado
+// (308): qualquer outro valor é tratado como edição posterior do
+// proprietário e NÃO é tocado. Escopo medido antes de subir: a faixa
+// (priceBand) não muda — 308 e 364 são Intermediário (250–600) —, mas a
+// mediana da faixa Intermediário de Gramado se move de R$ 340 para
+// R$ 353,50 (a Belluno é uma das 8 diárias publicadas da faixa), então
+// os totais de pesquisa de Gramado nessa faixa sobem ~4% — consequência
+// direta e assumida de trocar o valor de guia pelo piso oficial. Nota
+// AXIS/Mercado e Nota do Destino NÃO mudam (não dependem da diária).
+// Guardada pelo marcador "belluno_diaria_v1" em settings.
+const BELLUNO_DIARIA_KEY = "belluno_diaria_v1";
+const BELLUNO_PQ =
+  "Diária 'a partir de' R$ 364 — piso do calendário publicado no motor oficial de reservas (Bukly, linkado no site oficial; leitura de 17/12/2026: menor diária do calendário 28/12/2026–03/09/2027, em 01/02/2027). O valor anterior (R$ 308) era 'a partir de' de guia (Melhores Destinos). Dezembro/Natal Luz é pico: 28/12/2026 sai a R$ 945 no motor. Contatos e coordenadas não capturados (rodada Places pendente).";
+
+async function fixBellunoDiariaV1(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, BELLUNO_DIARIA_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const ids: number[] = [];
+  const rows = await db
+    .select()
+    .from(schema.hotels)
+    .where(and(eq(schema.hotels.destId, "gra"), eq(schema.hotels.name, "Pousada Belluno")));
+  for (const row of rows) {
+    if (row.diaria !== 308) continue;
+    await db.update(schema.hotels).set({ diaria: 364, pq: BELLUNO_PQ }).where(eq(schema.hotels.id, row.id));
+    ids.push(row.id);
+  }
+  await setSetting(db, BELLUNO_DIARIA_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
   return { fixed: ids.length > 0, ids };
 }
 
@@ -10564,6 +10646,12 @@ export const Actions = {
         // is R$ 390. Display-only: band, category median and notes are
         // unchanged (measured). Guarded by its own settings marker.
         await fixBugaendrusDiariaV1(db);
+        // One-time data correction (17/12/2026): the Pousada Belluno
+        // "a partir de" rate — the ficha showed R$ 308 from a guide; the
+        // floor of the official booking engine's published calendar
+        // (Bukly, read 17/12/2026) is R$ 364. Only touches the row still
+        // carrying the wrong value. Guarded by its own settings marker.
+        await fixBellunoDiariaV1(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         // One-time data correction (13/12/2026): the Argentina load's
@@ -10642,6 +10730,11 @@ export const Actions = {
         // (CE, BA, PE, AL, SE, PB, PI e MA), fill-only onde a ficha
         // está sem mídia. Guardada pelo marcador fotos_onda4_v1.
         await applyFotosOnda4V1(db);
+        // Fotos — fila Réveillon, onda 1 (17/12/2026): Hotel das
+        // Cataratas, Pousada Belluno e Hotel Guinza, fill-only onde a
+        // ficha está sem mídia. Guardada pelo marcador
+        // fotos_reveillon1_v1.
+        await applyFotosReveillon1V1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -10795,6 +10888,10 @@ export const Actions = {
       // branch (17/12/2026): on a fresh seed the ficha already carries
       // diaria R$ 390, so this only records its marker.
       await fixBugaendrusDiariaV1(db);
+      // Same one-time Belluno rate correction as the existing-db branch
+      // (17/12/2026): on a fresh seed the ficha already carries diaria
+      // R$ 364, so this only records its marker.
+      await fixBellunoDiariaV1(db);
       const loaded = await seedToursMenus(db);
       // Same one-time Argentina-ids correction as the existing-db
       // branch, AFTER seedToursMenus on purpose (the correction inserts
@@ -10873,6 +10970,12 @@ export const Actions = {
       // galleries (Nordeste restante) from the merged SEED media, so
       // the pass finds the media in place and only records its marker.
       await applyFotosOnda4V1(db);
+      // Same Réveillon-queue wave-1 pass as the existing-db branch
+      // (17/12/2026): on a fresh seed the rows just inserted already
+      // carry the wave's galleries (Cataratas, Belluno, Guinza) from
+      // the merged SEED media, so the pass finds the media in place
+      // and only records its marker.
+      await applyFotosReveillon1V1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
