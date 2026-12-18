@@ -48,7 +48,7 @@ import { InstallAppSection } from "./pwa";
 import { AssistantFab } from "./Assistant";
 import { OwnerSection } from "./Owner";
 import { RadarSection } from "./Radar";
-import { ItinerarySection, NearbyRestaurantsSection, RestaurantsSection, ToursSection, type SearchSummary } from "./Modules";
+import { ItinerarySection, NearbyRestaurantsSection, RestaurantCard, RestaurantsSection, TourCard, ToursSection, type SearchSummary } from "./Modules";
 import { PrintDocumentHost, curadoriaPrintPayload, requestAxisPrint } from "./PrintDoc";
 import { suggestLocalidades } from "./localidades";
 
@@ -864,6 +864,11 @@ function SearchSection({
     origin: EvOriginArgs | null;
   }>({ nights: 4, motivation: "descanso", teto: 6000, mode: "orcamento", includeTours: true, foodMode: "restaurantes", people: 2, tetoPessoa: 3000, origin: null });
   const [pinHotelId, setPinHotelId] = useState<number | null>(null);
+  // A ficha (restaurante/passeio) que a caixa nomeou (modo "ficha",
+  // 18/12/2026): fixada em destaque no destino dono, como a casa do
+  // modo "hotel".
+  const [pinEstabId, setPinEstabId] = useState<number | null>(null);
+  const [pinTourId, setPinTourId] = useState<number | null>(null);
   // Resumo da ÚLTIMA pesquisa concluída (regra geral de áreas
   // recolhidas, 14/12/2026): com resultado na tela, a área da pesquisa
   // (origem + formulário) recolhe para uma barrinha montada com estes
@@ -882,7 +887,7 @@ function SearchSection({
   // volta a recolher (o onSuccess zera esta flag).
   const [searchFormOpen, setSearchFormOpen] = useState(false);
   const [searchInfo, setSearchInfo] = useState<{
-    mode: "regiao" | "destino" | "hotel" | "localidade" | "geral";
+    mode: "regiao" | "destino" | "hotel" | "ficha" | "localidade" | "geral";
     scopeLabel: string | null;
     focusDestId: string | null;
     focusLabel: string | null;
@@ -1160,6 +1165,9 @@ function SearchSection({
       });
       // The house the client named in the box comes first in the leque.
       setPinHotelId(res.focusHotelId);
+      // Idem para a ficha (restaurante/passeio) nomeada na caixa.
+      setPinEstabId(res.focusEstabId);
+      setPinTourId(res.focusTourId);
       const focus =
         res.results.find((r) => r.destId === res.focusDestId) ??
         res.results.find((r) => r.destId === res.bestId) ??
@@ -1191,6 +1199,20 @@ function SearchSection({
     queryKey: ["hotels", selectedDest, searchedProfile, pinHotelId],
     queryFn: () => api.listHotels({ destId: selectedDest ?? "", profile: searchedProfile, pinHotelId }),
     enabled: selectedDest !== null,
+  });
+  // A ficha nomeada na caixa (modo "ficha", 18/12/2026): as listas do
+  // destino em foco, só para pescar o cartão dela no destaque dos
+  // resultados — as mesmas chaves das seções do destino, então o cache
+  // é compartilhado e nada é buscado duas vezes.
+  const fichaEstabs = useQuery({
+    queryKey: ["estabs", searchInfo?.focusDestId, ticketBand, pinEstabId],
+    queryFn: () => api.listEstablishments({ destId: searchInfo?.focusDestId ?? "", ticketBand, pinEstabId }),
+    enabled: searchInfo?.mode === "ficha" && pinEstabId !== null && searchInfo?.focusDestId !== null,
+  });
+  const fichaTours = useQuery({
+    queryKey: ["tours", searchInfo?.focusDestId, ticketBand, pinTourId],
+    queryFn: () => api.listTours({ destId: searchInfo?.focusDestId ?? "", ticketBand, pinTourId }),
+    enabled: searchInfo?.mode === "ficha" && pinTourId !== null && searchInfo?.focusDestId !== null,
   });
   const best = results?.find((r) => r.destId === bestId) ?? null;
   const focus = results?.find((r) => r.destId === searchInfo?.focusDestId) ?? null;
@@ -1237,6 +1259,17 @@ function SearchSection({
   // A searched house is shown in destaque right after the verdict, before
   // the alternative destinations — and then not repeated in the leque.
   const showPinnedEarly = searchInfo?.mode === "hotel" && pinnedHotel !== null;
+  // Idem para a ficha nomeada (restaurante/passeio): destaque logo após
+  // o veredito e fora da seção do destino, para não repetir.
+  const pinnedEstab =
+    pinEstabId !== null && searchInfo?.mode === "ficha"
+      ? (fichaEstabs.data?.establishments.find((e) => e.id === pinEstabId) ?? null)
+      : null;
+  const pinnedTour =
+    pinTourId !== null && searchInfo?.mode === "ficha"
+      ? (fichaTours.data?.tours.find((t) => t.id === pinTourId) ?? null)
+      : null;
+  const showPinnedFichaEarly = searchInfo?.mode === "ficha" && (pinnedEstab !== null || pinnedTour !== null);
   const lequeHotels = (hotels.data?.hotels ?? []).filter(
     (h) => !showPinnedEarly || h.id !== pinHotelId,
   );
@@ -2015,6 +2048,8 @@ function SearchSection({
             searchedProfile={searchedProfile}
             searchedParams={searchedParams}
             pinHotelId={cityResult.destId === searchInfo?.focusDestId ? pinHotelId : null}
+            pinEstabId={cityResult.destId === searchInfo?.focusDestId ? pinEstabId : null}
+            pinTourId={cityResult.destId === searchInfo?.focusDestId ? pinTourId : null}
             onBack={() => setCityPage(null)}
             onGoNow={onGoNow}
           />
@@ -2075,6 +2110,14 @@ function SearchSection({
               </p>
             </div>
           )}
+          {searchInfo?.mode === "ficha" && focus && (
+            <div className="mb-4">
+              <h3 className="font-display text-xl font-semibold">Você procurou {searchInfo.focusLabel}</h3>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                {pinEstabId !== null ? "O restaurante" : "O passeio"} fica em {focus.name} e vem em destaque logo abaixo, antes das outras opções. Aqui está o veredito do destino para esta viagem; depois vêm só os principais destaques de {searchInfo.scopeLabel}, e o restante fica em “Ver todas as opções”, em abas por estado.
+              </p>
+            </div>
+          )}
           {verdict && (
             <VerdictCard
               result={verdict}
@@ -2083,14 +2126,16 @@ function SearchSection({
               searchMode={searchedParams.mode}
               foodMode={searchedParams.foodMode}
               evOrigin={searchedParams.origin}
-              chosen={searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"}
-              chosenLabel={searchInfo?.mode === "hotel" ? searchInfo.focusLabel : null}
+              chosen={searchInfo?.mode === "destino" || searchInfo?.mode === "hotel" || searchInfo?.mode === "ficha"}
+              chosenLabel={searchInfo?.mode === "hotel" || searchInfo?.mode === "ficha" ? searchInfo.focusLabel : null}
               kicker={
                 searchInfo?.mode === "destino"
                   ? "O DESTINO QUE VOCÊ PEDIU"
                   : searchInfo?.mode === "hotel"
                     ? "A CASA QUE VOCÊ PROCUROU FICA AQUI"
-                    : searchInfo?.mode === "regiao"
+                    : searchInfo?.mode === "ficha"
+                      ? "O QUE VOCÊ PROCUROU FICA AQUI"
+                      : searchInfo?.mode === "regiao"
                       ? `DESTINO MAIS VIÁVEL DE ${(searchInfo.scopeLabel ?? "").toUpperCase()}`
                       : searchInfo?.mode === "localidade"
                         ? "ALTERNATIVA DA BASE MAIS VIÁVEL PERTO DE LÁ — PARA COMPARAR"
@@ -2112,11 +2157,27 @@ function SearchSection({
               )}
             </div>
           )}
+          {searchInfo?.mode === "ficha" && (
+            <div className="mt-6">
+              <h3 className="font-display mb-3 text-xl font-semibold">{pinEstabId !== null ? "O restaurante que você procurou" : "O passeio que você procurou"}</h3>
+              {pinnedEstab ? (
+                <RestaurantCard estab={pinnedEstab} token={token} destName={focus?.name ?? ""} onGoNow={onGoNow} pinned />
+              ) : pinnedTour ? (
+                <TourCard tour={pinnedTour} token={token} destName={focus?.name ?? ""} onGoNow={onGoNow} pinned />
+              ) : (
+                <p className="text-sm text-[var(--dim)]">
+                  {fichaEstabs.isPending || fichaTours.isPending
+                    ? "Carregando o que você procurou…"
+                    : `O que você procurou vem primeiro na seção de ${pinEstabId !== null ? "restaurantes" : "passeios"} do destino, logo abaixo.`}
+                </p>
+              )}
+            </div>
+          )}
           {!showAllOptions ? (
             <div className="mt-6">
               <h3 className="font-display text-xl font-semibold">Principais destaques</h3>
               <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
-                {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel"
+                {searchInfo?.mode === "destino" || searchInfo?.mode === "hotel" || searchInfo?.mode === "ficha"
                   ? `O que você procurou primeiro, e os destaques de ${searchInfo.scopeLabel} para comparar. Nada de outros estados misturados aqui.`
                   : searchInfo?.mode === "localidade"
                     ? `Alternativas da base perto de ${searchInfo.focusPlace?.label ?? "lá"}, da mais viável para a menos viável. O seu destino continua sendo ${searchInfo.focusPlace?.label ?? "o que você pediu"} — estas opções são só para comparar.`
@@ -2307,6 +2368,8 @@ function SearchSection({
             token={token}
             onGoNow={onGoNow}
             defaultOpen={false}
+            pinTourId={selectedDest === searchInfo?.focusDestId ? pinTourId : null}
+            excludeId={showPinnedFichaEarly ? pinTourId : null}
           />
           <RestaurantsSection
             key={`rest-${selectedDest}`}
@@ -2317,6 +2380,8 @@ function SearchSection({
             token={token}
             onGoNow={onGoNow}
             defaultOpen={false}
+            pinEstabId={selectedDest === searchInfo?.focusDestId ? pinEstabId : null}
+            excludeId={showPinnedFichaEarly ? pinEstabId : null}
           />
           <ItinerarySection
             key={`itin-${selectedDest}-${searchedParams.nights}-${searchedParams.motivation}-${searchedParams.people}`}
@@ -3096,6 +3161,8 @@ function CityPage({
   searchedProfile,
   searchedParams,
   pinHotelId,
+  pinEstabId,
+  pinTourId,
   onBack,
   onGoNow,
 }: {
@@ -3117,13 +3184,28 @@ function CityPage({
     origin: EvOriginArgs | null;
   };
   pinHotelId: number | null;
+  pinEstabId: number | null;
+  pinTourId: number | null;
   onBack: () => void;
   onGoNow: GoNow;
 }) {
-  const [tab, setTab] = useState<CityTab>(initialTab);
+  // Quem chegou pela busca de uma ficha (18/12/2026) abre a página já
+  // na aba da ficha — restaurantes ou passeios — com ela fixada em
+  // destaque. Só vale para a abertura "geral": um toque explícito numa
+  // aba (pelo cartão do destino) continua mandando. (A casa do modo
+  // hotel não muda de aba: o comportamento dela é o de sempre.)
+  const effectiveInitialTab: CityTab =
+    initialTab === "geral"
+      ? pinEstabId !== null
+        ? "restaurantes"
+        : pinTourId !== null
+          ? "passeios"
+          : initialTab
+      : initialTab;
+  const [tab, setTab] = useState<CityTab>(effectiveInitialTab);
   useEffect(() => {
-    setTab(initialTab);
-  }, [result.destId, initialTab]);
+    setTab(effectiveInitialTab);
+  }, [result.destId, effectiveInitialTab]);
   const [ticketBand, setTicketBand] = useState(1);
   const hotels = useQuery({
     queryKey: ["hotels", result.destId, searchedProfile, pinHotelId],
@@ -3519,6 +3601,7 @@ function CityPage({
             token={token}
             onGoNow={onGoNow}
             defaultOpen={false}
+            pinEstabId={pinEstabId}
             marking={{
               markedId: markedRest?.id ?? null,
               markedName: markedRest?.name ?? null,
@@ -3539,6 +3622,7 @@ function CityPage({
             token={token}
             onGoNow={onGoNow}
             defaultOpen={false}
+            pinTourId={pinTourId}
             marking={{
               markedId: markedTour?.id ?? null,
               markedName: markedTour?.name ?? null,
