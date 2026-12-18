@@ -44,6 +44,7 @@ import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDI
 import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
 import { FOTOS_ONDA4_ESTAB_MEDIA, FOTOS_ONDA4_HOTEL_MEDIA, FOTOS_ONDA4_TOUR_MEDIA } from "./seed-fotos-onda4";
 import { FOTOS_REVEILLON1_ESTAB_MEDIA, FOTOS_REVEILLON1_HOTEL_MEDIA, FOTOS_REVEILLON1_TOUR_MEDIA } from "./seed-fotos-reveillon1";
+import { FOTOS_ONDA5A_ESTAB_MEDIA, FOTOS_ONDA5A_HOTEL_MEDIA, FOTOS_ONDA5A_TOUR_MEDIA } from "./seed-fotos-onda5a";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4935,3 +4936,14 @@ Object.assign(SEED.estabMedia, FOTOS_ONDA4_ESTAB_MEDIA);
 Object.assign(SEED.hotelMedia, FOTOS_REVEILLON1_HOTEL_MEDIA);
 Object.assign(SEED.tourMedia, FOTOS_REVEILLON1_TOUR_MEDIA);
 Object.assign(SEED.estabMedia, FOTOS_REVEILLON1_ESTAB_MEDIA);
+
+// Fotos — onda 5A (18/12/2026, seed-fotos-onda5a.ts): São Paulo (18
+// destinos), 187 fichas e 805 fotos de site oficial e Wikimedia
+// Commons. Carga SÓ de mídia: nenhum campo de ficha muda; as
+// divergências de fechamento/renomeação da tabela de conferência
+// ficam fora. Mesmo desenho das ondas: no banco fresco as linhas já
+// nascem com a mídia; no banco vivo, quem aplica é a passagem
+// guardada applyFotosOnda5aV1 (marcador "fotos_onda5a_v1"), fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA5A_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA5A_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA5A_ESTAB_MEDIA);
