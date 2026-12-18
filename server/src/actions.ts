@@ -12913,40 +12913,44 @@ export const Actions = {
         // Branco). Longer words keep the usual typo tolerance.
         const fichaTokenMatches = (t: string, nt: string): boolean =>
           t === nt || (t.length >= 6 && nt.length >= 6 && tokenMatches(t, nt));
-        const fichaCandidates: FichaHit[] = [];
-        const considerFicha = (
-          kind: FichaKind,
-          id: number,
-          destId: string,
-          name: string,
-          apelidos?: string | null,
-        ) => {
-          const generics = genericsFor(kind);
-          const tc = typed.filter(
-            (t) => !generics.has(t) && ![...consumed].some((c) => tokenMatches(t, c)),
-          );
-          if (tc.length === 0) return;
-          const nameTokens = queryTokens(`${name} ${apelidos ?? ""}`).filter((t) => !generics.has(t));
-          if (nameTokens.length === 0) return;
-          // Every typed content word is a word of the name itself…
-          if (!tc.every((t) => nameTokens.some((nt) => fichaTokenMatches(t, nt)))) return;
-          // …and the name's head word was typed (a name typed without
-          // its head word is a place word, not this ficha).
-          if (!tc.some((t) => fichaTokenMatches(t, nameTokens[0] as string))) return;
-          const matchedName = new Set(nameTokens.filter((nt) => tc.some((t) => fichaTokenMatches(t, nt))));
-          const unmatched = nameTokens.length - matchedName.size;
-          // Distinctiveness: a lone short typed word only names the
-          // ficha when it is the ficha's whole content name.
-          if (!tc.some((t) => t.length >= 4) && unmatched > 0) return;
-          fichaCandidates.push({ kind, id, destId, name, unmatched });
-        };
-        for (const h of hotelRows) considerFicha("hotel", h.id, h.destId, h.name, h.apelidos);
         const estabRows = await db.select().from(schema.establishments);
-        for (const e of estabRows) considerFicha("estab", e.id, e.destId, e.name);
-        for (const t of tourRows) {
-          if (t.ativo === 1) considerFicha("tour", t.id, t.destId, t.name);
-        }
-        if (fichaCandidates.length > 0) {
+        // The strict pass, parameterized by the token source: the box
+        // tokens first; the caller may retry with the NAME COMPONENT of
+        // an address label (see the retry below). Same rules either way.
+        const fichaPassFor = (source: string[]): FichaHit | null => {
+          const fichaCandidates: FichaHit[] = [];
+          const considerFicha = (
+            kind: FichaKind,
+            id: number,
+            destId: string,
+            name: string,
+            apelidos?: string | null,
+          ) => {
+            const generics = genericsFor(kind);
+            const tc = source.filter(
+              (t) => !generics.has(t) && ![...consumed].some((c) => tokenMatches(t, c)),
+            );
+            if (tc.length === 0) return;
+            const nameTokens = queryTokens(`${name} ${apelidos ?? ""}`).filter((t) => !generics.has(t));
+            if (nameTokens.length === 0) return;
+            // Every typed content word is a word of the name itself…
+            if (!tc.every((t) => nameTokens.some((nt) => fichaTokenMatches(t, nt)))) return;
+            // …and the name's head word was typed (a name typed without
+            // its head word is a place word, not this ficha).
+            if (!tc.some((t) => fichaTokenMatches(t, nameTokens[0] as string))) return;
+            const matchedName = new Set(nameTokens.filter((nt) => tc.some((t) => fichaTokenMatches(t, nt))));
+            const unmatched = nameTokens.length - matchedName.size;
+            // Distinctiveness: a lone short typed word only names the
+            // ficha when it is the ficha's whole content name.
+            if (!tc.some((t) => t.length >= 4) && unmatched > 0) return;
+            fichaCandidates.push({ kind, id, destId, name, unmatched });
+          };
+          for (const h of hotelRows) considerFicha("hotel", h.id, h.destId, h.name, h.apelidos);
+          for (const e of estabRows) considerFicha("estab", e.id, e.destId, e.name);
+          for (const t of tourRows) {
+            if (t.ativo === 1) considerFicha("tour", t.id, t.destId, t.name);
+          }
+          if (fichaCandidates.length === 0) return null;
           // Kind signal: a kind word typed in the box ("pousada",
           // "restaurante", "passeio") names the KIND of the ficha —
           // when candidates of the signaled kind exist, only they
@@ -12955,7 +12959,7 @@ export const Actions = {
           // Bugaendrus"), whose name contains the house's name and
           // covers the typed words with fewer leftovers.
           const signaled = (["hotel", "estab", "tour"] as FichaKind[]).filter((kind) =>
-            typed.some((t) => genericsFor(kind).has(t)),
+            source.some((t) => genericsFor(kind).has(t)),
           );
           const pool =
             signaled.length > 0 && fichaCandidates.some((c) => signaled.includes(c.kind))
@@ -12973,7 +12977,38 @@ export const Actions = {
           const tiedForeign = pool.some(
             (c) => c !== top && c.unmatched === top.unmatched && c.destId !== top.destId,
           );
-          if (!tiedForeign) fichaMatch = top;
+          return tiedForeign ? null : top;
+        };
+        fichaMatch = fichaPassFor(typed);
+        // ADDRESS-LABEL retry (18/12/2026, live failure of the three
+        // PED cases): the box does not always carry what the person
+        // typed. Clicking a Google Places suggestion replaces the box
+        // text with the suggestion's label, and for predictions
+        // without a structured format that label is the FULL address
+        // text ("Caçarola do Joca, 43, Antonina, PR, Brasil";
+        // "Belmond Hotel das Cataratas, Rodovia das Cataratas, ...";
+        // "Cobó, Conde, PB, Brasil" for the restaurant typed as
+        // "Cobo"). The strict pass above then sees address fragments
+        // ("43", "rodovia", "conde", "brasil") that are words of NO
+        // ficha name, so every candidate fails the every-word rule
+        // and the search falls into the out-of-base locality flow.
+        // When the whole box singles out nothing and the text is a
+        // comma label, retry the SAME strict pass with the tokens of
+        // the first segment — the name component of the label. The
+        // discipline is unchanged (head word, short words exact,
+        // foreign tie abstains): address words never name a ficha,
+        // they are simply not the name. The retry is skipped when
+        // the segment is itself an exact destination name — a
+        // destination's own label ("Pipa, Tibau do Sul, RN, Brasil")
+        // belongs to the destination, never to a house that happens
+        // to carry the place's name.
+        if (!fichaMatch && args.microText.includes(",")) {
+          const segText = (args.microText.split(",")[0] ?? "").trim();
+          const segTokens = queryTokens(segText);
+          const segDest = segText ? matchDestination(segText, dests, null) : null;
+          if (segTokens.length > 0 && segTokens.length < typed.length && !segDest?.exact) {
+            fichaMatch = fichaPassFor(segTokens);
+          }
         }
       }
 
