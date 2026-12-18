@@ -45,6 +45,10 @@ import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDI
 import { FOTOS_ONDA4_ESTAB_MEDIA, FOTOS_ONDA4_HOTEL_MEDIA, FOTOS_ONDA4_TOUR_MEDIA } from "./seed-fotos-onda4";
 import { FOTOS_REVEILLON1_ESTAB_MEDIA, FOTOS_REVEILLON1_HOTEL_MEDIA, FOTOS_REVEILLON1_TOUR_MEDIA } from "./seed-fotos-reveillon1";
 import { FOTOS_ONDA5A_ESTAB_MEDIA, FOTOS_ONDA5A_HOTEL_MEDIA, FOTOS_ONDA5A_TOUR_MEDIA } from "./seed-fotos-onda5a";
+import { FOTOS_ONDA5B_ESTAB_MEDIA, FOTOS_ONDA5B_HOTEL_MEDIA, FOTOS_ONDA5B_TOUR_MEDIA } from "./seed-fotos-onda5b";
+import { FOTOS_ONDA5C_ESTAB_MEDIA, FOTOS_ONDA5C_HOTEL_MEDIA, FOTOS_ONDA5C_TOUR_MEDIA } from "./seed-fotos-onda5c";
+import { FOTOS_ONDA5D_ESTAB_MEDIA, FOTOS_ONDA5D_HOTEL_MEDIA, FOTOS_ONDA5D_TOUR_MEDIA } from "./seed-fotos-onda5d";
+import { FOTOS_ONDA5E_ESTAB_MEDIA, FOTOS_ONDA5E_HOTEL_MEDIA, FOTOS_ONDA5E_TOUR_MEDIA } from "./seed-fotos-onda5e";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4947,3 +4951,47 @@ Object.assign(SEED.estabMedia, FOTOS_REVEILLON1_ESTAB_MEDIA);
 Object.assign(SEED.hotelMedia, FOTOS_ONDA5A_HOTEL_MEDIA);
 Object.assign(SEED.tourMedia, FOTOS_ONDA5A_TOUR_MEDIA);
 Object.assign(SEED.estabMedia, FOTOS_ONDA5A_ESTAB_MEDIA);
+
+// Fotos — onda 5B (18/12/2026, seed-fotos-onda5b.ts): Rio de Janeiro
+// e Espírito Santo (25 destinos), 306 fichas e 1.297 fotos de site
+// oficial e Wikimedia Commons. Carga SÓ de mídia: nenhum campo de
+// ficha muda; as divergências da tabela de conferência ficam fora.
+// Mesmo desenho das ondas: no banco fresco as linhas já nascem com a
+// mídia; no banco vivo, quem aplica é a passagem guardada
+// applyFotosOnda5bV1 (marcador "fotos_onda5b_v1"), fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA5B_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA5B_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA5B_ESTAB_MEDIA);
+
+// Fotos — onda 5C (18/12/2026, seed-fotos-onda5c.ts): Minas Gerais
+// (15 destinos), 209 fichas e 907 fotos de site oficial e Wikimedia
+// Commons. Carga SÓ de mídia: nenhum campo de ficha muda; as
+// divergências da tabela de conferência ficam fora. Mesmo desenho
+// das ondas: no banco fresco as linhas já nascem com a mídia; no
+// banco vivo, quem aplica é a passagem guardada applyFotosOnda5cV1
+// (marcador "fotos_onda5c_v1"), fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA5C_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA5C_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA5C_ESTAB_MEDIA);
+
+// Fotos — onda 5D (18/12/2026, seed-fotos-onda5d.ts): Paraná e Santa
+// Catarina (28 destinos), 297 fichas e 1.246 fotos de site oficial e
+// Wikimedia Commons. Carga SÓ de mídia: nenhum campo de ficha muda;
+// as divergências da tabela de conferência ficam fora. Mesmo desenho
+// das ondas: no banco fresco as linhas já nascem com a mídia; no
+// banco vivo, quem aplica é a passagem guardada applyFotosOnda5dV1
+// (marcador "fotos_onda5d_v1"), fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA5D_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA5D_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA5D_ESTAB_MEDIA);
+
+// Fotos — onda 5E (18/12/2026, seed-fotos-onda5e.ts): Rio Grande do
+// Sul (12 destinos), 176 fichas e 746 fotos de site oficial e
+// Wikimedia Commons. Carga SÓ de mídia: nenhum campo de ficha muda;
+// as divergências da tabela de conferência ficam fora. Mesmo desenho
+// das ondas: no banco fresco as linhas já nascem com a mídia; no
+// banco vivo, quem aplica é a passagem guardada applyFotosOnda5eV1
+// (marcador "fotos_onda5e_v1"), fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA5E_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA5E_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA5E_ESTAB_MEDIA);
