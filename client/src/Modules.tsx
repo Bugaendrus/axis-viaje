@@ -76,6 +76,8 @@ export function ToursSection({
   onGoNow,
   defaultOpen = false,
   marking,
+  pinTourId = null,
+  excludeId = null,
 }: {
   destId: string;
   destName: string;
@@ -95,12 +97,19 @@ export function ToursSection({
     onMark: (tour: Tour) => void;
     onUnmark: () => void;
   };
+  // Passeio procurado pelo nome na caixa de busca (18/12/2026): o
+  // servidor o devolve primeiro e o cartão ganha o realce de "o que
+  // você procurou", como a casa do modo hotel. `excludeId` é o mesmo
+  // passeio quando ele já aparece no cartão de destaque dos resultados
+  // — aí ele não se repete aqui (mesma regra do leque de hospedagens).
+  pinTourId?: number | null;
+  excludeId?: number | null;
 }) {
   const tours = useQuery({
-    queryKey: ["tours", destId, ticketBand],
-    queryFn: () => api.listTours({ destId, ticketBand }),
+    queryKey: ["tours", destId, ticketBand, pinTourId],
+    queryFn: () => api.listTours({ destId, ticketBand, pinTourId }),
   });
-  const list = tours.data?.tours ?? [];
+  const list = (tours.data?.tours ?? []).filter((t) => t.id !== excludeId);
 
   return (
     <CollapsibleListSection
@@ -129,6 +138,7 @@ export function ToursSection({
             token={token}
             destName={destName}
             onGoNow={onGoNow}
+            pinned={t.id === pinTourId}
             mark={
               marking
                 ? {
@@ -146,12 +156,13 @@ export function ToursSection({
   );
 }
 
-function TourCard({
+export function TourCard({
   tour,
   token,
   destName,
   onGoNow,
   mark,
+  pinned = false,
 }: {
   tour: Tour;
   token: string | null;
@@ -159,6 +170,9 @@ function TourCard({
   onGoNow: GoNow;
   // Marcação única do destino (página do destino): ver ToursSection.
   mark?: MarkControl;
+  // O passeio que a pessoa procurou pelo nome (18/12/2026): realce
+  // dourado + selo, como a casa procurada do modo hotel.
+  pinned?: boolean;
 }) {
   const [detailOpen, setDetailOpen] = useState(false);
   const [date, setDate] = useState("");
@@ -215,7 +229,7 @@ function TourCard({
 
   return (
     <article
-      className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+      className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -233,6 +247,7 @@ function TourCard({
             {tour.tipo}
             {tour.operadora ? ` · ${tour.operadora}` : ""}
           </p>
+          {pinned && <span className="mt-1 block w-fit whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">O PASSEIO QUE VOCÊ PROCUROU</span>}
           <button
             type="button"
             onClick={() => setDetailOpen(!detailOpen)}
@@ -388,6 +403,8 @@ export function RestaurantsSection({
   onGoNow,
   defaultOpen = false,
   marking,
+  pinEstabId = null,
+  excludeId = null,
 }: {
   destId: string;
   destName: string;
@@ -409,12 +426,19 @@ export function RestaurantsSection({
     onMark: (estab: Estab) => void;
     onUnmark: () => void;
   };
+  // Restaurante procurado pelo nome na caixa de busca (18/12/2026):
+  // o servidor o devolve primeiro e o cartão ganha o realce de "o que
+  // você procurou", como a casa do modo hotel. `excludeId` é o mesmo
+  // restaurante quando ele já aparece no cartão de destaque dos
+  // resultados — aí ele não se repete aqui.
+  pinEstabId?: number | null;
+  excludeId?: number | null;
 }) {
   const estabs = useQuery({
-    queryKey: ["estabs", destId, ticketBand],
-    queryFn: () => api.listEstablishments({ destId, ticketBand }),
+    queryKey: ["estabs", destId, ticketBand, pinEstabId],
+    queryFn: () => api.listEstablishments({ destId, ticketBand, pinEstabId }),
   });
-  const list = estabs.data?.establishments ?? [];
+  const list = (estabs.data?.establishments ?? []).filter((e) => e.id !== excludeId);
 
   return (
     <CollapsibleListSection
@@ -452,6 +476,7 @@ export function RestaurantsSection({
             token={token}
             destName={destName}
             onGoNow={onGoNow}
+            pinned={e.id === pinEstabId}
             mark={
               marking
                 ? {
@@ -469,13 +494,14 @@ export function RestaurantsSection({
   );
 }
 
-function RestaurantCard({
+export function RestaurantCard({
   estab,
   token,
   destName,
   onGoNow,
   alwaysNav,
   mark,
+  pinned = false,
 }: {
   estab: Estab & { distanceKm?: number; destName?: string };
   token: string | null;
@@ -485,6 +511,9 @@ function RestaurantCard({
   // Marcação única do destino (página do destino): ver
   // RestaurantsSection.
   mark?: MarkControl;
+  // O restaurante que a pessoa procurou pelo nome (18/12/2026):
+  // realce dourado + selo, como a casa procurada do modo hotel.
+  pinned?: boolean;
 }) {
   const [detailOpen, setDetailOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -558,7 +587,7 @@ function RestaurantCard({
 
   return (
     <article
-      className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+      className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
     >
       {showOwnCover && ownCoverFoto && ownCoverSrc && (
         <img
@@ -585,6 +614,7 @@ function RestaurantCard({
             {estab.tipo}
             {estab.ticket !== null ? ` · ticket médio ${fmtBRL(estab.ticket)}` : estab.ticketExt ? ` · ticket médio ${estab.ticketExt}` : " · ticket a confirmar"}
           </p>
+          {pinned && <span className="mt-1 block w-fit whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--on-accent)]">O RESTAURANTE QUE VOCÊ PROCUROU</span>}
           {estab.distanceKm !== undefined && (
             <p className="text-sm font-medium text-[var(--accent-2)]">
               a {estab.distanceKm.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km de você
