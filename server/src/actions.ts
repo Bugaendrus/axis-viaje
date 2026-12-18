@@ -56,6 +56,7 @@ import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDI
 import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
 import { FOTOS_ONDA4_ESTAB_MEDIA, FOTOS_ONDA4_HOTEL_MEDIA, FOTOS_ONDA4_TOUR_MEDIA } from "./seed-fotos-onda4";
 import { FOTOS_REVEILLON1_ESTAB_MEDIA, FOTOS_REVEILLON1_HOTEL_MEDIA, FOTOS_REVEILLON1_TOUR_MEDIA } from "./seed-fotos-reveillon1";
+import { FOTOS_ONDA5A_ESTAB_MEDIA, FOTOS_ONDA5A_HOTEL_MEDIA, FOTOS_ONDA5A_TOUR_MEDIA } from "./seed-fotos-onda5a";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2917,6 +2918,42 @@ async function applyFotosReveillon1V1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_reveillon1_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
+// Fotos — onda 5A (18/12/2026): São Paulo (18 destinos), 187 fichas
+// (96 hospedagens, 38 passeios, 53 estabelecimentos) e 805 fotos de
+// site oficial (679) e Wikimedia Commons (126) — registros em
+// seed-fotos-onda5a.ts. Fill-only, como as ondas 1–4 e a fila
+// Réveillon. Guardada pelo marcador "fotos_onda5a_v1". Carga SÓ de
+// mídia: nenhum outro campo é tocado, e as divergências de
+// fechamento/renomeação da tabela de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5aV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5a_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5A_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5A_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5A_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5a_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -10735,6 +10772,10 @@ export const Actions = {
         // ficha está sem mídia. Guardada pelo marcador
         // fotos_reveillon1_v1.
         await applyFotosReveillon1V1(db);
+        // Fotos verificadas — onda 5A (18/12/2026): São Paulo (18
+        // destinos), 187 fichas, fill-only onde a ficha está sem
+        // mídia. Guardada pelo marcador fotos_onda5a_v1.
+        await applyFotosOnda5aV1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -10976,6 +11017,11 @@ export const Actions = {
       // the merged SEED media, so the pass finds the media in place
       // and only records its marker.
       await applyFotosReveillon1V1(db);
+      // Same wave-5A pass as the existing-db branch (18/12/2026): on a
+      // fresh seed the rows just inserted already carry the wave-5A
+      // galleries (São Paulo) from the merged SEED media, so the pass
+      // finds the media in place and only records its marker.
+      await applyFotosOnda5aV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
