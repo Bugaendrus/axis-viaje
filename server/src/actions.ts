@@ -57,6 +57,10 @@ import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDI
 import { FOTOS_ONDA4_ESTAB_MEDIA, FOTOS_ONDA4_HOTEL_MEDIA, FOTOS_ONDA4_TOUR_MEDIA } from "./seed-fotos-onda4";
 import { FOTOS_REVEILLON1_ESTAB_MEDIA, FOTOS_REVEILLON1_HOTEL_MEDIA, FOTOS_REVEILLON1_TOUR_MEDIA } from "./seed-fotos-reveillon1";
 import { FOTOS_ONDA5A_ESTAB_MEDIA, FOTOS_ONDA5A_HOTEL_MEDIA, FOTOS_ONDA5A_TOUR_MEDIA } from "./seed-fotos-onda5a";
+import { FOTOS_ONDA5B_ESTAB_MEDIA, FOTOS_ONDA5B_HOTEL_MEDIA, FOTOS_ONDA5B_TOUR_MEDIA } from "./seed-fotos-onda5b";
+import { FOTOS_ONDA5C_ESTAB_MEDIA, FOTOS_ONDA5C_HOTEL_MEDIA, FOTOS_ONDA5C_TOUR_MEDIA } from "./seed-fotos-onda5c";
+import { FOTOS_ONDA5D_ESTAB_MEDIA, FOTOS_ONDA5D_HOTEL_MEDIA, FOTOS_ONDA5D_TOUR_MEDIA } from "./seed-fotos-onda5d";
+import { FOTOS_ONDA5E_ESTAB_MEDIA, FOTOS_ONDA5E_HOTEL_MEDIA, FOTOS_ONDA5E_TOUR_MEDIA } from "./seed-fotos-onda5e";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2954,6 +2958,146 @@ async function applyFotosOnda5aV1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_onda5a_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — onda 5B (18/12/2026): Rio de Janeiro e Espírito Santo (25 destinos), 306 fichas
+// (157 hospedagens, 105 passeios, 44 estabelecimentos) e 1.297 fotos
+// de site oficial (975) e Wikimedia Commons (322) — registros em
+// seed-fotos-onda5b.ts. Fill-only, como as ondas 1–4, a fila
+// Réveillon e a onda 5A. Guardada pelo marcador "fotos_onda5b_v1". Carga SÓ
+// de mídia: nenhum outro campo é tocado, e as divergências da tabela
+// de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5bV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5b_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5B_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5B_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5B_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5b_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — onda 5C (18/12/2026): Minas Gerais (15 destinos), 209 fichas
+// (87 hospedagens, 102 passeios, 20 estabelecimentos) e 907 fotos de
+// site oficial (599) e Wikimedia Commons (308) — registros em
+// seed-fotos-onda5c.ts. Fill-only, como as ondas 1–4, a fila
+// Réveillon e a onda 5A. Guardada pelo marcador "fotos_onda5c_v1". Carga SÓ
+// de mídia: nenhum outro campo é tocado, e as divergências da tabela
+// de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5cV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5c_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5C_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5C_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5C_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5c_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — onda 5D (18/12/2026): Paraná e Santa Catarina (28 destinos), 297 fichas
+// (113 hospedagens, 135 passeios, 49 estabelecimentos) e 1.246 fotos
+// de site oficial (848) e Wikimedia Commons (398) — registros em
+// seed-fotos-onda5d.ts. Fill-only, como as ondas 1–4, a fila
+// Réveillon e a onda 5A. Guardada pelo marcador "fotos_onda5d_v1". Carga SÓ
+// de mídia: nenhum outro campo é tocado, e as divergências da tabela
+// de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5dV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5d_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5D_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5D_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5D_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5d_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — onda 5E (18/12/2026): Rio Grande do Sul (12 destinos), 176 fichas
+// (75 hospedagens, 63 passeios, 38 estabelecimentos) e 746 fotos de
+// site oficial (571) e Wikimedia Commons (175) — registros em
+// seed-fotos-onda5e.ts. Fill-only, como as ondas 1–4, a fila
+// Réveillon e a onda 5A. Guardada pelo marcador "fotos_onda5e_v1". Carga SÓ
+// de mídia: nenhum outro campo é tocado, e as divergências da tabela
+// de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5eV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5e_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5E_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5E_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5E_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5e_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -10776,6 +10920,23 @@ export const Actions = {
         // destinos), 187 fichas, fill-only onde a ficha está sem
         // mídia. Guardada pelo marcador fotos_onda5a_v1.
         await applyFotosOnda5aV1(db);
+        // Fotos verificadas — onda 5B (18/12/2026): Rio de Janeiro e
+        // Espírito Santo (25 destinos), 306 fichas, fill-only onde a
+        // ficha está sem mídia. Guardada pelo marcador
+        // fotos_onda5b_v1.
+        await applyFotosOnda5bV1(db);
+        // Fotos verificadas — onda 5C (18/12/2026): Minas Gerais (15
+        // destinos), 209 fichas, fill-only onde a ficha está sem
+        // mídia. Guardada pelo marcador fotos_onda5c_v1.
+        await applyFotosOnda5cV1(db);
+        // Fotos verificadas — onda 5D (18/12/2026): Paraná e Santa
+        // Catarina (28 destinos), 297 fichas, fill-only onde a ficha
+        // está sem mídia. Guardada pelo marcador fotos_onda5d_v1.
+        await applyFotosOnda5dV1(db);
+        // Fotos verificadas — onda 5E (18/12/2026): Rio Grande do
+        // Sul (12 destinos), 176 fichas, fill-only onde a ficha está
+        // sem mídia. Guardada pelo marcador fotos_onda5e_v1.
+        await applyFotosOnda5eV1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -11022,6 +11183,28 @@ export const Actions = {
       // galleries (São Paulo) from the merged SEED media, so the pass
       // finds the media in place and only records its marker.
       await applyFotosOnda5aV1(db);
+      // Same wave-5B pass as the existing-db branch (18/12/2026): on a
+      // fresh seed the rows just inserted already carry the wave-5B
+      // galleries (Rio de Janeiro e Espírito Santo) from the merged
+      // SEED media, so the pass finds the media in place and only
+      // records its marker.
+      await applyFotosOnda5bV1(db);
+      // Same wave-5C pass as the existing-db branch (18/12/2026): on a
+      // fresh seed the rows just inserted already carry the wave-5C
+      // galleries (Minas Gerais) from the merged SEED media, so the
+      // pass finds the media in place and only records its marker.
+      await applyFotosOnda5cV1(db);
+      // Same wave-5D pass as the existing-db branch (18/12/2026): on a
+      // fresh seed the rows just inserted already carry the wave-5D
+      // galleries (Paraná e Santa Catarina) from the merged SEED
+      // media, so the pass finds the media in place and only records
+      // its marker.
+      await applyFotosOnda5dV1(db);
+      // Same wave-5E pass as the existing-db branch (18/12/2026): on a
+      // fresh seed the rows just inserted already carry the wave-5E
+      // galleries (Rio Grande do Sul) from the merged SEED media, so
+      // the pass finds the media in place and only records its marker.
+      await applyFotosOnda5eV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
