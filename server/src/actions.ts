@@ -61,6 +61,7 @@ import { FOTOS_ONDA5B_ESTAB_MEDIA, FOTOS_ONDA5B_HOTEL_MEDIA, FOTOS_ONDA5B_TOUR_M
 import { FOTOS_ONDA5C_ESTAB_MEDIA, FOTOS_ONDA5C_HOTEL_MEDIA, FOTOS_ONDA5C_TOUR_MEDIA } from "./seed-fotos-onda5c";
 import { FOTOS_ONDA5D_ESTAB_MEDIA, FOTOS_ONDA5D_HOTEL_MEDIA, FOTOS_ONDA5D_TOUR_MEDIA } from "./seed-fotos-onda5d";
 import { FOTOS_ONDA5E_ESTAB_MEDIA, FOTOS_ONDA5E_HOTEL_MEDIA, FOTOS_ONDA5E_TOUR_MEDIA } from "./seed-fotos-onda5e";
+import { FOTOS_ONDA5FIX_MEDIA } from "./seed-fotos-onda5fix";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -3098,6 +3099,44 @@ async function applyFotosOnda5eV1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_onda5e_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Correção das fotos — ondas 5B–5E (18/12/2026): registros em
+// seed-fotos-onda5fix.ts (40 chaves). DIFERENTE das ondas (fill-only):
+// esta passagem é CORRETIVA e restrita à lista — para cada chave do
+// mapa ela SOBRESCREVE o mediaJson com o conjunto corrigido, inclusive
+// com conjunto vazio nas 10 fichas em que toda a "foto" era gráfico de
+// site (avatar de robô, banner de portal, peça promocional), que ficam
+// sem foto. Inclui a Pousada Barlavento (anc), cuja mídia pré-existente
+// de carga antiga (foto do Santuário de Anchieta, que não é da pousada)
+// a fill-only da 5B não corrigia. Guardada pelo marcador
+// "fotos_onda5_fix_v1". Carga SÓ de mídia: nenhum outro campo é tocado.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5FixV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5_fix_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5FIX_MEDIA[`${h.destId}|hotel|${h.name}`];
+    if (media) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5FIX_MEDIA[`${t.destId}|tour|${t.name}`];
+    if (media) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5FIX_MEDIA[`${e.destId}|estab|${e.name}`];
+    if (media) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5_fix_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -10937,6 +10976,11 @@ export const Actions = {
         // Sul (12 destinos), 176 fichas, fill-only onde a ficha está
         // sem mídia. Guardada pelo marcador fotos_onda5e_v1.
         await applyFotosOnda5eV1(db);
+        // Correção das fotos das ondas 5B–5E (18/12/2026): sobrescreve
+        // o mediaJson SOMENTE das 40 fichas do mapa de correção
+        // (gráficos de site removidos; Pousada Barlavento com a foto do
+        // site oficial). Guardada pelo marcador fotos_onda5_fix_v1.
+        await applyFotosOnda5FixV1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -11205,6 +11249,13 @@ export const Actions = {
       // galleries (Rio Grande do Sul) from the merged SEED media, so
       // the pass finds the media in place and only records its marker.
       await applyFotosOnda5eV1(db);
+      // Same wave-5B–5E photo correction as the existing-db branch
+      // (18/12/2026): on a fresh seed the rows carry the wave-5B–5E
+      // galleries from the merged SEED media, and this pass overwrites
+      // ONLY the 40 corrected fichas (site graphics removed; Pousada
+      // Barlavento with the official-site photo). Guarded by the
+      // marker fotos_onda5_fix_v1.
+      await applyFotosOnda5FixV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
