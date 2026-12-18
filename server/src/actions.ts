@@ -62,6 +62,9 @@ import { FOTOS_ONDA5C_ESTAB_MEDIA, FOTOS_ONDA5C_HOTEL_MEDIA, FOTOS_ONDA5C_TOUR_M
 import { FOTOS_ONDA5D_ESTAB_MEDIA, FOTOS_ONDA5D_HOTEL_MEDIA, FOTOS_ONDA5D_TOUR_MEDIA } from "./seed-fotos-onda5d";
 import { FOTOS_ONDA5E_ESTAB_MEDIA, FOTOS_ONDA5E_HOTEL_MEDIA, FOTOS_ONDA5E_TOUR_MEDIA } from "./seed-fotos-onda5e";
 import { FOTOS_ONDA5FIX_MEDIA } from "./seed-fotos-onda5fix";
+import { FOTOS_ONDA5B2_ESTAB_MEDIA, FOTOS_ONDA5B2_HOTEL_MEDIA, FOTOS_ONDA5B2_TOUR_MEDIA } from "./seed-fotos-onda5b2";
+import { FOTOS_ONDA5C2_ESTAB_MEDIA, FOTOS_ONDA5C2_HOTEL_MEDIA, FOTOS_ONDA5C2_TOUR_MEDIA } from "./seed-fotos-onda5c2";
+import { FOTOS_ONDA5D2_ESTAB_MEDIA, FOTOS_ONDA5D2_HOTEL_MEDIA, FOTOS_ONDA5D2_TOUR_MEDIA } from "./seed-fotos-onda5d2";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -536,6 +539,20 @@ function regionMicrosForMicro(micro: string): string[] {
 const GENERIC_LODGING_WORDS = new Set([
   "hotel", "hoteis", "pousada", "pousadas", "resort", "hostel", "flat", "suite", "suites",
   "hospedagem", "casa",
+]);
+
+// Kind words of restaurants/bars and of tours, for the strict ficha-name
+// match in the destination box (18/12/2026): like the lodging words above,
+// they name the KIND of the ficha, never the ficha itself — "Cobo
+// Restaurante & Wine Bar" is named by "cobo"/"wine", not by "restaurante".
+const GENERIC_ESTAB_WORDS = new Set([
+  "restaurante", "restaurantes", "bar", "bares", "lanchonete", "pizzaria", "churrascaria",
+  "hamburgueria", "cafeteria", "cafe", "bistro", "cantina", "choperia", "sorveteria",
+  "doceria", "padaria", "gastrobar", "boteco", "casa",
+]);
+const GENERIC_TOUR_WORDS = new Set([
+  "passeio", "passeios", "tour", "tours", "excursao", "excursoes", "trilha", "trilhas",
+  "visita", "visitas", "roteiro", "roteiros", "city",
 ]);
 
 type HotelRow = typeof schema.hotels.$inferSelect;
@@ -3137,6 +3154,105 @@ async function applyFotosOnda5FixV1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_onda5_fix_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — rodada complementar da onda 5B (18/12/2026): fichas que ficaram
+// sem coleta de site oficial na primeira passagem (1 ficha, 1 foto) — registros em
+// seed-fotos-onda5b2.ts. Fill-only, como as demais ondas. Guardada pelo
+// marcador "fotos_onda5b2_v1". Carga SÓ de mídia: nenhum outro campo é
+// tocado, e as divergências da tabela de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5b2V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5b2_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5B2_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5B2_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5B2_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5b2_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — rodada complementar da onda 5C (18/12/2026): fichas que ficaram
+// sem coleta de site oficial na primeira passagem (14 fichas, 46 fotos) — registros em
+// seed-fotos-onda5c2.ts. Fill-only, como as demais ondas. Guardada pelo
+// marcador "fotos_onda5c2_v1". Carga SÓ de mídia: nenhum outro campo é
+// tocado, e as divergências da tabela de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5c2V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5c2_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5C2_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5C2_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5C2_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5c2_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — rodada complementar da onda 5D (18/12/2026): fichas que ficaram
+// sem coleta de site oficial na primeira passagem (17 fichas, 66 fotos) — registros em
+// seed-fotos-onda5d2.ts. Fill-only, como as demais ondas. Guardada pelo
+// marcador "fotos_onda5d2_v1". Carga SÓ de mídia: nenhum outro campo é
+// tocado, e as divergências da tabela de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda5d2V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda5d2_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA5D2_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA5D2_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA5D2_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda5d2_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -10981,6 +11097,13 @@ export const Actions = {
         // (gráficos de site removidos; Pousada Barlavento com a foto do
         // site oficial). Guardada pelo marcador fotos_onda5_fix_v1.
         await applyFotosOnda5FixV1(db);
+        // Rodada complementar das ondas 5B–5D (18/12/2026): fichas que
+        // ficaram sem coleta de site oficial na primeira passagem,
+        // fill-only. Marcadores fotos_onda5b2_v1/5c2/5d2. A 5E rendeu
+        // zero fichas com foto e não tem passagem.
+        await applyFotosOnda5b2V1(db);
+        await applyFotosOnda5c2V1(db);
+        await applyFotosOnda5d2V1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -11256,6 +11379,13 @@ export const Actions = {
       // Barlavento with the official-site photo). Guarded by the
       // marker fotos_onda5_fix_v1.
       await applyFotosOnda5FixV1(db);
+      // Same complementary 5B–5D passes as the existing-db branch
+      // (18/12/2026): on a fresh seed the rows already carry this
+      // media from the merged SEED, so the passes only record their
+      // markers (fotos_onda5b2_v1/5c2/5d2).
+      await applyFotosOnda5b2V1(db);
+      await applyFotosOnda5c2V1(db);
+      await applyFotosOnda5d2V1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
@@ -12465,9 +12595,10 @@ export const Actions = {
       // How the destination box was understood: "regiao" (only the
       // state/region — every option of it, ranked), "destino" (a chosen
       // destination, presented first), "hotel" (a chosen house, presented
-      // first in its destination) or "geral" (empty/unrecognized box —
-      // macroregion fallback).
-      mode: z.enum(["regiao", "destino", "hotel", "localidade", "geral"]),
+      // first in its destination), "ficha" (a chosen restaurant or tour,
+      // presented first in its destination — 18/12/2026) or "geral"
+      // (empty/unrecognized box — macroregion fallback).
+      mode: z.enum(["regiao", "destino", "hotel", "ficha", "localidade", "geral"]),
       scopeLabel: z.string().nullable(),
       // A typed locality outside the curated base ("Fortaleza", "Maceió"):
       // accepted as the chosen destination, presented first, with the
@@ -12483,6 +12614,11 @@ export const Actions = {
         .nullable(),
       focusDestId: z.string().nullable(),
       focusHotelId: z.number().nullable(),
+      // A ficha (restaurante ou passeio) que a caixa nomeou, no modo
+      // "ficha": o cliente a fixa em destaque na página do destino dono,
+      // como faz com a casa do modo "hotel".
+      focusEstabId: z.number().nullable(),
+      focusTourId: z.number().nullable(),
       focusLabel: z.string().nullable(),
       bestId: z.string().nullable(),
       results: z.array(tripResultSchema),
@@ -12546,6 +12682,8 @@ export const Actions = {
           focusPlace: null,
           focusDestId: null,
           focusHotelId: null,
+          focusEstabId: null,
+          focusTourId: null,
           focusLabel: null,
           bestId: null,
           results: [],
@@ -12746,6 +12884,99 @@ export const Actions = {
           typed.length > 0 &&
           typed.every((t) => destMatch!.aliasTokens.some((at) => tokenMatches(t, at))),
       );
+      // FICHA candidate (18/12/2026): the box may name a RESTAURANT or a
+      // TOUR of the base — or a house whose name the fuzzy lodging score
+      // below cannot single out: in Foz do Iguaçu a dozen houses carry
+      // "Cataratas" in the name/type text, the fuzzy scores tie, and
+      // "Hotel das Cataratas" fell into the out-of-base locality flow
+      // (PED-AXIS-0017; same failure for the restaurants "Caçarola do
+      // Joca" — PED-AXIS-0018 — and "Cobo Restaurante & Wine Bar" —
+      // PED-AXIS-0019 — which the lodging-only search never even saw).
+      // STRICT name discipline, the same as namesTheHouse below: every
+      // typed content word must be a word of the ficha's OWN name (kind
+      // words aside — GENERIC_*_WORDS) and the name's head word must be
+      // among them; a word that only appears in the ficha's type/address
+      // text never names the ficha. This pass does NOT change the fuzzy
+      // lodging score nor the destination matcher: it only runs first,
+      // and a house it singles out is the house the fuzzy flow would
+      // still have had to tie-break for.
+      type FichaKind = "hotel" | "estab" | "tour";
+      type FichaHit = { kind: FichaKind; id: number; destId: string; name: string; unmatched: number };
+      let fichaMatch: FichaHit | null = null;
+      if (!destExactBox && typed.length > 0) {
+        const genericsFor = (kind: FichaKind): Set<string> =>
+          kind === "hotel" ? GENERIC_LODGING_WORDS : kind === "estab" ? GENERIC_ESTAB_WORDS : GENERIC_TOUR_WORDS;
+        // Token equality for THIS pass is stricter than tokenMatches:
+        // words of up to 5 letters must be written exactly — at that
+        // length a one-letter difference is another ficha ("Cobo", the
+        // Bento Gonçalves restaurant, vs "Cubo", a hotel in Rio
+        // Branco). Longer words keep the usual typo tolerance.
+        const fichaTokenMatches = (t: string, nt: string): boolean =>
+          t === nt || (t.length >= 6 && nt.length >= 6 && tokenMatches(t, nt));
+        const fichaCandidates: FichaHit[] = [];
+        const considerFicha = (
+          kind: FichaKind,
+          id: number,
+          destId: string,
+          name: string,
+          apelidos?: string | null,
+        ) => {
+          const generics = genericsFor(kind);
+          const tc = typed.filter(
+            (t) => !generics.has(t) && ![...consumed].some((c) => tokenMatches(t, c)),
+          );
+          if (tc.length === 0) return;
+          const nameTokens = queryTokens(`${name} ${apelidos ?? ""}`).filter((t) => !generics.has(t));
+          if (nameTokens.length === 0) return;
+          // Every typed content word is a word of the name itself…
+          if (!tc.every((t) => nameTokens.some((nt) => fichaTokenMatches(t, nt)))) return;
+          // …and the name's head word was typed (a name typed without
+          // its head word is a place word, not this ficha).
+          if (!tc.some((t) => fichaTokenMatches(t, nameTokens[0] as string))) return;
+          const matchedName = new Set(nameTokens.filter((nt) => tc.some((t) => fichaTokenMatches(t, nt))));
+          const unmatched = nameTokens.length - matchedName.size;
+          // Distinctiveness: a lone short typed word only names the
+          // ficha when it is the ficha's whole content name.
+          if (!tc.some((t) => t.length >= 4) && unmatched > 0) return;
+          fichaCandidates.push({ kind, id, destId, name, unmatched });
+        };
+        for (const h of hotelRows) considerFicha("hotel", h.id, h.destId, h.name, h.apelidos);
+        const estabRows = await db.select().from(schema.establishments);
+        for (const e of estabRows) considerFicha("estab", e.id, e.destId, e.name);
+        for (const t of tourRows) {
+          if (t.ativo === 1) considerFicha("tour", t.id, t.destId, t.name);
+        }
+        if (fichaCandidates.length > 0) {
+          // Kind signal: a kind word typed in the box ("pousada",
+          // "restaurante", "passeio") names the KIND of the ficha —
+          // when candidates of the signaled kind exist, only they
+          // compete. Without it, "Pousada Bugaendrus" would be stolen
+          // by the pousada's own restaurant ("Restaurante da Pousada
+          // Bugaendrus"), whose name contains the house's name and
+          // covers the typed words with fewer leftovers.
+          const signaled = (["hotel", "estab", "tour"] as FichaKind[]).filter((kind) =>
+            typed.some((t) => genericsFor(kind).has(t)),
+          );
+          const pool =
+            signaled.length > 0 && fichaCandidates.some((c) => signaled.includes(c.kind))
+              ? fichaCandidates.filter((c) => signaled.includes(c.kind))
+              : fichaCandidates;
+          const kindOrder: Record<FichaKind, number> = { hotel: 0, estab: 1, tour: 2 };
+          pool.sort(
+            (a, b) => a.unmatched - b.unmatched || kindOrder[a.kind] - kindOrder[b.kind],
+          );
+          const top = pool[0] as FichaHit;
+          // A tie at the top across DIFFERENT destinations is ambiguous
+          // (same discipline as the foreign tie of the lodging search):
+          // no ficha takes over. Within one destination the fewest
+          // unmatched name words win, then house > restaurant > tour.
+          const tiedForeign = pool.some(
+            (c) => c !== top && c.unmatched === top.unmatched && c.destId !== top.destId,
+          );
+          if (!tiedForeign) fichaMatch = top;
+        }
+      }
+
       let hotelMatch: { hotel: HotelRow; score: number } | null = null;
       if (!destExactBox && hotelTokens.length > 0 && hotelTokens.some((t) => t.length >= 3)) {
         const hotelRows = await db.select().from(schema.hotels);
@@ -12791,6 +13022,13 @@ export const Actions = {
           }
         }
       }
+      // A strict name hit on a HOUSE (ficha pass above) beats the fuzzy
+      // lodging guess: the typed words are the house's own name, singled
+      // out — the fuzzy score may have tied or picked a same-word house.
+      if (fichaMatch?.kind === "hotel") {
+        const row = hotelRows.find((h) => h.id === fichaMatch.id);
+        if (row) hotelMatch = { hotel: row, score: Number.MAX_SAFE_INTEGER };
+      }
 
       // Decide the mode. A named house wins when distinctive words point to
       // it; then a chosen destination; then the state/region alone; the
@@ -12798,7 +13036,7 @@ export const Actions = {
       // there is no macroregion select anymore) is only the
       // empty/unrecognized fallback. A typed state/destination/house
       // overrides it.
-      let mode: "regiao" | "destino" | "hotel" | "localidade" | "geral" = "geral";
+      let mode: "regiao" | "destino" | "hotel" | "ficha" | "localidade" | "geral" = "geral";
       let focusPlace: { label: string; lat: number | null; lon: number | null; pedidoCode: string | null } | null =
         null;
       let scopeDests: DestData[] = dests.filter(
@@ -12807,6 +13045,8 @@ export const Actions = {
       let scopeLabel: string | null = null;
       let focusDest: DestData | null = null;
       let focusHotelId: number | null = null;
+      let focusEstabId: number | null = null;
+      let focusTourId: number | null = null;
       let focusLabel: string | null = null;
 
       if (hotelMatch) {
@@ -12816,6 +13056,23 @@ export const Actions = {
           focusDest = dest;
           focusHotelId = hotelMatch.hotel.id;
           focusLabel = hotelMatch.hotel.name;
+          const micros = regionMicrosForMicro(dest.micro);
+          scopeDests = dests.filter((d) => micros.includes(d.micro));
+          scopeLabel = regionLabelForMicro(dest.micro);
+        }
+      }
+      // A named restaurant/tour (ficha pass) takes over like a named
+      // house: its destination is the focus and the ficha itself is
+      // pinned in the destination's own section — never the out-of-base
+      // locality flow.
+      if (mode === "geral" && fichaMatch && fichaMatch.kind !== "hotel") {
+        const dest = dests.find((d) => d.id === fichaMatch.destId) ?? null;
+        if (dest) {
+          mode = "ficha";
+          focusDest = dest;
+          if (fichaMatch.kind === "estab") focusEstabId = fichaMatch.id;
+          else focusTourId = fichaMatch.id;
+          focusLabel = fichaMatch.name;
           const micros = regionMicrosForMicro(dest.micro);
           scopeDests = dests.filter((d) => micros.includes(d.micro));
           scopeLabel = regionLabelForMicro(dest.micro);
@@ -12937,6 +13194,8 @@ export const Actions = {
         mode = "geral";
         focusDest = null;
         focusHotelId = null;
+        focusEstabId = null;
+        focusTourId = null;
         focusLabel = null;
         scopeLabel = null;
         scopeDests = dests.filter((d) => (SEED.microMacro[d.micro] ?? "nordeste") === effectiveMacro);
@@ -12959,7 +13218,8 @@ export const Actions = {
       //  · EXPLORAÇÃO (região/geral/localidade): a motivação é a
       //    INTENÇÃO de quem busca ("quero praia — onde?") e vale para
       //    todo o escopo, como sempre foi.
-      const destModeFocus = (mode === "destino" || mode === "hotel") && focusDest ? focusDest : null;
+      const destModeFocus =
+        (mode === "destino" || mode === "hotel" || mode === "ficha") && focusDest ? focusDest : null;
       const avaliacaoDe = (d: DestData, inScope: boolean): { mot: string; redirect: boolean } => {
         const voc = vocacaoDe(d);
         if (!inScope) return { mot: voc?.id ?? args.motivation, redirect: false };
@@ -13085,6 +13345,8 @@ export const Actions = {
         focusPlace,
         focusDestId: focusDest?.id ?? null,
         focusHotelId,
+        focusEstabId,
+        focusTourId,
         focusLabel,
         bestId: best?.d.id ?? null,
         results: allScored.map(({ d, auto, score, inScope, motAval, redirect }) => {
@@ -13780,10 +14042,11 @@ export const Actions = {
 
   listEstablishments: defineAction({
     description:
-      "Lists restaurants and bars at the destination ranked by the Nota AXIS for the chosen ticket band, each with direct contacts, its published menu (dishes and prices only where the house publishes them; otherwise the caveat with the reason) and the reason for any caveat.",
+      "Lists restaurants and bars at the destination ranked by the Nota AXIS for the chosen ticket band, each with direct contacts, its published menu (dishes and prices only where the house publishes them; otherwise the caveat with the reason) and the reason for any caveat. A pinned establishment (the one the client searched for by name) comes first.",
     request: z.object({
       destId: z.string().min(1).max(20),
       ticketBand: z.number().int().min(0).max(2),
+      pinEstabId: z.number().int().nullable().optional(),
     }),
     response: z.object({ establishments: z.array(establishmentSchema) }),
     async handler(ctx, args) {
@@ -13803,6 +14066,13 @@ export const Actions = {
         .map((e) => publicEstab(e, args.ticketBand, menuByEstab.get(e.id) ?? []))
         // Houses "em coleta" (notaAxis null) go last (R2).
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
+      if (args.pinEstabId != null) {
+        const idx = list.findIndex((e) => e.id === args.pinEstabId);
+        if (idx > 0) {
+          const [pinned] = list.splice(idx, 1);
+          if (pinned) list.unshift(pinned);
+        }
+      }
       return { establishments: list };
     },
   }),
@@ -13917,10 +14187,11 @@ export const Actions = {
 
   listTours: defineAction({
     description:
-      "Lists the tours catalog of one destination ranked by the Nota AXIS (same establishment formula) for the chosen price band, with published price (per person, per vehicle or entrance), duration, departure, what is included, operator and direct contact.",
+      "Lists the tours catalog of one destination ranked by the Nota AXIS (same establishment formula) for the chosen price band, with published price (per person, per vehicle or entrance), duration, departure, what is included, operator and direct contact. A pinned tour (the one the client searched for by name) comes first.",
     request: z.object({
       destId: z.string().min(1).max(20),
       ticketBand: z.number().int().min(0).max(2),
+      pinTourId: z.number().int().nullable().optional(),
     }),
     response: z.object({ tours: z.array(tourSchema) }),
     async handler(ctx, args) {
@@ -13931,6 +14202,13 @@ export const Actions = {
         .map((t) => publicTour(t))
         // Tours "em coleta" (notaAxis null) go last (R2).
         .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
+      if (args.pinTourId != null) {
+        const idx = tours.findIndex((t) => t.id === args.pinTourId);
+        if (idx > 0) {
+          const [pinned] = tours.splice(idx, 1);
+          if (pinned) tours.unshift(pinned);
+        }
+      }
       return { tours };
     },
   }),
