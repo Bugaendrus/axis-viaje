@@ -729,12 +729,22 @@ export function RestaurantCard({
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <Field label="Data da reserva">
+          {/* Sem o `required` (nem minLength/maxLength) dos FIELDS no
+              input renderizado (auditoria de UX, 18/12/2026): com eles,
+              o campo vazio já nascia em estado de erro no navegador
+              ("Data inválida" em vermelho antes de qualquer toque). A
+              conferência da data é a do próprio cartão, no toque de
+              reservar (openContact) — campo vazio inicial, sem erro; o
+              erro some assim que a pessoa escolhe a data. */}
           <input
-            {...FIELDS.registerTableReservation.date}
+            name={FIELDS.registerTableReservation.date.name}
             className={inputCls}
             type="date"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => {
+              setDate(e.target.value);
+              if (e.target.value) setError(null);
+            }}
             aria-label={`Data da reserva no ${estab.name}`}
           />
         </Field>
