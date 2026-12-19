@@ -25,6 +25,7 @@ RideButtons,
 isHereExpression,
 SectionTitle,
 SignupCtaCard,
+ReferenceValuesNotice,
 TICKET_BANDS,
 fmtBRL,
 inputCls,
@@ -2218,6 +2219,7 @@ export function ItinerarySection({
               )}
             </div>
           )}
+          <ReferenceValuesNotice className="mt-3" />
         </CollapsibleListSection>
       )}
       {showSignupCta && onSignupClick && (
