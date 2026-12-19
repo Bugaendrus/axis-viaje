@@ -24,6 +24,7 @@ placeHereLabel,
 RideButtons,
 isHereExpression,
 SectionTitle,
+SignupCtaCard,
 TICKET_BANDS,
 fmtBRL,
 inputCls,
@@ -1211,6 +1212,8 @@ export function ItinerarySection({
   markedRestId,
   markedTourName,
   markedRestName,
+  showSignupCta,
+  onSignupClick,
 }: {
   destId: string;
   destName: string;
@@ -1237,6 +1240,13 @@ export function ItinerarySection({
   markedRestId?: number | null;
   markedTourName?: string | null;
   markedRestName?: string | null;
+  // Cartão dourado de cadastro no fim do roteiro (ordem do proprietário,
+  // 19/12/2026 — cadastro "precisa ficar visível"): só aparece para
+  // visitante deslogado e só quando quem monta a tela passa o clique
+  // (que rola até a seção de cadastro da home). Sem os dois props, nada
+  // muda.
+  showSignupCta?: boolean;
+  onSignupClick?: () => void;
   // Componentes da pesquisa que gerou o roteiro (opcional): sem eles —
   // ou com nº de pessoas diferente do da pesquisa — o bloco de
   // fechamento não aparece (não inventar números).
@@ -2209,6 +2219,13 @@ export function ItinerarySection({
             </div>
           )}
         </CollapsibleListSection>
+      )}
+      {showSignupCta && onSignupClick && (
+        <SignupCtaCard
+          title="Guarde este roteiro — crie o seu cadastro"
+          text="Com a conta criada, as suas pesquisas e reservas ficam registradas e você entra de qualquer aparelho. E quem é cadastrado tem condições especiais nas reservas diretas com as casas."
+          onSignup={onSignupClick}
+        />
       )}
     </div>
   );
