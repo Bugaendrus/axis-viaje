@@ -65,6 +65,11 @@ import { FOTOS_ONDA5FIX_MEDIA } from "./seed-fotos-onda5fix";
 import { FOTOS_ONDA5B2_ESTAB_MEDIA, FOTOS_ONDA5B2_HOTEL_MEDIA, FOTOS_ONDA5B2_TOUR_MEDIA } from "./seed-fotos-onda5b2";
 import { FOTOS_ONDA5C2_ESTAB_MEDIA, FOTOS_ONDA5C2_HOTEL_MEDIA, FOTOS_ONDA5C2_TOUR_MEDIA } from "./seed-fotos-onda5c2";
 import { FOTOS_ONDA5D2_ESTAB_MEDIA, FOTOS_ONDA5D2_HOTEL_MEDIA, FOTOS_ONDA5D2_TOUR_MEDIA } from "./seed-fotos-onda5d2";
+import { FOTOS_ONDA6A_ESTAB_MEDIA, FOTOS_ONDA6A_HOTEL_MEDIA, FOTOS_ONDA6A_TOUR_MEDIA } from "./seed-fotos-onda6a";
+import { FOTOS_ONDA6B_ESTAB_MEDIA, FOTOS_ONDA6B_HOTEL_MEDIA, FOTOS_ONDA6B_TOUR_MEDIA } from "./seed-fotos-onda6b";
+import { FOTOS_ONDA7_ESTAB_MEDIA, FOTOS_ONDA7_HOTEL_MEDIA, FOTOS_ONDA7_TOUR_MEDIA } from "./seed-fotos-onda7";
+import { FOTOS_ONDA8_ESTAB_MEDIA, FOTOS_ONDA8_HOTEL_MEDIA, FOTOS_ONDA8_TOUR_MEDIA } from "./seed-fotos-onda8";
+import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -3253,6 +3258,163 @@ async function applyFotosOnda5d2V1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_onda5d2_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — onda 6A (18/12/2026): Centro-Oeste — GO, MT, MS e DF
+// (27 destinos), 221 fichas, 831 fotos — registros em
+// seed-fotos-onda6a.ts. Fill-only, como as demais ondas. Guardada pelo
+// marcador "fotos_onda6a_v1". Carga SÓ de mídia: nenhum outro campo é
+// tocado, e as divergências da tabela de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda6aV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda6a_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA6A_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA6A_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA6A_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda6a_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — onda 6B (18/12/2026): Norte — AC, AP, AM, PA, RO, RR e TO,
+// 184 fichas, 631 fotos — registros em seed-fotos-onda6b.ts.
+// Fill-only, como as demais ondas. Guardada pelo marcador
+// "fotos_onda6b_v1". Carga SÓ de mídia: nenhum outro campo é tocado, e
+// as divergências da tabela de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda6bV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda6b_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA6B_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA6B_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA6B_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda6b_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — onda 7 (18/12/2026): Internacional — Argentina e Uruguai
+// (21 destinos), 211 fichas, 767 fotos — registros em
+// seed-fotos-onda7.ts. Fill-only, como as demais ondas. Guardada pelo
+// marcador "fotos_onda7_v1". Carga SÓ de mídia: nenhum outro campo é
+// tocado, e as divergências da tabela de conferência ficam fora.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda7V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda7_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA7_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA7_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA7_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda7_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — onda 8 (18/12/2026): sobras de todas as ondas — fichas
+// brasileiras que ficaram sem foto nas ondas 1–5E, incl. retentativas
+// das 5B–5E — 175 fichas, 532 fotos — registros em
+// seed-fotos-onda8.ts. Fill-only, como as demais ondas. Guardada pelo
+// marcador "fotos_onda8_v1". Carga SÓ de mídia: nenhum outro campo é
+// tocado, e as divergências da tabela de conferência ficam fora. As 3
+// fichas seguradas da onda (fotos em blogger.googleusercontent.com)
+// NÃO estão no arquivo — decisão do proprietário.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda8V1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda8_v1");
+  if (marker) return;
+  const hotelRows = await db.select().from(schema.hotels);
+  for (const h of hotelRows) {
+    const media = FOTOS_ONDA8_HOTEL_MEDIA[`${h.destId}|${h.name}`];
+    if (media && media.length > 0 && parseMedia(h.mediaJson).length === 0) {
+      await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, h.id));
+    }
+  }
+  const tourRows = await db.select().from(schema.tours);
+  for (const t of tourRows) {
+    const media = FOTOS_ONDA8_TOUR_MEDIA[`${t.destId}|${t.name}`];
+    if (media && media.length > 0 && parseMedia(t.mediaJson).length === 0) {
+      await db.update(schema.tours).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.tours.id, t.id));
+    }
+  }
+  const estabRows = await db.select().from(schema.establishments);
+  for (const e of estabRows) {
+    const media = FOTOS_ONDA8_ESTAB_MEDIA[`${e.destId}|${e.name}`];
+    if (media && media.length > 0 && parseMedia(e.mediaJson).length === 0) {
+      await db.update(schema.establishments).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.establishments.id, e.id));
+    }
+  }
+  await setSetting(db, "fotos_onda8_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Galerias de destinos — onda 8G (18/12/2026): galerias (destMedia)
+// de 61 destinos brasileiros que estavam sem galeria, 201 fotos do
+// Wikimedia Commons — registros em seed-fotos-onda8g.ts. Fill-only
+// sobre destinations.mediaJson, no mesmo desenho da perna de
+// destinos do applySeedMedia: preenche SÓ o destino cuja galeria
+// está vazia, sem nunca sobrescrever edição do proprietário.
+// Guardada pelo marcador "fotos_onda8g_v1". Carga SÓ de mídia de
+// destino: nenhum outro campo é tocado.
+// ---------------------------------------------------------------------------
+async function applyFotosOnda8gV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_onda8g_v1");
+  if (marker) return;
+  const destRows = await db.select().from(schema.destinations);
+  for (const d of destRows) {
+    const media = ONDA8G_DEST_MEDIA[d.id];
+    if (media && media.length > 0 && parseMedia(d.mediaJson).length === 0) {
+      await db.update(schema.destinations).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.destinations.id, d.id));
+    }
+  }
+  await setSetting(db, "fotos_onda8g_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -11104,6 +11266,17 @@ export const Actions = {
         await applyFotosOnda5b2V1(db);
         await applyFotosOnda5c2V1(db);
         await applyFotosOnda5d2V1(db);
+        // Fotos verificadas — ondas 6A/6B/7/8 e galerias 8G
+        // (18/12/2026): Centro-Oeste (221 fichas), Norte (184),
+        // Internacional AR+UY (211), sobras de todas as ondas (175) e
+        // galerias de 61 destinos, tudo fill-only onde a ficha/destino
+        // está sem mídia. Guardadas pelos marcadores
+        // fotos_onda6a_v1/6b/7/8 e fotos_onda8g_v1.
+        await applyFotosOnda6aV1(db);
+        await applyFotosOnda6bV1(db);
+        await applyFotosOnda7V1(db);
+        await applyFotosOnda8V1(db);
+        await applyFotosOnda8gV1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -11386,6 +11559,17 @@ export const Actions = {
       await applyFotosOnda5b2V1(db);
       await applyFotosOnda5c2V1(db);
       await applyFotosOnda5d2V1(db);
+      // Same wave-6A/6B/7/8 photo passes and 8G destination-gallery
+      // pass as the existing-db branch (18/12/2026): on a fresh seed
+      // the rows already carry this media from the merged SEED, so
+      // the passes only record their markers (fotos_onda6a_v1,
+      // fotos_onda6b_v1, fotos_onda7_v1, fotos_onda8_v1,
+      // fotos_onda8g_v1).
+      await applyFotosOnda6aV1(db);
+      await applyFotosOnda6bV1(db);
+      await applyFotosOnda7V1(db);
+      await applyFotosOnda8V1(db);
+      await applyFotosOnda8gV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
