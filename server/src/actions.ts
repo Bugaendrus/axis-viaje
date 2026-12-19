@@ -4970,6 +4970,7 @@ const RNSUL_DEST_IDS = ["baia-formosa", "barra-do-cunhau"] as const;
 const AR_DEST_IDS = ["brc", "vla", "ush", "ecf", "mdz", "cba", "sla", "igr", "elc", "pmy"] as const;
 const UY_DEST_IDS = ["mvd", "pdp", "jin", "col", "carm", "cpo", "pdd", "lpa", "pira", "day"] as const;
 const MOS_ICA_DEST_IDS = ["mos", "ica"] as const;
+const CND_DEST_IDS = ["cnd"] as const;
 
 // Câmbio do ROTEIRO — REGRA DA COTAÇÃO DO DIA (decisão expressa de
 // Adelci, 14/12/2026): o custo do dia e o total do roteiro refletem os
@@ -8240,6 +8241,37 @@ async function loadMossoroIcapuiV1(db: Db): Promise<{
   return { loaded: true, destinations: MOS_ICA_DEST_IDS.length, ...counts };
 }
 
+// Conde (BA) load (18/12/2026): ONE new destination (cnd) — the
+// Bahian Conde of the Linha Verde (Sítio do Conde, Siribinha, Poças,
+// Barra do Itariri, Povoado do Cobó), NOT the Paraíba homonym.
+// Collected and conferred in coleta_conde_ba_2026-12-18.md and
+// approved by Adelci on 18/12/2026; it originates from a real visitor
+// request (PED-AXIS-0020, "Cobó, Conde" searched from Fortaleza).
+// Same INSERT-ONLY mechanics as Argentina/Uruguay/Mossoró — the
+// generic inserter reads the merged SEED by destination id, creates
+// the destination row when absent and dedupes fichas by (destId,
+// normalized name). No house in this load carries the partnership
+// factor (Bugaendrus only); no official daily/price was published by
+// any house, so every ficha is "sob consulta" except the free-entry
+// beaches/heritage (preco 0). Guarded by the "conde_ba_v1" settings
+// marker.
+async function loadCondeBaV1(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "conde_ba_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const counts = await insertArgentinaDestinations(db, CND_DEST_IDS);
+  await setSetting(db, "conde_ba_v1", new Date().toISOString());
+  return { loaded: true, destinations: CND_DEST_IDS.length, ...counts };
+}
+
 // ---------------------------------------------------------------------------
 // Nota integrada — ONDA 1 (régua aprovada por Adelci em 15/12/2026, a partir
 // da simulação em simulacao_regua_integrada_notas_2026-12-15.md). SOMENTE a
@@ -11100,6 +11132,11 @@ export const Actions = {
         // Adelci (9+10 hospedagens, 10+9 restaurantes, 9+8 passeios).
         // INSERT-only, guardado pelo marcador mossoro_icapui_v1.
         await loadMossoroIcapuiV1(db);
+        // Conde (BA), destino novo de 18/12/2026: insere o destino e
+        // as fichas da coleta aprovada por Adelci (31 hospedagens, 12
+        // restaurantes, 11 passeios). INSERT-only, guardado pelo
+        // marcador conde_ba_v1.
+        await loadCondeBaV1(db);
         // Nota integrada, onda 1 (régua de 15/12/2026): aplica a nota de
         // mercado integrada e o volume total nas 260 fichas estruturadas,
         // com o detalhamento por fonte anexado à fonteNota. Guardada
@@ -11482,6 +11519,11 @@ export const Actions = {
       // fichas were just inserted from the merged SEED, so the loader
       // dedupe-skips everything and only records its marker.
       await loadMossoroIcapuiV1(db);
+      // Same Conde (BA) load as the existing-db branch (18/12/2026):
+      // on a fresh seed the destination and its fichas were just
+      // inserted from the merged SEED, so the loader dedupe-skips
+      // everything and only records its marker.
+      await loadCondeBaV1(db);
       // Same integrated-note pass as the existing-db branch
       // (15/12/2026): on a fresh seed the rows just inserted already
       // carry the integrated values from the seed files, so the pass
