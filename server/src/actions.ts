@@ -71,6 +71,7 @@ import { FOTOS_ONDA6B_ESTAB_MEDIA, FOTOS_ONDA6B_HOTEL_MEDIA, FOTOS_ONDA6B_TOUR_M
 import { FOTOS_ONDA7_ESTAB_MEDIA, FOTOS_ONDA7_HOTEL_MEDIA, FOTOS_ONDA7_TOUR_MEDIA } from "./seed-fotos-onda7";
 import { FOTOS_ONDA8_ESTAB_MEDIA, FOTOS_ONDA8_HOTEL_MEDIA, FOTOS_ONDA8_TOUR_MEDIA } from "./seed-fotos-onda8";
 import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
+import { FLN_DEST_MEDIA } from "./seed-fotos-fln";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -3416,6 +3417,29 @@ async function applyFotosOnda8gV1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_onda8g_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
+// Galeria de destino — Florianópolis (19/12/2026): galeria (destMedia)
+// do fln, que estava sem galeria porque SC_DEST_MEDIA é vazio em
+// seed-sc.ts — 6 fotos do Wikimedia Commons, registros em
+// seed-fotos-fln.ts. Fill-only sobre destinations.mediaJson, no mesmo
+// desenho da onda 8G: preenche SÓ o destino cuja galeria está vazia,
+// sem nunca sobrescrever edição do proprietário. Guardada pelo
+// marcador "fotos_fln_v1". Carga SÓ de mídia do fln: nenhum outro
+// destino ou campo é tocado.
+// ---------------------------------------------------------------------------
+async function applyFotosFlnV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_fln_v1");
+  if (marker) return;
+  const destRows = await db.select().from(schema.destinations);
+  for (const d of destRows) {
+    const media = FLN_DEST_MEDIA[d.id];
+    if (media && media.length > 0 && parseMedia(d.mediaJson).length === 0) {
+      await db.update(schema.destinations).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.destinations.id, d.id));
+    }
+  }
+  await setSetting(db, "fotos_fln_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -11400,6 +11424,7 @@ export const Actions = {
         await applyFotosOnda7V1(db);
         await applyFotosOnda8V1(db);
         await applyFotosOnda8gV1(db);
+        await applyFotosFlnV1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -11708,6 +11733,7 @@ export const Actions = {
       await applyFotosOnda7V1(db);
       await applyFotosOnda8V1(db);
       await applyFotosOnda8gV1(db);
+      await applyFotosFlnV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
