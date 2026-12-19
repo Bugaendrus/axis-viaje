@@ -1351,6 +1351,35 @@ export function GhostButton({
 }
 
 /**
+ * Golden signup call-to-action card (owner's order, 19/12/2026: the
+ * cadastro "precisa ficar visível" — he could not find it himself).
+ * Shown only to logged-out visitors, at the end of the search results
+ * and at the end of the roteiro section; the button scrolls to the
+ * home's cadastro section, the same mechanism as the top button.
+ * Public copy only teases the cadastro ("condições especiais para
+ * cadastrados") — never percentages or campaign conditions.
+ */
+export function SignupCtaCard({
+  title,
+  text,
+  onSignup,
+}: {
+  title: string;
+  text: string;
+  onSignup: () => void;
+}) {
+  return (
+    <div className="mt-6 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-5">
+      <h3 className="font-display text-xl font-semibold">{title}</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">{text}</p>
+      <div className="mt-4">
+        <GoldButton onClick={onSignup}>Criar meu cadastro</GoldButton>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Verdict pill. The seal follows the ruler faithfully (owner's decision,
  * 13/12/2026): APROVADO ≥ 0,72 · ALERTA reads "APROVADO COM RESERVA"
  * (0,50–0,72) · REJEITADO < 0,50 — in EVERY flow, including when the
