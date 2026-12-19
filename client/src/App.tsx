@@ -182,7 +182,7 @@ export function App() {
         sai no papel/PDF. Sem pedido de impressão, nada muda. */}
     <div className="axis-screen-root min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
-      <main className="mx-auto w-full max-w-3xl px-4 pb-16">
+      <main className="mx-auto w-full max-w-3xl px-4 pb-28">
         <BrandHero />
         {radar ? (
           <RadarSection onClose={closeRadar} />
@@ -696,7 +696,20 @@ function catalogDestSuggestions(
     ranked.push({ base, detail: d.name.match(/\(([^()]*)\)\s*$/)?.[1] ?? null, rank });
   }
   ranked.sort((a, b) => a.rank - b.rank || a.base.localeCompare(b.base, "pt-BR"));
-  return ranked.slice(0, 5).map(({ base, detail }) => ({ label: base, detail }));
+  // Sem repetição do mesmo destino (auditoria de UX, 18/12/2026): o
+  // catálogo pode trazer o mesmo nome-base duas vezes e a sugestão
+  // aparecia duplicada, idêntica ("Praia da Pipa" × 2). Vale a primeira
+  // ocorrência — a de melhor rank, pela ordenação acima.
+  const seen = new Set<string>();
+  return ranked
+    .filter(({ base, detail }) => {
+      const key = `${normNameText(base)}|${normNameText(detail ?? "")}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 5)
+    .map(({ base, detail }) => ({ label: base, detail }));
 }
 
 // Sugestões de ORIGEM ao digitar (16/12/2026): a caixa "Digitar outra
@@ -943,7 +956,7 @@ function SearchSection({
   // "Gramado" de localidade embutida não repete o Gramado do catálogo.
   const catalogSuggestions = catalogDestSuggestions(catalog?.destinations ?? [], microText);
   const catalogSuggestionNames = new Set(catalogSuggestions.map((s) => normNameText(s.label)));
-  const suggestions = [
+  const mergedSuggestions = [
     ...catalogSuggestions,
     ...remoteSuggestions.filter((r) => !catalogSuggestionNames.has(normNameText(r.label))),
     ...localSuggestions.filter(
@@ -951,7 +964,19 @@ function SearchSection({
         !catalogSuggestionNames.has(normNameText(l.label)) &&
         !remoteSuggestions.some((r) => r.label.toLowerCase() === l.label.toLowerCase()),
     ),
-  ].slice(0, 8);
+  ];
+  // Última passada de desduplicação por destino (rótulo + detalhe),
+  // mantendo a primeira ocorrência — nenhuma sugestão idêntica chega à
+  // tela (auditoria de UX, 18/12/2026).
+  const seenSuggestions = new Set<string>();
+  const suggestions = mergedSuggestions
+    .filter((s) => {
+      const key = `${normNameText(s.label)}|${normNameText(s.detail ?? "")}`;
+      if (seenSuggestions.has(key)) return false;
+      seenSuggestions.add(key);
+      return true;
+    })
+    .slice(0, 8);
   // "Ver todas as opções" is organized in tabs, one per state/region: only
   // the active tab's destinations are on screen — never one long queue.
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
@@ -2059,7 +2084,7 @@ function SearchSection({
         <div ref={resultsRef} className="mt-8 scroll-mt-4">
           {microNote && <p className="mb-4 rounded-[10px] border border-[var(--warn)] px-4 py-3 text-sm text-[var(--warn)]">{microNote}</p>}
           <p className="mb-4 text-sm text-[var(--dim)]">
-            Cada destino tem <strong className="text-[var(--text)]">três notas</strong>, de 0 a 10: a <strong className="text-[var(--text)]">nota do mercado</strong>, a <strong className="text-[var(--text)]">Nota do Destino</strong> e a <strong className="text-[var(--text)]">Nota da sua Viagem</strong>. {NOTES_EXPLAINER}
+            Cada destino tem <strong className="text-[var(--text)]">três notas</strong>, de 0 a 10: a <strong className="text-[var(--text)]">Nota do Mercado</strong>, a <strong className="text-[var(--text)]">Nota do Destino</strong> e a <strong className="text-[var(--text)]">Nota da Viagem</strong>. {NOTES_EXPLAINER}
           </p>
           {searchInfo?.mode === "regiao" && (
             <div className="mb-4">
@@ -2421,20 +2446,24 @@ function fmtNota10(v: number): string {
 }
 
 const NOTES_EXPLAINER =
-  "A nota do mercado é a avaliação de quem já foi: hospedagens e atrações. A nossa Nota do Destino mede o lugar NA VOCAÇÃO dele — aquilo que ele faz de melhor (descanso, praia, cultura, gastronomia...) — lendo o tamanho da cidade e o movimento do jeito certo para essa vocação: o que é agito para descansar é oferta de programas para quem vai por cultura. A Nota da sua Viagem soma o caminho: não o tempo puro, mas a proporção entre o deslocamento e os dias de permanência — e, quando a permanência é curta para a viagem, ela recomenda o mínimo e o ideal de dias. O selo (aprovado, aprovado com reserva ou rejeitado) nasce da Nota do Destino: um lugar bom na vocação dele não é reprovado só por ficar longe. Com as três notas, você tem mais elementos para decidir o que pesa mais para você.";
+  "A Nota do Mercado é a avaliação de quem já foi: hospedagens e atrações. A nossa Nota do Destino mede o lugar NA VOCAÇÃO dele — aquilo que ele faz de melhor (descanso, praia, cultura, gastronomia...) — lendo o tamanho da cidade e o movimento do jeito certo para essa vocação: o que é agito para descansar é oferta de programas para quem vai por cultura. A Nota da Viagem soma o caminho: não o tempo puro, mas a proporção entre o deslocamento e os dias de permanência — e, quando a permanência é curta para a viagem, ela recomenda o mínimo e o ideal de dias. O selo (aprovado, aprovado com reserva ou rejeitado) nasce da Nota do Destino: um lugar bom na vocação dele não é reprovado só por ficar longe. Com as três notas, você tem mais elementos para decidir o que pesa mais para você.";
 
 function NotesLine({ result, className }: { result: TripResult; className?: string }) {
+  // Nomes SEMPRE na forma completa aprovada (auditoria de UX,
+  // 18/12/2026): "Nota do Mercado / Nota do Destino / Nota da Viagem" —
+  // as formas curtas ("Mercado / Destino / Sua viagem") variavam entre
+  // telas e confundiam. Valores e motivos não mudam.
   return (
     <p className={className ?? "text-sm"}>
-      <span className="text-[var(--dim)]">Mercado </span>
+      <span className="text-[var(--dim)]">Nota do Mercado </span>
       <strong className="text-[var(--accent-2)]">
         {result.notaMercado !== null ? fmtNota10(result.notaMercado) : "em coleta"}
       </strong>
-      <span className="text-[var(--dim)]"> · Destino </span>
+      <span className="text-[var(--dim)]"> · Nota do Destino </span>
       <strong className="text-[var(--accent-2)]">
         {result.notaDestino !== null ? fmtNota10(result.notaDestino) : "em coleta"}
       </strong>
-      <span className="text-[var(--dim)]"> · Sua viagem </span>
+      <span className="text-[var(--dim)]"> · Nota da Viagem </span>
       <strong className="text-[var(--accent-2)]">{fmtNota10(result.iamx * 10)}</strong>
     </p>
   );
@@ -3311,7 +3340,7 @@ function CityPage({
           <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
             <div className="flex flex-wrap gap-x-6 gap-y-2">
               <p className="text-sm">
-                Nota do mercado:{" "}
+                Nota do Mercado:{" "}
                 {result.notaMercado !== null ? (
                   <strong className="font-display text-xl font-bold text-[var(--accent-2)]">{fmtNota10(result.notaMercado)}</strong>
                 ) : (
@@ -3337,7 +3366,7 @@ function CityPage({
                 </p>
               ) : null}
               <p className="text-sm">
-                Nota da sua viagem:{" "}
+                Nota da Viagem:{" "}
                 <strong className="font-display text-xl font-bold text-[var(--accent-2)]">{fmtNota10(result.iamx * 10)}</strong>
               </p>
             </div>
@@ -3890,6 +3919,12 @@ function HotelCard({
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <span>
           Diária: <strong>{hotel.diaria !== null ? fmtBRL(hotel.diaria) : hotel.diariaExt ? hotel.diariaExt : "a confirmar com a casa"}</strong>
+          {/* Contexto da diária já no cartão (auditoria de UX,
+              18/12/2026): a diária da base é por noite, para 2 pessoas
+              (1 quarto) — a mesma base do cálculo da hospedagem. Só
+              entra com o valor numérico da base; o texto externo
+              (diariaExt) e o "a confirmar" ficam como estão. */}
+          {hotel.diaria !== null ? <span className="text-[var(--dim)]"> por noite · para 2 pessoas</span> : null}
           {bandLabel ? <span className="text-[var(--dim)]"> · faixa {bandLabel}</span> : null}
         </span>
         {hotel.nota !== null && (
