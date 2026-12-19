@@ -1129,6 +1129,16 @@ export const FIELDS: FieldsMap = {
         "min": 0,
         "max": 100000
       },
+      "hotelNightAlta": {
+        "name": "hotelNightAlta",
+        "type": "number",
+        "min": 0,
+        "max": 100000
+      },
+      "hotelNightAltaNote": {
+        "name": "hotelNightAltaNote",
+        "maxLength": 300
+      },
       "note": {
         "name": "note",
         "maxLength": 300
