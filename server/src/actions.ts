@@ -792,6 +792,10 @@ interface DestData {
   lat: number;
   lon: number;
   hotelDia: number | null;
+  // Referência dupla (19/12/2026): diária de alta temporada + fonte/data,
+  // direto da linha do destino (ver schema.ts). Display-only.
+  hotelDiaAlta: number | null;
+  hotelDiaAltaNote: string | null;
   alimDia: number | null;
   taxaFixa: number;
   taxaDia: number;
@@ -821,6 +825,8 @@ function destFromRow(row: typeof schema.destinations.$inferSelect): DestData {
     lat: row.lat,
     lon: row.lon,
     hotelDia: row.hotelDia,
+    hotelDiaAlta: row.hotelDiaAlta,
+    hotelDiaAltaNote: row.hotelDiaAltaNote,
     alimDia: row.alimDia,
     taxaFixa: row.taxaFixa,
     taxaDia: row.taxaDia,
@@ -2462,6 +2468,15 @@ const tripResultSchema = z.object({
   stops: z.number().nullable(),
   snapUsed: z.boolean(),
   snapNote: z.string().nullable(),
+  // Referência dupla (decisão do proprietário, 19/12/2026): a diária de
+  // ALTA TEMPORADA do destino, capturada pela atualização mensal só
+  // quando a fonte oficial publica as duas tabelas — nunca derivada por
+  // multiplicador. Display-only: NÃO entra em nenhum total nem em nota;
+  // o cliente mostra UMA linha informativa sob os totais ("o total acima
+  // é a referência de dias comuns"). Null = destino sem referência de
+  // alta coletada (todos os atuais). A nota é fonte + data da captura.
+  hotelNightAlta: z.number().nullable(),
+  hotelNightAltaNote: z.string().nullable(),
   flight: z
     .object({ preco: z.number(), cia: z.string(), esc: z.number(), idaTxt: z.string(), voltaTxt: z.string() })
     .nullable(),
@@ -5251,6 +5266,8 @@ function seedDestRow(d: SeedDest) {
     lat: d.lat,
     lon: d.lon,
     hotelDia: d.hotelDia ?? null,
+    hotelDiaAlta: d.hotelDiaAlta ?? null,
+    hotelDiaAltaNote: d.hotelDiaAltaNote ?? null,
     alimDia: d.alimDia ?? null,
     taxaFixa: d.taxaFixa ?? 0,
     taxaDia: d.taxaDia ?? 0,
@@ -11509,6 +11526,8 @@ export const Actions = {
         lat: d.lat,
         lon: d.lon,
         hotelDia: d.hotelDia ?? null,
+        hotelDiaAlta: d.hotelDiaAlta ?? null,
+        hotelDiaAltaNote: d.hotelDiaAltaNote ?? null,
         alimDia: d.alimDia ?? null,
         taxaFixa: d.taxaFixa ?? 0,
         taxaDia: d.taxaDia ?? 0,
@@ -13849,6 +13868,11 @@ export const Actions = {
           // that snapshot actually drove this result — for any other origin
           // (Natal, GPS, free text) it must not leak into the verdict.
           snapNote: auto.snapUsed ? cleanPublicText(d.snapNote) : null,
+          // Referência dupla (19/12/2026): a diária de alta do destino vai
+          // crua (é insumo de exibição, não de cálculo) e a nota passa
+          // pela mesma limpeza pública do snapNote.
+          hotelNightAlta: d.hotelDiaAlta,
+          hotelNightAltaNote: cleanPublicText(d.hotelDiaAltaNote),
           flight:
             auto.snapUsed && d.snap
               ? { preco: d.snap.preco, cia: d.snap.cia, esc: d.snap.esc, idaTxt: d.snap.idaTxt, voltaTxt: d.snap.voltaTxt }
@@ -17166,7 +17190,7 @@ export const Actions = {
         expectsAction: "savePriceRefresh",
         message:
           `Atualize os preços de referência do app Axis Viaje (versão com servidor). ` +
-          `Para CADA destino da lista abaixo, pesquise na web (Decolar, KAYAK, Google Flights e sites/agregadores de hotéis) o menor preço atual de voo ida e volta saindo de Fortaleza (CE) e a diária média atual de hospedagem, e ao final chame a ação savePriceRefresh com um item por destino contendo: destId, flightPrice (número em R$, ou null se não encontrar nada confiável), flightAirline, flightStops, flightDurationH, hotelNight (diária média em R$, ou null), note (fonte e data da consulta, ex.: "Decolar, consulta em DD/MM/AAAA"). ` +
+          `Para CADA destino da lista abaixo, pesquise na web (Decolar, KAYAK, Google Flights e sites/agregadores de hotéis) o menor preço atual de voo ida e volta saindo de Fortaleza (CE) e a diária média atual de hospedagem, e ao final chame a ação savePriceRefresh com um item por destino contendo: destId, flightPrice (número em R$, ou null se não encontrar nada confiável), flightAirline, flightStops, flightDurationH, hotelNight (diária média em R$, ou null), hotelNightAlta (diária média de ALTA TEMPORADA em R$, SOMENTE quando a fonte oficial publicar as duas tabelas, dias comuns e alta — nunca estime o valor de alta por multiplicador; ou null), hotelNightAltaNote (fonte e data da referência de alta, ou null), note (fonte e data da consulta, ex.: "Decolar, consulta em DD/MM/AAAA"). ` +
           `Não invente preços: se não encontrar um valor confiável para um destino, envie null nos campos dele. Destinos:\n${list}`,
       });
       return { status };
@@ -17380,7 +17404,7 @@ export const Actions = {
 
   savePriceRefresh: defineAction({
     description:
-      "Saves the results of the weekly price research task into the destination catalog (flight snapshot and average nightly rate), keeping stored values wherever the research found nothing.",
+      "Saves the results of the weekly price research task into the destination catalog (flight snapshot and average nightly rate, plus the high-season nightly reference — hotelNightAlta/hotelNightAltaNote — when the research sends one), keeping stored values wherever the research found nothing.",
     request: z.object({
       updates: z
         .array(
@@ -17391,6 +17415,12 @@ export const Actions = {
             flightStops: z.number().int().min(0).max(5).nullable(),
             flightDurationH: z.number().positive().max(60).nullable(),
             hotelNight: z.number().positive().max(100000).nullable(),
+            // Referência dupla (19/12/2026): a diária de ALTA TEMPORADA e
+            // a sua fonte/data. Opcionais no item (chamadas antigas, sem
+            // os campos, seguem válidas) e com a mesma semântica dos
+            // demais: null/ausente = mantém o valor gravado.
+            hotelNightAlta: z.number().positive().max(100000).nullable().optional(),
+            hotelNightAltaNote: z.string().max(300).nullable().optional(),
             note: z.string().max(300).nullable(),
           }),
         )
@@ -17413,6 +17443,8 @@ export const Actions = {
             if (!row) continue;
             const patch: Partial<typeof schema.destinations.$inferInsert> = {};
             if (u.hotelNight !== null) patch.hotelDia = u.hotelNight;
+            if (u.hotelNightAlta != null) patch.hotelDiaAlta = u.hotelNightAlta;
+            if (u.hotelNightAltaNote != null) patch.hotelDiaAltaNote = u.hotelNightAltaNote;
             if (u.flightPrice !== null) {
               const parsedSnap: unknown = row.snapJson ? JSON.parse(row.snapJson) : null;
               const snap = (parsedSnap !== null && typeof parsedSnap === "object"
@@ -17506,7 +17538,7 @@ export const Actions = {
         "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         "CREATE TABLE IF NOT EXISTS clients (id SERIAL PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, whatsapp TEXT NOT NULL, home_city TEXT NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, client_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL, expires_at TIMESTAMPTZ, last_seen_at TIMESTAMPTZ);",
-        "CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT, media_json TEXT);",
+        "CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT, media_json TEXT, hotel_dia_alta DOUBLE PRECISION, hotel_dia_alta_note TEXT);",
         "CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, voucher TEXT, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT, media_json TEXT);",
         "CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, ticket DOUBLE PRECISION, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, cardapio_fonte TEXT, cardapio_url TEXT, media_json TEXT);",
         "CREATE TABLE IF NOT EXISTS tours (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, descricao TEXT, preco DOUBLE PRECISION, preco_tipo TEXT NOT NULL DEFAULT 'pessoa', duracao TEXT, horario_saida TEXT, inclui TEXT, operadora TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, voucher TEXT, parceiro INTEGER NOT NULL DEFAULT 0, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, fluxo DOUBLE PRECISION, pq TEXT, fonte TEXT, fonte_url TEXT, media_json TEXT, ativo INTEGER NOT NULL DEFAULT 1);",
@@ -17525,7 +17557,7 @@ export const Actions = {
       }
       for (const d of destinations) {
         lines.push(
-          `INSERT INTO destinations (id, name, micro, lat, lon, hotel_dia, alim_dia, taxa_fixa, taxa_dia, taxa_unica, voo_base, voo_km, road_json, pop, desloc, nota, fit_json, snap_json, snap_fr, snap_hrec, snap_note, transfer_h, busca, img, alt, media_json) VALUES (${s(d.id)}, ${s(d.name)}, ${s(d.micro)}, ${n(d.lat)}, ${n(d.lon)}, ${n(d.hotelDia)}, ${n(d.alimDia)}, ${n(d.taxaFixa)}, ${n(d.taxaDia)}, ${n(d.taxaUnica)}, ${n(d.vooBase)}, ${n(d.vooKm)}, ${s(d.roadJson)}, ${n(d.pop)}, ${n(d.desloc)}, ${n(d.nota)}, ${s(d.fitJson)}, ${s(d.snapJson)}, ${n(d.snapFr)}, ${n(d.snapHrec)}, ${s(d.snapNote)}, ${n(d.transferH)}, ${s(d.busca)}, ${s(d.img)}, ${s(d.alt)}, ${s(d.mediaJson)}) ON CONFLICT (id) DO NOTHING;`,
+          `INSERT INTO destinations (id, name, micro, lat, lon, hotel_dia, alim_dia, taxa_fixa, taxa_dia, taxa_unica, voo_base, voo_km, road_json, pop, desloc, nota, fit_json, snap_json, snap_fr, snap_hrec, snap_note, transfer_h, busca, img, alt, media_json, hotel_dia_alta, hotel_dia_alta_note) VALUES (${s(d.id)}, ${s(d.name)}, ${s(d.micro)}, ${n(d.lat)}, ${n(d.lon)}, ${n(d.hotelDia)}, ${n(d.alimDia)}, ${n(d.taxaFixa)}, ${n(d.taxaDia)}, ${n(d.taxaUnica)}, ${n(d.vooBase)}, ${n(d.vooKm)}, ${s(d.roadJson)}, ${n(d.pop)}, ${n(d.desloc)}, ${n(d.nota)}, ${s(d.fitJson)}, ${s(d.snapJson)}, ${n(d.snapFr)}, ${n(d.snapHrec)}, ${s(d.snapNote)}, ${n(d.transferH)}, ${s(d.busca)}, ${s(d.img)}, ${s(d.alt)}, ${s(d.mediaJson)}, ${n(d.hotelDiaAlta)}, ${s(d.hotelDiaAltaNote)}) ON CONFLICT (id) DO NOTHING;`,
         );
       }
       for (const h of hotels) {
