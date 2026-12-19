@@ -59,6 +59,7 @@ import { FOTOS_ONDA6B_ESTAB_MEDIA, FOTOS_ONDA6B_HOTEL_MEDIA, FOTOS_ONDA6B_TOUR_M
 import { FOTOS_ONDA7_ESTAB_MEDIA, FOTOS_ONDA7_HOTEL_MEDIA, FOTOS_ONDA7_TOUR_MEDIA } from "./seed-fotos-onda7";
 import { FOTOS_ONDA8_ESTAB_MEDIA, FOTOS_ONDA8_HOTEL_MEDIA, FOTOS_ONDA8_TOUR_MEDIA } from "./seed-fotos-onda8";
 import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
+import { FLN_DEST_MEDIA } from "./seed-fotos-fln";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -5120,3 +5121,13 @@ Object.assign(SEED.estabMedia, FOTOS_ONDA8_ESTAB_MEDIA);
 // passagem guardada applyFotosOnda8gV1 (marcador "fotos_onda8g_v1"),
 // fill-only sobre destinations.mediaJson. Nenhum outro campo muda.
 Object.assign(SEED.destMedia, ONDA8G_DEST_MEDIA);
+
+// Galeria de destino — Florianópolis (19/12/2026,
+// seed-fotos-fln.ts): galeria (destMedia) do fln, que estava sem
+// galeria porque SC_DEST_MEDIA é vazio em seed-sc.ts. 6 fotos do
+// Wikimedia Commons com crédito. Merge SÓ na chave "fln" do
+// destMedia: no banco fresco o destino já nasce com a galeria; no
+// banco vivo, quem aplica é a passagem guardada applyFotosFlnV1
+// (marcador "fotos_fln_v1"), fill-only sobre destinations.mediaJson.
+// Nenhum outro destino, ficha, nota ou preço muda.
+Object.assign(SEED.destMedia, FLN_DEST_MEDIA);
