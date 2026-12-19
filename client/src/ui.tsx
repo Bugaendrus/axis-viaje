@@ -1402,6 +1402,33 @@ export function ReferenceValuesNotice({ className }: { className?: string }) {
 }
 
 /**
+ * Referência dupla — linha de ALTA TEMPORADA (decisão do proprietário,
+ * 19/12/2026): quando o destino tem a diária de alta capturada pela
+ * atualização mensal (a fonte oficial publica as duas tabelas e as duas
+ * foram coletadas), os totais ganham UMA linha informativa logo abaixo
+ * desta. O total NÃO é recalculado com o valor de alta: o total nasce da
+ * mediana das casas da categoria, e misturar a média de alta do destino
+ * nele geraria um total incoerente. Sem valor de alta, o chamador não
+ * renderiza nada — zero mudança visual nos destinos atuais.
+ */
+export function HighSeasonReferenceLine({
+  value,
+  note,
+  className,
+}: {
+  value: number;
+  note?: string | null;
+  className?: string;
+}) {
+  return (
+    <p className={`text-xs leading-relaxed text-[var(--dim)] ${className ?? ""}`}>
+      Referência de alta temporada neste destino: {fmtBRL(value)}/noite
+      {note ? ` (${note})` : ""} — o total acima é a referência de dias comuns.
+    </p>
+  );
+}
+
+/**
  * Verdict pill. The seal follows the ruler faithfully (owner's decision,
  * 13/12/2026): APROVADO ≥ 0,72 · ALERTA reads "APROVADO COM RESERVA"
  * (0,50–0,72) · REJEITADO < 0,50 — in EVERY flow, including when the
