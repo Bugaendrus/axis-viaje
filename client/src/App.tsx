@@ -23,6 +23,7 @@ PROFILES,
 RideButtons,
 SectionTitle,
 SignupCtaCard,
+ReferenceValuesNotice,
 StatusPill,
 ToggleChevron,
 TRANSPORTS,
@@ -2635,6 +2636,7 @@ function CostBreakdown({
           baratos do que dois quartos duplos.
         </p>
       )}
+      <ReferenceValuesNotice className="pt-1" />
     </div>
   );
 }
