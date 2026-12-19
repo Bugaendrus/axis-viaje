@@ -49,6 +49,15 @@ export const destinations = pgTable("destinations", {
   lat: doublePrecision("lat").notNull(),
   lon: doublePrecision("lon").notNull(),
   hotelDia: doublePrecision("hotel_dia"),
+  // Referência dupla (decisão do proprietário, 19/12/2026): a diária de
+  // ALTA TEMPORADA do destino, ao lado da referência comum (hotelDia).
+  // Só é preenchida quando a fonte oficial publica as duas tabelas e a
+  // atualização mensal captura as duas — nunca derivada por multiplicador.
+  // Display-only: NÃO entra em nenhum cálculo de total; a pesquisa mostra
+  // uma linha informativa sob os totais. NULL = ainda não coletada.
+  // hotelDiaAltaNote é a fonte + data da captura (texto público).
+  hotelDiaAlta: doublePrecision("hotel_dia_alta"),
+  hotelDiaAltaNote: text("hotel_dia_alta_note"),
   alimDia: doublePrecision("alim_dia"),
   taxaFixa: doublePrecision("taxa_fixa").notNull().default(0),
   taxaDia: doublePrecision("taxa_dia").notNull().default(0),
