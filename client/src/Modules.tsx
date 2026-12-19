@@ -26,6 +26,7 @@ isHereExpression,
 SectionTitle,
 SignupCtaCard,
 ReferenceValuesNotice,
+HighSeasonReferenceLine,
 TICKET_BANDS,
 fmtBRL,
 inputCls,
@@ -2220,6 +2221,13 @@ export function ItinerarySection({
             </div>
           )}
           <ReferenceValuesNotice className="mt-3" />
+          {printResult && printResult.hotelNightAlta != null && (
+            <HighSeasonReferenceLine
+              value={printResult.hotelNightAlta}
+              note={printResult.hotelNightAltaNote}
+              className="mt-3"
+            />
+          )}
         </CollapsibleListSection>
       )}
       {showSignupCta && onSignupClick && (
