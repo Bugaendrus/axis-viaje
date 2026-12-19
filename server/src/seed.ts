@@ -60,6 +60,7 @@ import { FOTOS_ONDA7_ESTAB_MEDIA, FOTOS_ONDA7_HOTEL_MEDIA, FOTOS_ONDA7_TOUR_MEDI
 import { FOTOS_ONDA8_ESTAB_MEDIA, FOTOS_ONDA8_HOTEL_MEDIA, FOTOS_ONDA8_TOUR_MEDIA } from "./seed-fotos-onda8";
 import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
 import { FLN_DEST_MEDIA } from "./seed-fotos-fln";
+import { SC_DEST_GALLERIES } from "./seed-fotos-sc";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -5131,3 +5132,14 @@ Object.assign(SEED.destMedia, ONDA8G_DEST_MEDIA);
 // (marcador "fotos_fln_v1"), fill-only sobre destinations.mediaJson.
 // Nenhum outro destino, ficha, nota ou preço muda.
 Object.assign(SEED.destMedia, FLN_DEST_MEDIA);
+
+// Galerias de destino — demais destinos de SC (19/12/2026,
+// seed-fotos-sc.ts): galerias (destMedia) dos outros 14 destinos de
+// SC, que seguiam sem galeria porque SC_DEST_MEDIA é vazio em
+// seed-sc.ts. 6 fotos do Wikimedia Commons com crédito por destino
+// (84 no total). Merge SÓ nas 14 chaves de SC do destMedia: no banco
+// fresco os destinos já nascem com a galeria; no banco vivo, quem
+// aplica é a passagem guardada applyFotosScV1 (marcador
+// "fotos_sc_v1"), fill-only sobre destinations.mediaJson. Nenhum
+// outro destino, ficha, nota ou preço muda.
+Object.assign(SEED.destMedia, SC_DEST_GALLERIES);
