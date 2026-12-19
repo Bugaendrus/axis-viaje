@@ -214,12 +214,25 @@ export function AssistantChat({
 // opens the chat panel above it (bounded area, its own scroll, "Fechar ✕"
 // in the header). The panel is only hidden on close — never unmounted — so
 // closing and reopening keeps the session's conversation.
-// Tamanho compacto (auditoria de UX, 18/12/2026): o botão cobria títulos
-// e botões das telas ao rolar — ele ficou menor e as telas ganharam
-// respiro inferior (pb no <main> e nas áreas de lista) para nada ficar
-// sob ele; segue visível e tocável no mesmo canto.
+// Comportamento ao rolar (auditoria de UX, 18/12/2026 — rodada 2): a
+// rodada 1 só encolheu o pill e deu respiro inferior às telas, mas a
+// verificação ao vivo reprovou: NO MEIO da rolagem o pill ainda cobria o
+// fim de títulos (na home, sobre "Crie o seu cadastro" aparecia "Crie o
+// seu cadast…"). Padding só protege o fim da página, não o meio da
+// rolagem. Agora o botão muda de forma com o scroll: no topo da página é
+// o pill completo com rótulo; rolou (~80px), ele se compacta num círculo
+// de 48px só com o ícone, no mesmo canto — pequeno demais para cobrir o
+// fim dos títulos das seções — e volta a expandir ao retornar ao topo.
+// Transição suave nos dois sentidos.
 export function AssistantFab() {
   const [open, setOpen] = useState(false);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setCompact(window.scrollY > 80);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   return (
     <>
       <div
@@ -234,11 +247,13 @@ export function AssistantFab() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label={open ? "Fechar a Assistente Axis" : "Abrir a Assistente Axis"}
-        className="fixed right-4 bottom-4 z-40 flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 py-2.5 text-sm font-semibold text-[var(--on-accent)] shadow-lg"
+        className={`fixed right-4 bottom-4 z-40 flex items-center justify-center rounded-full bg-[var(--accent)] font-semibold text-[var(--on-accent)] shadow-lg transition-all duration-300 ${
+          compact ? "h-12 w-12" : "gap-1.5 px-3 py-2.5 text-sm"
+        }`}
       >
         <svg
-          width="18"
-          height="18"
+          width={compact ? 20 : 18}
+          height={compact ? 20 : 18}
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -246,10 +261,17 @@ export function AssistantFab() {
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
+          className="shrink-0"
         >
           <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
         </svg>
-        Assistente Axis
+        <span
+          className={`overflow-hidden whitespace-nowrap transition-all duration-300 ${
+            compact ? "max-w-0 opacity-0" : "max-w-[140px] opacity-100"
+          }`}
+        >
+          Assistente Axis
+        </span>
       </button>
     </>
   );
