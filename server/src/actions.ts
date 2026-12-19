@@ -51,6 +51,7 @@ import { UY_PENDENCIAS } from "./seed-uy";
 import { BUE_ESTABLISHMENTS, BUE_HOTELS, BUE_MENUS, BUE_PENDENCIAS, BUE_TOURS } from "./seed-bue";
 import { NAT_PASSEIOS_TOURS } from "./seed-nat-passeios";
 import { JPA_JACARE_MARGEM_TOURS } from "./seed-jpa-jacare-margem";
+import { NAT_CEARAMIRIM_TOURS } from "./seed-nat-cearamirim";
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
 import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
@@ -4083,6 +4084,49 @@ async function backfillNatalPasseiosV1(db: Db): Promise<{ done: boolean; tours: 
   return { done: true, tours: tourRows.length };
 }
 
+// NATAL — PASSEIOS DE CEARÁ-MIRIM (19/12/2026): insere as 2 fichas de
+// Ceará-Mirim (Trem com Engenho Ceará-Mirim e Rota dos Engenhos de
+// Ceará-Mirim) no destino JÁ EXISTENTE `nat`, INSERT-only com dedupe
+// por (destino, nome normalizado) — o mesmo padrão do
+// backfillNatalPasseiosV1 e da ficha da margem do Jacaré. Nasceu do
+// PED-AXIS-0014 (visitante digitou "Trem Ceará-Mirim", 17/12/2026) e
+// da conferência conferencia-caico-cearamirim-2026-12-18.md: Adelci
+// aprovou em 19/12/2026 as DUAS fichas como passeios de Natal, com a
+// Rota dos Engenhos como ficha PRÓPRIA "sob consulta" (decisão:
+// manter ficha própria, não fundir na ficha do Trem). Guardado pelo
+// marcador "natal_cearamirim_v1". Roda DEPOIS de seedToursMenus nos
+// dois ramos de init, pelo mesmo motivo do backfill de Natal: a
+// passagem insere passeios, e seedToursMenus só semeia o catálogo
+// quando a tabela de passeios está vazia.
+const NATAL_CEARAMIRIM_KEY = "natal_cearamirim_v1";
+
+async function backfillNatalCearaMirimV1(db: Db): Promise<{ done: boolean; tours: number }> {
+  const marker = await getSetting(db, NATAL_CEARAMIRIM_KEY);
+  if (marker) return { done: false, tours: 0 };
+  const destId = "nat";
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+
+  const existingTours = await db.select().from(schema.tours).where(eq(schema.tours.destId, destId));
+  const seenTours = new Set(existingTours.map((t) => normalizeName(t.name)));
+  const tourRows: ReturnType<typeof seedTourRow>[] = [];
+  for (const t of NAT_CEARAMIRIM_TOURS) {
+    const key = normalizeName(t.nome);
+    if (seenTours.has(key)) continue;
+    seenTours.add(key);
+    tourRows.push(seedTourRow(destId, t));
+  }
+  if (tourRows.length > 0) await db.insert(schema.tours).values(tourRows);
+
+  await setSetting(db, NATAL_CEARAMIRIM_KEY, `${new Date().toISOString()}|t:${tourRows.length}`);
+  return { done: true, tours: tourRows.length };
+}
+
 // Patch da ficha da Marazul (decisão REVISTA de Adelci, 15/12/2026):
 // a primeira versão da ficha subiu SEM preço (preco null, "sob
 // consulta") pela passagem natal_passeios_v1, que é INSERT-only — sem
@@ -4971,6 +5015,7 @@ const AR_DEST_IDS = ["brc", "vla", "ush", "ecf", "mdz", "cba", "sla", "igr", "el
 const UY_DEST_IDS = ["mvd", "pdp", "jin", "col", "carm", "cpo", "pdd", "lpa", "pira", "day"] as const;
 const MOS_ICA_DEST_IDS = ["mos", "ica"] as const;
 const CND_DEST_IDS = ["cnd"] as const;
+const CAI_DEST_IDS = ["cai"] as const;
 
 // Câmbio do ROTEIRO — REGRA DA COTAÇÃO DO DIA (decisão expressa de
 // Adelci, 14/12/2026): o custo do dia e o total do roteiro refletem os
@@ -8272,6 +8317,36 @@ async function loadCondeBaV1(db: Db): Promise<{
   return { loaded: true, destinations: CND_DEST_IDS.length, ...counts };
 }
 
+// CAICÓ (RN) — NEW destination load (seed-cai.ts; base
+// dados_rn/base_caico.md, coleta 18/12/2026, conferida na tabela
+// conferencia-caico-cearamirim-2026-12-18.md e aprovada por Adelci em
+// 19/12/2026 COM OS VALORES PROPOSTOS): 1 destination (cai, micro
+// rn-caico) + 18 hospedagens + 12 restaurantes + 8 passeios/atrações.
+// Same INSERT-ONLY mechanics as Argentina/Uruguay/Mossoró/Conde —
+// the generic inserter reads the merged SEED by destination id,
+// creates the destination row when absent and dedupes fichas by
+// (destId, normalized name). No house in this load carries the
+// partnership factor (Bugaendrus only); no official daily/menu price
+// was published by any house, so every hospedagem/restaurante ficha
+// is "sob consulta" and the free-access attractions carry preco 0.
+// Guarded by the "caico_v1" settings marker.
+async function loadCaicoV1(db: Db): Promise<{
+  loaded: boolean;
+  destinations: number;
+  hotels: number;
+  establishments: number;
+  tours: number;
+  menuItems: number;
+}> {
+  const marker = await getSetting(db, "caico_v1");
+  if (marker) {
+    return { loaded: false, destinations: 0, hotels: 0, establishments: 0, tours: 0, menuItems: 0 };
+  }
+  const counts = await insertArgentinaDestinations(db, CAI_DEST_IDS);
+  await setSetting(db, "caico_v1", new Date().toISOString());
+  return { loaded: true, destinations: CAI_DEST_IDS.length, ...counts };
+}
+
 // ---------------------------------------------------------------------------
 // Nota integrada — ONDA 1 (régua aprovada por Adelci em 15/12/2026, a partir
 // da simulação em simulacao_regua_integrada_notas_2026-12-15.md). SOMENTE a
@@ -11137,6 +11212,11 @@ export const Actions = {
         // restaurantes, 11 passeios). INSERT-only, guardado pelo
         // marcador conde_ba_v1.
         await loadCondeBaV1(db);
+        // Caicó (RN), destino novo de 19/12/2026: insere o destino e
+        // as fichas da coleta aprovada por Adelci (18 hospedagens, 12
+        // restaurantes, 8 passeios). INSERT-only, guardado pelo
+        // marcador caico_v1.
+        await loadCaicoV1(db);
         // Nota integrada, onda 1 (régua de 15/12/2026): aplica a nota de
         // mercado integrada e o volume total nas 260 fichas estruturadas,
         // com o detalhamento por fonte anexado à fonteNota. Guardada
@@ -11218,6 +11298,12 @@ export const Actions = {
         // secundária rotulada) — decisões de Adelci. INSERT-only,
         // guardado pelo marcador natal_passeios_v1.
         await backfillNatalPasseiosV1(db);
+        // Passeios de Ceará-Mirim em Natal (19/12/2026): Trem com
+        // Engenho Ceará-Mirim (R$ 139, preço publicado da operadora) e
+        // Rota dos Engenhos de Ceará-Mirim (ficha própria, sob
+        // consulta) — decisões de Adelci. INSERT-only, guardado pelo
+        // marcador natal_cearamirim_v1.
+        await backfillNatalCearaMirimV1(db);
         // Patch da ficha da Marazul (15/12/2026): a ficha subiu sem
         // preço pela passagem INSERT-only acima; grava preco R$ 150 e
         // os dois contatos (decisão revista de Adelci). UPDATE-only e
@@ -11494,6 +11580,11 @@ export const Actions = {
       // original tours, so the backfill inserts the two collected
       // fichas (dedupe by name) and records its marker.
       await backfillNatalPasseiosV1(db);
+      // Same Natal Ceará-Mirim backfill as the existing-db branch
+      // (19/12/2026): on a fresh seed, `nat` is created with only the
+      // original tours, so the backfill inserts the two Ceará-Mirim
+      // fichas (dedupe by name) and records its marker.
+      await backfillNatalCearaMirimV1(db);
       // Same Marazul patch as the existing-db branch (15/12/2026):
       // on a fresh seed the backfill above already inserts the
       // corrected ficha (preco 150, dois contatos), so the patch
@@ -11524,6 +11615,11 @@ export const Actions = {
       // inserted from the merged SEED, so the loader dedupe-skips
       // everything and only records its marker.
       await loadCondeBaV1(db);
+      // Same Caicó (RN) load as the existing-db branch (19/12/2026):
+      // on a fresh seed the destination and its fichas were just
+      // inserted from the merged SEED, so the loader dedupe-skips
+      // everything and only records its marker.
+      await loadCaicoV1(db);
       // Same integrated-note pass as the existing-db branch
       // (15/12/2026): on a fresh seed the rows just inserted already
       // carry the integrated values from the seed files, so the pass
