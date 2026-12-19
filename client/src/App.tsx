@@ -4091,6 +4091,9 @@ function HotelCard({
           />
         </Field>
       </div>
+      <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+        A casa confirma o valor exato destas datas na resposta.
+      </p>
 
       {markHotel && (
         <div className="mt-3">
