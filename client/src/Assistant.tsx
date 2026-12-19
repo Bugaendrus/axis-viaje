@@ -214,6 +214,10 @@ export function AssistantChat({
 // opens the chat panel above it (bounded area, its own scroll, "Fechar ✕"
 // in the header). The panel is only hidden on close — never unmounted — so
 // closing and reopening keeps the session's conversation.
+// Tamanho compacto (auditoria de UX, 18/12/2026): o botão cobria títulos
+// e botões das telas ao rolar — ele ficou menor e as telas ganharam
+// respiro inferior (pb no <main> e nas áreas de lista) para nada ficar
+// sob ele; segue visível e tocável no mesmo canto.
 export function AssistantFab() {
   const [open, setOpen] = useState(false);
   return (
@@ -230,11 +234,11 @@ export function AssistantFab() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label={open ? "Fechar a Assistente Axis" : "Abrir a Assistente Axis"}
-        className="fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-3 font-semibold text-[var(--on-accent)] shadow-lg"
+        className="fixed right-4 bottom-4 z-40 flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 py-2.5 text-sm font-semibold text-[var(--on-accent)] shadow-lg"
       >
         <svg
-          width="20"
-          height="20"
+          width="18"
+          height="18"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
