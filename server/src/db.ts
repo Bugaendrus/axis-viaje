@@ -25,7 +25,7 @@ const CREATE_TABLES = `
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS clients (id SERIAL PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, whatsapp TEXT NOT NULL, home_city TEXT NOT NULL, motivation TEXT NOT NULL, profile TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, client_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ, last_seen_at TIMESTAMPTZ);
-CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT, media_json TEXT);
+CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, micro TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lon DOUBLE PRECISION NOT NULL, hotel_dia DOUBLE PRECISION, alim_dia DOUBLE PRECISION, taxa_fixa DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_dia DOUBLE PRECISION NOT NULL DEFAULT 0, taxa_unica DOUBLE PRECISION NOT NULL DEFAULT 0, voo_base DOUBLE PRECISION, voo_km DOUBLE PRECISION, road_json TEXT, pop DOUBLE PRECISION, desloc DOUBLE PRECISION, nota DOUBLE PRECISION, fit_json TEXT, snap_json TEXT, snap_fr DOUBLE PRECISION, snap_hrec DOUBLE PRECISION, snap_note TEXT, transfer_h DOUBLE PRECISION NOT NULL DEFAULT 0, busca TEXT, img TEXT, alt TEXT, media_json TEXT, hotel_dia_alta DOUBLE PRECISION, hotel_dia_alta_note TEXT);
 CREATE TABLE IF NOT EXISTS hotels (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, diaria DOUBLE PRECISION, diaria_ext TEXT, nota DOUBLE PRECISION, aval INTEGER, fonte_nota TEXT, price_level INTEGER, places_id TEXT, voucher TEXT, parceiro INTEGER NOT NULL DEFAULT 0, apelidos TEXT, site TEXT, reserva TEXT, tel TEXT, whats TEXT, whats_msg TEXT, email TEXT, agoda TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, pq TEXT, media_json TEXT);
 CREATE TABLE IF NOT EXISTS establishments (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, r_ext DOUBLE PRECISION, n_aval INTEGER, ticket DOUBLE PRECISION, ticket_ext TEXT, parceiro INTEGER NOT NULL DEFAULT 0, voucher TEXT, fluxo DOUBLE PRECISION, pq TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, endereco TEXT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, fonte_nota TEXT, cardapio_fonte TEXT, cardapio_url TEXT, horario_txt TEXT, abre_almoco INTEGER, abre_jantar INTEGER, media_json TEXT);
 CREATE TABLE IF NOT EXISTS tours (id SERIAL PRIMARY KEY, dest_id TEXT NOT NULL, name TEXT NOT NULL, tipo TEXT, descricao TEXT, preco DOUBLE PRECISION, preco_ext TEXT, preco_tipo TEXT NOT NULL DEFAULT 'pessoa', duracao TEXT, horario_saida TEXT, inclui TEXT, operadora TEXT, site TEXT, whats TEXT, tel TEXT, email TEXT, voucher TEXT, parceiro INTEGER NOT NULL DEFAULT 0, r_ext DOUBLE PRECISION, n_aval INTEGER, fonte_nota TEXT, fluxo DOUBLE PRECISION, pq TEXT, fonte TEXT, fonte_url TEXT, media_json TEXT, ativo INTEGER NOT NULL DEFAULT 1);
@@ -92,6 +92,14 @@ ALTER TABLE establishments ADD COLUMN IF NOT EXISTS abre_almoco INTEGER;
 ALTER TABLE establishments ADD COLUMN IF NOT EXISTS abre_jantar INTEGER;
 ALTER TABLE tours ADD COLUMN IF NOT EXISTS preco_ext TEXT;
 ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS preco_ext TEXT;
+-- In-place upgrade for the dual reference (owner decision, 19/12/2026):
+-- the high-season nightly rate next to hotel_dia, filled by the monthly
+-- update only when official sources publish both tables (common days and
+-- high season). NULL on every existing row = not collected yet; the value
+-- is never derived by a multiplier and never feeds the totals — the app
+-- shows it as one informative line under the estimated totals.
+ALTER TABLE destinations ADD COLUMN IF NOT EXISTS hotel_dia_alta DOUBLE PRECISION;
+ALTER TABLE destinations ADD COLUMN IF NOT EXISTS hotel_dia_alta_note TEXT;
 `;
 
 /** Creates the tables when the database is still empty (first boot) and
