@@ -680,10 +680,10 @@ function matchCatalogDest(
 function catalogDestSuggestions(
   destinations: CatalogDest[],
   text: string,
-): { label: string; detail: string | null }[] {
+): { label: string; detail: string | null; destId: string }[] {
   const q = normNameText(text);
   if (q.length < 2) return [];
-  const ranked: { base: string; detail: string | null; rank: number }[] = [];
+  const ranked: { id: string; base: string; detail: string | null; rank: number }[] = [];
   for (const d of destinations) {
     const base = destBaseName(d.name);
     const nb = normNameText(base);
@@ -693,7 +693,7 @@ function catalogDestSuggestions(
     else if (nb.split(" ").some((w) => w.startsWith(q))) rank = 2;
     else if (nb.includes(q)) rank = 3;
     if (rank < 0) continue;
-    ranked.push({ base, detail: d.name.match(/\(([^()]*)\)\s*$/)?.[1] ?? null, rank });
+    ranked.push({ id: d.id, base, detail: d.name.match(/\(([^()]*)\)\s*$/)?.[1] ?? null, rank });
   }
   ranked.sort((a, b) => a.rank - b.rank || a.base.localeCompare(b.base, "pt-BR"));
   // Sem repetição do mesmo destino (auditoria de UX, 18/12/2026): o
@@ -709,7 +709,38 @@ function catalogDestSuggestions(
       return true;
     })
     .slice(0, 5)
-    .map(({ base, detail }) => ({ label: base, detail }));
+    .map(({ id, base, detail }) => ({ label: base, detail, destId: id }));
+}
+
+// Para qual destino do catálogo um rótulo de sugestão aponta? (auditoria
+// de UX, 18/12/2026 — rodada 2). A desduplicação da rodada 1 era por
+// TEXTO (rótulo + detalhe) e não uniu "Praia da Pipa / Tibau do Sul" (o
+// destino) com "Praia da Pipa" (localidade/remota que resolve para o
+// MESMO destino): os textos diferem, o destino é um só. Aqui o rótulo
+// resolve para um destino quando é, normalizado: o nome completo dele,
+// o nome-base (sem o "(UF)") ou UM DOS TRECHOS do nome-base separados
+// por "/" — cada lado de "Praia da Pipa / Tibau do Sul" é um co-nome do
+// mesmo destino (é assim que o servidor casa a busca: os dois trechos
+// são aliases do destino pip). Casamento por identidade, sem fuzzy: se
+// DOIS destinos reivindicam o mesmo rótulo, é ambíguo e não resolve
+// (null) — uma localidade que é destino diferente de verdade nunca é
+// fundida por engano.
+function resolveSuggestionDestId(destinations: CatalogDest[], label: string): string | null {
+  const q = normNameText(destBaseName(label));
+  if (q.length < 3) return null;
+  let found: string | null = null;
+  for (const d of destinations) {
+    const base = destBaseName(d.name);
+    const names = new Set<string>([
+      normNameText(d.name),
+      normNameText(base),
+      ...base.split("/").map((seg) => normNameText(seg)),
+    ]);
+    if (!names.has(q)) continue;
+    if (found !== null && found !== d.id) return null;
+    found = d.id;
+  }
+  return found;
 }
 
 // Sugestões de ORIGEM ao digitar (16/12/2026): a caixa "Digitar outra
@@ -956,7 +987,7 @@ function SearchSection({
   // "Gramado" de localidade embutida não repete o Gramado do catálogo.
   const catalogSuggestions = catalogDestSuggestions(catalog?.destinations ?? [], microText);
   const catalogSuggestionNames = new Set(catalogSuggestions.map((s) => normNameText(s.label)));
-  const mergedSuggestions = [
+  const mergedSuggestions: { label: string; detail: string | null; destId?: string }[] = [
     ...catalogSuggestions,
     ...remoteSuggestions.filter((r) => !catalogSuggestionNames.has(normNameText(r.label))),
     ...localSuggestions.filter(
@@ -965,12 +996,26 @@ function SearchSection({
         !remoteSuggestions.some((r) => r.label.toLowerCase() === l.label.toLowerCase()),
     ),
   ];
-  // Última passada de desduplicação por destino (rótulo + detalhe),
-  // mantendo a primeira ocorrência — nenhuma sugestão idêntica chega à
-  // tela (auditoria de UX, 18/12/2026).
+  // Última passada de desduplicação (auditoria de UX, 18/12/2026 —
+  // rodada 2): a chave é o DESTINO RESOLVIDO, não o texto. A rodada 1
+  // desduplicava por rótulo + detalhe e não uniu "Praia da Pipa /
+  // Tibau do Sul" (o destino, rótulo completo) com "Praia da Pipa"
+  // (localidade/remota que resolve para o mesmo destino pip). Vale UMA
+  // sugestão por destino: a primeira da fila — o catálogo lidera a
+  // mesclagem, então quem fica é a sugestão do próprio destino, de
+  // rótulo mais completo. Sugestão que não resolve para destino nenhum
+  // continua desduplicada por rótulo + detalhe, como na rodada 1.
+  const allCatalogDests = catalog?.destinations ?? [];
+  const seenDestIds = new Set<string>();
   const seenSuggestions = new Set<string>();
   const suggestions = mergedSuggestions
     .filter((s) => {
+      const destId = s.destId ?? resolveSuggestionDestId(allCatalogDests, s.label);
+      if (destId) {
+        if (seenDestIds.has(destId)) return false;
+        seenDestIds.add(destId);
+        return true;
+      }
       const key = `${normNameText(s.label)}|${normNameText(s.detail ?? "")}`;
       if (seenSuggestions.has(key)) return false;
       seenSuggestions.add(key);
