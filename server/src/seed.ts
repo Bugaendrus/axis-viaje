@@ -40,6 +40,7 @@ import { UY_DEST_MEDIA, UY_DESTINATIONS, UY_ESTABLISHMENTS, UY_HOTELS, UY_MENUS,
 import { MOS_DEST_MEDIA, MOS_DESTINATIONS, MOS_ESTABLISHMENTS, MOS_HOTELS, MOS_MENUS, MOS_TOURS } from "./seed-mos";
 import { ICA_DEST_MEDIA, ICA_DESTINATIONS, ICA_ESTABLISHMENTS, ICA_HOTELS, ICA_MENUS, ICA_TOURS } from "./seed-ica";
 import { CND_DEST_MEDIA, CND_DESTINATIONS, CND_ESTABLISHMENTS, CND_HOTELS, CND_MENUS, CND_TOURS } from "./seed-cnd";
+import { CAI_DEST_MEDIA, CAI_DESTINATIONS, CAI_ESTABLISHMENTS, CAI_HOTELS, CAI_MENUS, CAI_TOURS } from "./seed-cai";
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
 import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
@@ -4879,6 +4880,29 @@ for (const [destId, groups] of Object.entries(CND_MENUS)) {
 Object.assign(SEED.destMedia, CND_DEST_MEDIA);
 SEED.microLabels["ba-conde"] = "Bahia — Conde";
 SEED.microMacro["ba-conde"] = "nordeste";
+
+// ── CAICÓ (RN) — DESTINO NOVO (seed-cai.ts) ─────────────────────
+// 1 destino NOVO (`cai`, micro "rn-caico", macro "nordeste"):
+// 18 hospedagens, 12 restaurantes e 8 passeios/atrações, coletados
+// e conferidos em 18/12/2026 (dados_rn/base_caico.md, tabela
+// conferencia-caico-cearamirim-2026-12-18.md) e aprovados por
+// Adelci em 19/12/2026 COM OS VALORES PROPOSTOS na tabela. É o
+// hub do Seridó potiguar (Festa de Sant'Ana, vocação cultura). No
+// banco vivo, quem insere é a passagem guardada loadCaicoV1
+// (marcador "caico_v1") em actions.ts.
+for (const dest of CAI_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest; else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, CAI_HOTELS);
+Object.assign(SEED.establishments, CAI_ESTABLISHMENTS);
+Object.assign(SEED.tours, CAI_TOURS);
+for (const [destId, groups] of Object.entries(CAI_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, CAI_DEST_MEDIA);
+SEED.microLabels["rn-caico"] = "RN — Caicó";
+SEED.microMacro["rn-caico"] = "nordeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
