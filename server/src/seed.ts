@@ -49,6 +49,14 @@ import { FOTOS_ONDA5B_ESTAB_MEDIA, FOTOS_ONDA5B_HOTEL_MEDIA, FOTOS_ONDA5B_TOUR_M
 import { FOTOS_ONDA5C_ESTAB_MEDIA, FOTOS_ONDA5C_HOTEL_MEDIA, FOTOS_ONDA5C_TOUR_MEDIA } from "./seed-fotos-onda5c";
 import { FOTOS_ONDA5D_ESTAB_MEDIA, FOTOS_ONDA5D_HOTEL_MEDIA, FOTOS_ONDA5D_TOUR_MEDIA } from "./seed-fotos-onda5d";
 import { FOTOS_ONDA5E_ESTAB_MEDIA, FOTOS_ONDA5E_HOTEL_MEDIA, FOTOS_ONDA5E_TOUR_MEDIA } from "./seed-fotos-onda5e";
+import { FOTOS_ONDA5B2_ESTAB_MEDIA, FOTOS_ONDA5B2_HOTEL_MEDIA, FOTOS_ONDA5B2_TOUR_MEDIA } from "./seed-fotos-onda5b2";
+import { FOTOS_ONDA5C2_ESTAB_MEDIA, FOTOS_ONDA5C2_HOTEL_MEDIA, FOTOS_ONDA5C2_TOUR_MEDIA } from "./seed-fotos-onda5c2";
+import { FOTOS_ONDA5D2_ESTAB_MEDIA, FOTOS_ONDA5D2_HOTEL_MEDIA, FOTOS_ONDA5D2_TOUR_MEDIA } from "./seed-fotos-onda5d2";
+import { FOTOS_ONDA6A_ESTAB_MEDIA, FOTOS_ONDA6A_HOTEL_MEDIA, FOTOS_ONDA6A_TOUR_MEDIA } from "./seed-fotos-onda6a";
+import { FOTOS_ONDA6B_ESTAB_MEDIA, FOTOS_ONDA6B_HOTEL_MEDIA, FOTOS_ONDA6B_TOUR_MEDIA } from "./seed-fotos-onda6b";
+import { FOTOS_ONDA7_ESTAB_MEDIA, FOTOS_ONDA7_HOTEL_MEDIA, FOTOS_ONDA7_TOUR_MEDIA } from "./seed-fotos-onda7";
+import { FOTOS_ONDA8_ESTAB_MEDIA, FOTOS_ONDA8_HOTEL_MEDIA, FOTOS_ONDA8_TOUR_MEDIA } from "./seed-fotos-onda8";
+import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
 
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
@@ -4995,3 +5003,73 @@ Object.assign(SEED.estabMedia, FOTOS_ONDA5D_ESTAB_MEDIA);
 Object.assign(SEED.hotelMedia, FOTOS_ONDA5E_HOTEL_MEDIA);
 Object.assign(SEED.tourMedia, FOTOS_ONDA5E_TOUR_MEDIA);
 Object.assign(SEED.estabMedia, FOTOS_ONDA5E_ESTAB_MEDIA);
+
+// Fotos — rodada complementar das ondas 5B–5D (18/12/2026,
+// seed-fotos-onda5b2/5c2/5d2.ts): fichas que ficaram sem coleta de
+// site oficial na primeira passagem das ondas 5B–5E (5B: 1 ficha,
+// 1 foto; 5C: 14 fichas, 46 fotos; 5D: 17 fichas, 66 fotos; a 5E
+// rendeu zero). Mesmo desenho das ondas: no banco fresco as linhas
+// já nascem com a mídia; no banco vivo, quem aplica são as
+// passagens guardadas applyFotosOnda5b2V1/5c2V1/5d2V1, fill-only.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA5B2_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA5B2_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA5B2_ESTAB_MEDIA);
+Object.assign(SEED.hotelMedia, FOTOS_ONDA5C2_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA5C2_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA5C2_ESTAB_MEDIA);
+Object.assign(SEED.hotelMedia, FOTOS_ONDA5D2_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA5D2_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA5D2_ESTAB_MEDIA);
+
+// Fotos — onda 6A (18/12/2026, seed-fotos-onda6a.ts): Centro-Oeste —
+// GO, MT, MS e DF (27 destinos), 221 fichas e 831 fotos de site
+// oficial e Wikimedia Commons. Mesmo desenho das ondas: no banco
+// fresco as linhas já nascem com a mídia; no banco vivo, quem aplica
+// é a passagem guardada applyFotosOnda6aV1 (marcador
+// "fotos_onda6a_v1"), fill-only. Carga SÓ de mídia: nenhum campo de
+// ficha muda; as divergências da tabela de conferência ficam fora.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA6A_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA6A_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA6A_ESTAB_MEDIA);
+
+// Fotos — onda 6B (18/12/2026, seed-fotos-onda6b.ts): Norte — AC,
+// AP, AM, PA, RO, RR e TO, 184 fichas e 631 fotos de site oficial e
+// Wikimedia Commons. Mesmo desenho das ondas: no banco fresco as
+// linhas já nascem com a mídia; no banco vivo, quem aplica é a
+// passagem guardada applyFotosOnda6bV1 (marcador "fotos_onda6b_v1"),
+// fill-only. Carga SÓ de mídia; divergências fora.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA6B_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA6B_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA6B_ESTAB_MEDIA);
+
+// Fotos — onda 7 (18/12/2026, seed-fotos-onda7.ts): Internacional —
+// Argentina e Uruguai (21 destinos), 211 fichas e 767 fotos de site
+// oficial e Wikimedia Commons. Mesmo desenho das ondas: no banco
+// fresco as linhas já nascem com a mídia; no banco vivo, quem aplica
+// é a passagem guardada applyFotosOnda7V1 (marcador "fotos_onda7_v1"),
+// fill-only. Carga SÓ de mídia; divergências fora.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA7_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA7_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA7_ESTAB_MEDIA);
+
+// Fotos — onda 8 (18/12/2026, seed-fotos-onda8.ts): sobras de todas
+// as ondas — fichas brasileiras que ficaram sem foto nas ondas 1–5E,
+// incl. retentativas das 5B–5E — 175 fichas e 532 fotos de site
+// oficial e Wikimedia Commons. Mesmo desenho das ondas: no banco
+// fresco as linhas já nascem com a mídia; no banco vivo, quem aplica
+// é a passagem guardada applyFotosOnda8V1 (marcador "fotos_onda8_v1"),
+// fill-only. Carga SÓ de mídia; divergências fora. As 3 fichas
+// seguradas da onda (fotos em blogger.googleusercontent.com) NÃO
+// estão neste arquivo — decisão do proprietário.
+Object.assign(SEED.hotelMedia, FOTOS_ONDA8_HOTEL_MEDIA);
+Object.assign(SEED.tourMedia, FOTOS_ONDA8_TOUR_MEDIA);
+Object.assign(SEED.estabMedia, FOTOS_ONDA8_ESTAB_MEDIA);
+
+// Galerias de destinos — onda 8G (18/12/2026,
+// seed-fotos-onda8g.ts): galerias (destMedia) de 61 destinos
+// brasileiros que estavam sem galeria, 201 fotos do Wikimedia
+// Commons com crédito. Merge SÓ no destMedia: no banco fresco os
+// destinos já nascem com a galeria; no banco vivo, quem aplica é a
+// passagem guardada applyFotosOnda8gV1 (marcador "fotos_onda8g_v1"),
+// fill-only sobre destinations.mediaJson. Nenhum outro campo muda.
+Object.assign(SEED.destMedia, ONDA8G_DEST_MEDIA);
