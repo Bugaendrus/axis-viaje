@@ -613,6 +613,26 @@ export function PlacePhotoCover({
 }
 
 /**
+ * Legenda de foto a partir do `alt` da mídia (auditoria de UX,
+ * 18/12/2026): quando o `alt` é o NOME CRU DO ARQUIVO da foto — sequência
+ * longa hexadecimal, sufixo "~mv2", extensão de imagem ou nome de arquivo
+ * sem espaços — ele NÃO é legenda: é um nome interno que vazava para a
+ * ficha (ex.: "6fca3fb5…~mv2 — Cobo"). Nesses casos a foto fica sem
+ * legenda (tratada como sem `alt`); o crédito e a fonte continuam
+ * aparecendo. Regra só de exibição — os dados não mudam.
+ */
+export function captionFromAlt(alt: string | null | undefined): string | null {
+  if (!alt) return null;
+  const t = alt.trim();
+  if (!t) return null;
+  if (/[0-9a-f]{16,}/i.test(t)) return null;
+  if (/~mv2/i.test(t)) return null;
+  if (/\.(jpe?g|png|webp|gif|avif|bmp|svg)\b/i.test(t)) return null;
+  if (/^[^\s]+\.[a-z0-9]{2,5}$/i.test(t)) return null;
+  return t;
+}
+
+/**
  * Gallery of verified real photos/short videos of the place, each with its
  * credit and source visible. Renders nothing when there is no verified
  * media — the caller shows the honest "still collecting" note instead of a
@@ -672,7 +692,7 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
           >
             <img
               src={mediaSrc(current) ?? ""}
-              alt={current.alt ?? `Foto real de ${title}`}
+              alt={captionFromAlt(current.alt) ?? `Foto real de ${title}`}
               className="h-56 w-full rounded-[10px] object-cover sm:h-72"
               loading="lazy"
               onError={() => markBroken(current)}
@@ -682,7 +702,7 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
             Ampliar
           </span>
           <figcaption className="mt-1.5 text-xs text-[var(--dim)]">
-            {current.alt ? `${current.alt}. ` : ""}Foto: {current.credito} · Fonte:{" "}
+            {captionFromAlt(current.alt) ? `${captionFromAlt(current.alt)}. ` : ""}Foto: {current.credito} · Fonte:{" "}
             {current.fonteUrl ? (
               <a className="underline decoration-[var(--accent)] underline-offset-2" href={current.fonteUrl} target="_blank" rel="noopener">
                 {current.fonte}
@@ -764,7 +784,7 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
           <div className="relative flex min-h-0 flex-1 items-center justify-center px-2">
             <img
               src={mediaSrc(boxFoto) ?? ""}
-              alt={boxFoto.alt ?? `Foto real de ${title}`}
+              alt={captionFromAlt(boxFoto.alt) ?? `Foto real de ${title}`}
               className="max-h-full max-w-full rounded-[8px] object-contain"
               onClick={(e) => e.stopPropagation()}
               onError={() => markBroken(boxFoto)}
@@ -797,7 +817,7 @@ export function MediaGallery({ media, title }: { media: MediaItem[]; title: stri
             )}
           </div>
           <p className="px-4 pb-5 pt-2 text-center text-xs text-white/75">
-            {boxFoto.alt ? `${boxFoto.alt}. ` : ""}Foto: {boxFoto.credito} · Fonte: {boxFoto.fonte}
+            {captionFromAlt(boxFoto.alt) ? `${captionFromAlt(boxFoto.alt)}. ` : ""}Foto: {boxFoto.credito} · Fonte: {boxFoto.fonte}
           </p>
         </div>
       )}
@@ -1661,7 +1681,12 @@ export function CollapsibleListSection({
               </>
             ) : (
               <>
-                {title} ({count ?? "…"}){open ? "" : " — toque para ver"}
+                {/* Sem contagem conhecida, o título vai sozinho — o
+                    antigo "(…)" parecia texto inacabado na tela
+                    (auditoria de UX, 18/12/2026). */}
+                {title}
+                {count != null ? ` (${count})` : ""}
+                {open ? "" : " — toque para ver"}
               </>
             )}
           </span>
@@ -1677,7 +1702,7 @@ export function CollapsibleListSection({
       <div className="mt-3 h-px w-16 bg-[var(--accent)]" />
       {(open || keepMounted) && (
         <div
-          className={`mt-4 max-h-[62vh] overflow-y-auto pr-1${open ? "" : " hidden"}`}
+          className={`mt-4 max-h-[62vh] overflow-y-auto pr-1 pb-16${open ? "" : " hidden"}`}
           aria-hidden={!open || undefined}
         >
           {children}
