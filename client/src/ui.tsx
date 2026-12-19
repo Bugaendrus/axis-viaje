@@ -1380,6 +1380,27 @@ export function SignupCtaCard({
 }
 
 /**
+ * Aviso de período dos valores (decisão do proprietário, 19/12/2026):
+ * a pesquisa NÃO ganha seletor de período — não faz sentido a pessoa
+ * escolher o período e receber o mesmo valor genérico. Os valores
+ * exibidos são referência do MÊS DA CONSULTA; para outro período, os
+ * valores mudam e quem confirma é a casa, direto pelos contatos da
+ * ficha (sem duplicar botões de contato aqui). Mês e ano são
+ * calculados da data atual a cada exibição, nunca fixos no código.
+ * Aparece sob os totais da pesquisa e no fechamento do roteiro.
+ */
+export function ReferenceValuesNotice({ className }: { className?: string }) {
+  const now = new Date();
+  const month = new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(now);
+  return (
+    <p className={`text-xs leading-relaxed text-[var(--dim)] ${className ?? ""}`}>
+      Valores de referência de {month} de {now.getFullYear()} — para outros períodos, os valores mudam: fale
+      direto com a casa, pelos contatos da ficha.
+    </p>
+  );
+}
+
+/**
  * Verdict pill. The seal follows the ruler faithfully (owner's decision,
  * 13/12/2026): APROVADO ≥ 0,72 · ALERTA reads "APROVADO COM RESERVA"
  * (0,50–0,72) · REJEITADO < 0,50 — in EVERY flow, including when the
