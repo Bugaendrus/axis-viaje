@@ -39,6 +39,7 @@ import { AR_DEST_MEDIA, AR_DESTINATIONS, AR_ESTABLISHMENTS, AR_HOTELS, AR_MENUS,
 import { UY_DEST_MEDIA, UY_DESTINATIONS, UY_ESTABLISHMENTS, UY_HOTELS, UY_MENUS, UY_TOURS } from "./seed-uy";
 import { MOS_DEST_MEDIA, MOS_DESTINATIONS, MOS_ESTABLISHMENTS, MOS_HOTELS, MOS_MENUS, MOS_TOURS } from "./seed-mos";
 import { ICA_DEST_MEDIA, ICA_DESTINATIONS, ICA_ESTABLISHMENTS, ICA_HOTELS, ICA_MENUS, ICA_TOURS } from "./seed-ica";
+import { CND_DEST_MEDIA, CND_DESTINATIONS, CND_ESTABLISHMENTS, CND_HOTELS, CND_MENUS, CND_TOURS } from "./seed-cnd";
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
 import { FOTOS_ONDA3_ESTAB_MEDIA, FOTOS_ONDA3_HOTEL_MEDIA, FOTOS_ONDA3_TOUR_MEDIA } from "./seed-fotos-onda3";
@@ -4856,6 +4857,28 @@ for (const [destId, groups] of Object.entries(ICA_MENUS)) {
 Object.assign(SEED.destMedia, ICA_DEST_MEDIA);
 SEED.microLabels["ce-icapui"] = "Ceará — Icapuí";
 SEED.microMacro["ce-icapui"] = "nordeste";
+
+// ── CONDE (BA) — DESTINO NOVO (seed-cnd.ts) ─────────────────────
+// 1 destino NOVO (`cnd`, micro "ba-conde", macro "nordeste"):
+// 31 hospedagens, 12 restaurantes e 11 passeios/atrações, coletados
+// e conferidos em 18/12/2026 (coleta_conde_ba_2026-12-18.md) e
+// aprovados por Adelci em 18/12/2026. É o Conde da BAHIA (Linha
+// Verde) — NÃO o Conde/PB do homônimo. No banco vivo, quem insere é
+// a passagem guardada loadCondeBaV1 (marcador "conde_ba_v1") em
+// actions.ts.
+for (const dest of CND_DESTINATIONS) {
+  const i = SEED.destinations.findIndex((d) => d.id === dest.id);
+  if (i >= 0) SEED.destinations[i] = dest; else SEED.destinations.push(dest);
+}
+Object.assign(SEED.hotels, CND_HOTELS);
+Object.assign(SEED.establishments, CND_ESTABLISHMENTS);
+Object.assign(SEED.tours, CND_TOURS);
+for (const [destId, groups] of Object.entries(CND_MENUS)) {
+  for (const g of groups) SEED.menus[`${destId}|${g.estabNome}`] = g.items;
+}
+Object.assign(SEED.destMedia, CND_DEST_MEDIA);
+SEED.microLabels["ba-conde"] = "Bahia — Conde";
+SEED.microMacro["ba-conde"] = "nordeste";
 
 // Confirmed coordinates for restaurants seeded before the radius search
 // existed, geocoded 11/12/2026 from each house's published address
