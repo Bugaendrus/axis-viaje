@@ -24,6 +24,7 @@ RideButtons,
 SectionTitle,
 SignupCtaCard,
 ReferenceValuesNotice,
+HighSeasonReferenceLine,
 StatusPill,
 ToggleChevron,
 TRANSPORTS,
@@ -2637,6 +2638,9 @@ function CostBreakdown({
         </p>
       )}
       <ReferenceValuesNotice className="pt-1" />
+      {result.hotelNightAlta != null && (
+        <HighSeasonReferenceLine value={result.hotelNightAlta} note={result.hotelNightAltaNote} className="pt-1" />
+      )}
     </div>
   );
 }
