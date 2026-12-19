@@ -72,6 +72,8 @@ import { FOTOS_ONDA7_ESTAB_MEDIA, FOTOS_ONDA7_HOTEL_MEDIA, FOTOS_ONDA7_TOUR_MEDI
 import { FOTOS_ONDA8_ESTAB_MEDIA, FOTOS_ONDA8_HOTEL_MEDIA, FOTOS_ONDA8_TOUR_MEDIA } from "./seed-fotos-onda8";
 import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
 import { FLN_DEST_MEDIA } from "./seed-fotos-fln";
+import { SC_DEST_GALLERIES } from "./seed-fotos-sc";
+import { SC_ESTAB_COORDS, SC_HOTEL_COORDS } from "./seed-coords-sc";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -3440,6 +3442,67 @@ async function applyFotosFlnV1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_fln_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
+// Galerias de destino — demais destinos de SC (19/12/2026): galerias
+// (destMedia) dos outros 14 destinos de SC, que seguiam sem galeria
+// porque SC_DEST_MEDIA é vazio em seed-sc.ts — 6 fotos do Wikimedia
+// Commons por destino (84 no total), registros em seed-fotos-sc.ts.
+// Fill-only sobre destinations.mediaJson, no mesmo desenho da onda 8G
+// e da passagem do fln: preenche SÓ o destino cuja galeria está vazia,
+// sem nunca sobrescrever edição do proprietário. Guardada pelo
+// marcador "fotos_sc_v1". Carga SÓ de mídia de destino: nenhum outro
+// campo é tocado.
+// ---------------------------------------------------------------------------
+async function applyFotosScV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "fotos_sc_v1");
+  if (marker) return;
+  const destRows = await db.select().from(schema.destinations);
+  for (const d of destRows) {
+    const media = SC_DEST_GALLERIES[d.id];
+    if (media && media.length > 0 && parseMedia(d.mediaJson).length === 0) {
+      await db.update(schema.destinations).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.destinations.id, d.id));
+    }
+  }
+  await setSetting(db, "fotos_sc_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
+// Coordenadas recoletadas — Santa Catarina (19/12/2026): 78 fichas de
+// SC (65 hospedagens + 13 estabelecimentos) que entraram sem lat/lng
+// na carga de 12/12/2026 e não apareciam na busca por raio ganham a
+// coordenada real recoletada ficha a ficha (busca de lugares, nome e
+// cidade conferidos — registros em seed-coords-sc.ts). Fill-only, no
+// mesmo desenho do applyEstabCoords: só preenche a linha cuja lat/lon
+// está nula; coordenada digitada pelo proprietário nunca é
+// sobrescrita. Guardada pelo marcador "coords_sc_v1". Nenhum outro
+// campo é tocado. (Rodada parcial: o provedor de busca impôs rate
+// limit no meio da coleta — as fichas não verificadas seguem sem
+// coordenada até a rodada complementar.)
+// ---------------------------------------------------------------------------
+async function applyCoordsScV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "coords_sc_v1");
+  if (marker) return;
+  for (const h of await db.select().from(schema.hotels)) {
+    if (h.lat !== null && h.lon !== null) continue;
+    const coords = SC_HOTEL_COORDS[`${h.destId}|${h.name}`];
+    if (!coords) continue;
+    await db
+      .update(schema.hotels)
+      .set({ lat: coords.lat, lon: coords.lon })
+      .where(eq(schema.hotels.id, h.id));
+  }
+  for (const e of await db.select().from(schema.establishments)) {
+    if (e.lat !== null && e.lon !== null) continue;
+    const coords = SC_ESTAB_COORDS[`${e.destId}|${e.name}`];
+    if (!coords) continue;
+    await db
+      .update(schema.establishments)
+      .set({ lat: coords.lat, lon: coords.lon })
+      .where(eq(schema.establishments.id, e.id));
+  }
+  await setSetting(db, "coords_sc_v1", new Date().toISOString());
 }
 
 // ---------------------------------------------------------------------------
@@ -11425,6 +11488,8 @@ export const Actions = {
         await applyFotosOnda8V1(db);
         await applyFotosOnda8gV1(db);
         await applyFotosFlnV1(db);
+        await applyFotosScV1(db);
+        await applyCoordsScV1(db);
         await applyEstabCoords(db);
         const hotels = await db.select().from(schema.hotels);
         const estabs = await db.select().from(schema.establishments);
@@ -11734,6 +11799,14 @@ export const Actions = {
       await applyFotosOnda8V1(db);
       await applyFotosOnda8gV1(db);
       await applyFotosFlnV1(db);
+      // Same SC galleries + SC coordinates passes as the existing-db
+      // branch (19/12/2026): on a fresh seed the galleries already
+      // come from the merged SEED, so applyFotosScV1 only records its
+      // marker; the recollected coordinates live only in
+      // seed-coords-sc.ts, so applyCoordsScV1 fills the fresh SC rows
+      // (seeded without lat/lon) from that map.
+      await applyFotosScV1(db);
+      await applyCoordsScV1(db);
       // Same one-time Canela-ids correction as the existing-db branch,
       // also after seedToursMenus. On a fresh seed Canela is already
       // "cnl" and Canindé carries only its own fichas, so this only
