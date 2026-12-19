@@ -22,6 +22,7 @@ placeHereLabel,
 PROFILES,
 RideButtons,
 SectionTitle,
+SignupCtaCard,
 StatusPill,
 ToggleChevron,
 TRANSPORTS,
@@ -216,7 +217,16 @@ export function App() {
           ) : (
             <>
               <p className="text-sm text-[var(--dim)]">Curadoria de viagens com score próprio e reserva direta, sem intermediário.</p>
-              <GoldButton onClick={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}>Criar cadastro / Entrar</GoldButton>
+              {/* Rótulo sem ambiguidade para quem está deslogado (ordem do
+                  proprietário, 19/12/2026 — o cadastro "precisa ficar
+                  visível": ele mesmo não o achou com o rótulo antigo
+                  "Criar cadastro / Entrar"). O botão dourado manda para a
+                  seção de cadastro; o "Entrar" leva à mesma seção, onde a
+                  aba "Já tenho conta" faz o login. */}
+              <div className="flex flex-wrap gap-2">
+                <GoldButton onClick={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}>Crie o seu cadastro</GoldButton>
+                <GhostButton onClick={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}>Entrar</GhostButton>
+              </div>
             </>
           )}
         </div>
@@ -245,6 +255,7 @@ export function App() {
           catalog={catalog.data}
           hotelsRef={hotelsRef}
           onGoNow={onGoNow}
+          onGoSignup={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}
         />
 
         <NearbyRestaurantsSection
@@ -841,12 +852,17 @@ function SearchSection({
   catalog,
   hotelsRef,
   onGoNow,
+  onGoSignup,
 }: {
   client: Client | null;
   token: string | null;
   catalog: Catalog | undefined;
   hotelsRef: RefObject<HTMLDivElement | null>;
   onGoNow: GoNow;
+  // Clique dos cartões dourados de cadastro (fim dos resultados e fim
+  // do roteiro): rola até a seção de cadastro da home — o mesmo
+  // mecanismo do botão do topo.
+  onGoSignup: () => void;
 }) {
   const origins = catalog?.origins ?? [];
   const motivations = catalog?.motivations ?? [];
@@ -2122,6 +2138,8 @@ function SearchSection({
             pinTourId={cityResult.destId === searchInfo?.focusDestId ? pinTourId : null}
             onBack={() => setCityPage(null)}
             onGoNow={onGoNow}
+            showSignupCta={!client}
+            onGoSignup={onGoSignup}
           />
         </div>
       ) : null}
@@ -2372,6 +2390,16 @@ function SearchSection({
             </div>
           )}
           <p className="mt-4 text-xs text-[var(--dim)]">{SNAPSHOT_NOTE}</p>
+          {/* Cartão dourado de cadastro no fim dos resultados (ordem do
+              proprietário, 19/12/2026 — cadastro "precisa ficar
+              visível"): só para quem está deslogado. */}
+          {!client && (
+            <SignupCtaCard
+              title="Guarde esta viagem — crie o seu cadastro"
+              text="Com a conta criada, as suas pesquisas e reservas ficam registradas e você entra de qualquer aparelho. E quem é cadastrado tem condições especiais nas reservas diretas com as casas."
+              onSignup={onGoSignup}
+            />
+          )}
         </div>
       )}
 
@@ -2468,6 +2496,8 @@ function SearchSection({
             searchSummary={selected ? searchSummaryOf(selected) : null}
             printResult={selected}
             printFoodMode={searchedParams.foodMode}
+            showSignupCta={!client}
+            onSignupClick={onGoSignup}
           />
         </div>
       )}
@@ -3239,6 +3269,8 @@ function CityPage({
   pinTourId,
   onBack,
   onGoNow,
+  showSignupCta,
+  onGoSignup,
 }: {
   result: TripResult;
   isBest: boolean;
@@ -3262,6 +3294,11 @@ function CityPage({
   pinTourId: number | null;
   onBack: () => void;
   onGoNow: GoNow;
+  // Repassados ao roteiro da página do destino: o cartão dourado de
+  // cadastro no fim dele (mesma ordem de 19/12/2026). Opcionais — sem
+  // eles, o roteiro da página fica como estava.
+  showSignupCta?: boolean;
+  onGoSignup?: () => void;
 }) {
   // Quem chegou pela busca de uma ficha (18/12/2026) abre a página já
   // na aba da ficha — restaurantes ou passeios — com ela fixada em
@@ -3730,6 +3767,8 @@ function CityPage({
             markedRestId={markedRest?.id ?? null}
             markedTourName={markedTour?.name ?? null}
             markedRestName={markedRest?.name ?? null}
+            showSignupCta={showSignupCta}
+            onSignupClick={onGoSignup}
           />
         </section>
       )}
