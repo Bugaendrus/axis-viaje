@@ -1394,7 +1394,8 @@ export function ReferenceValuesNotice({ className }: { className?: string }) {
   const month = new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(now);
   return (
     <p className={`text-xs leading-relaxed text-[var(--dim)] ${className ?? ""}`}>
-      Valores de referência de {month} de {now.getFullYear()} — para outros períodos, os valores mudam: fale
+      Valores de referência de {month} de {now.getFullYear()} — para outros períodos, os valores mudam; em
+      feriados e alta temporada (Carnaval, Réveillon e feriadões), sobem bem acima desta referência: fale
       direto com a casa, pelos contatos da ficha.
     </p>
   );
