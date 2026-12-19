@@ -65,7 +65,8 @@ import { SC_DEST_GALLERIES } from "./seed-fotos-sc";
 export interface SeedSnap { preco: number; cia: string; esc: number; dur: number; idaTxt: string; voltaTxt: string }
 export interface SeedDest {
   id: string; nome: string; micro: string; lat: number; lon: number; busca?: string | null;
-  hotelDia?: number | null; alimDia?: number | null; taxaFixa?: number; taxaDia?: number; taxaUnica?: number;
+  hotelDia?: number | null; hotelDiaAlta?: number | null; hotelDiaAltaNote?: string | null;
+  alimDia?: number | null; taxaFixa?: number; taxaDia?: number; taxaUnica?: number;
   vooBase?: number | null; vooKm?: number | null; road?: Record<string, { km: number; h: number }>;
   pop?: number | null; desloc?: number | null; nota?: number | null; fit?: Record<string, number>;
   snap?: SeedSnap | null; snapFr?: number | null; snapHrec?: number | null; snapNote?: string | null; transferH?: number;
