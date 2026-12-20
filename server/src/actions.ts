@@ -765,6 +765,22 @@ function guestIdentification(
   return { name, whats };
 }
 
+// Linha de cadastro na mensagem de contato (decisão do Adelci, 20/12/2026):
+// a casa precisa saber, pela própria mensagem que recebe, se quem escreve é
+// cliente cadastrado ou visitante — sem isso, a Flávia não diferenciava os
+// dois (o desconto de Cliente da Casa é só de quem tem cadastro). A linha
+// entra logo depois da mensagem-base (que já traz o voucher) e ANTES da
+// frase de datas, que continua sendo a última da mensagem. A ligação
+// respeita a pontuação da base, como já faz a frase de datas: base sem
+// pontuação final ganha ". " antes da linha.
+function comLinhaCadastro(base: string, client: ClientRow | null): string {
+  const linha = client
+    ? `Sou cadastrado na Axis Viaje: ${client.name} (cadastro ${client.code}).`
+    : "Ainda não tenho cadastro na Axis Viaje.";
+  const b = base.trimEnd();
+  return /[.!?…]$/.test(b) ? `${b} ${linha}` : `${b}. ${linha}`;
+}
+
 async function isOwner(ctx: Ctx, token: string | null | undefined): Promise<boolean> {
   if (!token) return false;
   const db = ctx.db<typeof schema>();
@@ -14762,6 +14778,9 @@ export const Actions = {
       const baseMessage = hotel.whatsMsg
         ? withVoucherRef(hotel.whatsMsg, voucherCode)
         : `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar na ${hotel.name}. Pode me passar a disponibilidade?`;
+      // A linha de cadastro (Adelci, 20/12/2026) entra logo depois da base:
+      // a casa lê na mensagem se quem escreve é cadastrado ou visitante.
+      const baseComCadastro = comLinhaCadastro(baseMessage, client);
       // Com check-in/check-out válidos, a frase de datas entra no FIM da
       // mensagem (depois do texto da casa/padrão e do voucher) — é o que faz
       // os campos de data do cartão merecerem existir (Adelci, 16/12/2026).
@@ -14769,8 +14788,8 @@ export const Actions = {
       // WhatsApp e e-mail, que usam este mesmo texto.
       const message =
         nights !== null && args.checkin && args.checkout
-          ? `${/[.!?…]$/.test(baseMessage.trimEnd()) ? `${baseMessage.trimEnd()} ` : `${baseMessage.trimEnd()}. `}${fraseDatas(args.checkin, args.checkout, nights, args.people ?? null)}`
-          : baseMessage;
+          ? `${/[.!?…]$/.test(baseComCadastro.trimEnd()) ? `${baseComCadastro.trimEnd()} ` : `${baseComCadastro.trimEnd()}. `}${fraseDatas(args.checkin, args.checkout, nights, args.people ?? null)}`
+          : baseComCadastro;
       return { ok: true, error: null, code, voucherCode, message, nights, total };
     },
   }),
@@ -14831,7 +14850,12 @@ export const Actions = {
       });
       ctx.invalidateQueries();
       const dateTxt = args.date ? ` para o dia ${args.date.split("-").reverse().join("/")}` : "";
-      const message = `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar o passeio "${tour.name}"${dateTxt}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode me passar a disponibilidade e o valor final?`;
+      // Linha de cadastro ao final (Adelci, 20/12/2026): a operadora lê na
+      // mensagem se quem escreve é cadastrado ou visitante.
+      const message = comLinhaCadastro(
+        `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar o passeio "${tour.name}"${dateTxt}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode me passar a disponibilidade e o valor final?`,
+        client,
+      );
       return { ok: true, error: null, code, voucherCode, message, total };
     },
   }),
@@ -14893,7 +14917,12 @@ export const Actions = {
         status: "indicado",
       });
       ctx.invalidateQueries();
-      const message = `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar uma mesa no ${estab.name} no dia ${args.date.split("-").reverse().join("/")}, às ${args.time}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode confirmar a disponibilidade?`;
+      // Linha de cadastro ao final (Adelci, 20/12/2026): a casa lê na
+      // mensagem se quem escreve é cadastrado ou visitante.
+      const message = comLinhaCadastro(
+        `Olá! Vim pela Axis Viaje (código ${voucherCode}) e quero reservar uma mesa no ${estab.name} no dia ${args.date.split("-").reverse().join("/")}, às ${args.time}, para ${args.people} ${args.people === 1 ? "pessoa" : "pessoas"}. Pode confirmar a disponibilidade?`,
+        client,
+      );
       return { ok: true, error: null, code, voucherCode, message, total };
     },
   }),
