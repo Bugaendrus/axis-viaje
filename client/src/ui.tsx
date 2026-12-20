@@ -1326,6 +1326,34 @@ export function GoldButton({
   );
 }
 
+/**
+ * Botão dourado de envio pelo WhatsApp da própria pessoa, exibido junto
+ * do bloco do registro/voucher nas fichas (hotel, restaurante, passeio)
+ * — ordem de Adelci, 20/12/2026. A abertura automática do wa.me acontece
+ * depois da resposta do servidor (fora do toque) e o navegador do
+ * celular pode bloqueá-la como pop-up: o voucher nasce e o WhatsApp não
+ * abre (caso real do Valdeir, 20/12/2026). Este botão é um link direto
+ * com a MESMA mensagem pronta que o servidor devolveu — o toque da
+ * pessoa nunca é bloqueado; resta só apertar "enviar" no WhatsApp.
+ */
+export function WhatsSendButton({ url }: { url: string }) {
+  return (
+    <div className="mt-2">
+      <a
+        className="btn-like inline-flex w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-5 py-3 font-semibold text-[var(--on-accent)]"
+        href={url}
+        target="_blank"
+        rel="noopener"
+      >
+        Enviar a mensagem à casa pelo seu WhatsApp
+      </a>
+      <p className="mt-1 text-xs text-[var(--dim)]">
+        Se o WhatsApp não abriu sozinho, toque aqui — a mensagem já vai pronta, é só enviar.
+      </p>
+    </div>
+  );
+}
+
 export function GhostButton({
   children,
   onClick,
