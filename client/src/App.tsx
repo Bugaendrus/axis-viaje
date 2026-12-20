@@ -25,6 +25,7 @@ SectionTitle,
 SignupCtaCard,
 ReferenceValuesNotice,
 HighSeasonReferenceLine,
+WhatsSendButton,
 StatusPill,
 ToggleChevron,
 TRANSPORTS,
@@ -3905,6 +3906,10 @@ function HotelCard({
   const [checkin, setCheckin] = useState(markHotel?.marked ? markHotel.selCheckin : "");
   const [checkout, setCheckout] = useState(markHotel?.marked ? markHotel.selCheckout : "");
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
+  // Link wa.me final do contato por WhatsApp (mensagem pronta do
+  // servidor): alimenta o botão dourado junto do registro, porque a
+  // abertura automática pode ser bloqueada como pop-up (20/12/2026).
+  const [waUrl, setWaUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
 
@@ -3952,6 +3957,7 @@ function HotelCard({
         else if (channel === "telefone" && hotel.tel) url = `tel:${hotel.tel.replace(/[^+\d]/g, "")}`;
         else if (channel === "email" && hotel.email)
           url = `mailto:${hotel.email}?subject=${encodeURIComponent(`Reserva — vim pela Axis Viaje (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
+        setWaUrl(channel === "whatsapp" ? url : null);
         if (url) window.open(url, "_blank", "noopener");
       },
     });
@@ -4162,9 +4168,12 @@ function HotelCard({
         Reserva direta com a casa, sem intermediário.
       </p>
       {record && (
-        <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
-          Contato registrado: {record.code}. Ao falar com a casa, mencione o código {record.voucherCode}.
-        </p>
+        <>
+          <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
+            Contato registrado: {record.code}. Ao falar com a casa, mencione o código {record.voucherCode}.
+          </p>
+          {waUrl && <WhatsSendButton url={waUrl} />}
+        </>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-[var(--bad)]">{error}</p>}
     </article>
