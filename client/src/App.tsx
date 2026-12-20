@@ -2581,7 +2581,7 @@ function BudgetChip({ result }: { result: TripResult }) {
 // nomeado na linha) e taxas de todos. Os totais fecham com o total do
 // grupo e o por-pessoa. Correção de 13/12/2026 (relato do Adelci): as
 // linhas eram a fatia POR PESSOA e a hospedagem de Maceió (5 noites,
-// Intermediário) lia "R$ 845" — metade de um quarto de R$ 1.690 —
+// Conforto) lia "R$ 845" — metade de um quarto de R$ 1.690 —
 // induzindo o planejamento ao erro. Parcela sem preço publicado fica
 // "sob consulta — fora do total", nunca inventada.
 function CostBreakdown({
@@ -3236,13 +3236,13 @@ const CITY_TABS: { id: CityTab; label: string }[] = [
 
 // Filtro por faixa de diária da aba Hospedagem (pedido do Adelci,
 // 12/12/2026): caixas clicáveis acima da lista. A faixa de cada casa é o
-// campo `band` já exibido nos cartões (0 = Econômica, 1 = Intermediária,
+// campo `band` já exibido nos cartões (0 = Aconchego, 1 = Conforto,
 // 2 = Premium, calculado no servidor a partir da diária publicada;
 // band null = diária sob consulta, aparece só em "Todos").
 const BAND_FILTERS: { id: number | null; label: string; detail: string | null }[] = [
   { id: null, label: "Todos", detail: null },
-  { id: 0, label: "Econômico", detail: "até R$ 250" },
-  { id: 1, label: "Intermediário", detail: "R$ 250 a R$ 600" },
+  { id: 0, label: "Aconchego", detail: "até R$ 250" },
+  { id: 1, label: "Conforto", detail: "R$ 251 a R$ 600" },
   { id: 2, label: "Premium", detail: "acima de R$ 600" },
 ];
 
@@ -3963,7 +3963,7 @@ function HotelCard({
     });
   };
 
-  const bandLabel = hotel.band === 0 ? "Econômica" : hotel.band === 1 ? "Intermediária" : hotel.band === 2 ? "Premium" : null;
+  const bandLabel = hotel.band === 0 ? "Aconchego" : hotel.band === 1 ? "Conforto" : hotel.band === 2 ? "Premium" : null;
   const coverFoto = hotel.media.find((m) => m.kind === "foto" && mediaSrc(m));
   const coverSrc = coverFoto ? mediaSrc(coverFoto) : null;
   const destFotos = (destMedia ?? []).filter((m) => m.kind === "foto" && mediaSrc(m));
