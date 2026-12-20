@@ -923,8 +923,8 @@ export const MACROS: { id: string; label: string }[] = [
 ];
 
 export const PROFILES: { id: string; label: string }[] = [
-  { id: "economica", label: "Econômico — diária até R$ 250" },
-  { id: "intermediaria", label: "Intermediário — diária de R$ 250 a R$ 600" },
+  { id: "economica", label: "Aconchego — diária até R$ 250" },
+  { id: "intermediaria", label: "Conforto — diária de R$ 251 a R$ 600" },
   { id: "premium", label: "Premium — diária acima de R$ 600" },
 ];
 
