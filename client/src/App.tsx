@@ -849,6 +849,88 @@ function searchSummaryOf(r: TripResult): SearchSummary {
   };
 }
 
+// Última pesquisa da home guardada NA SESSÃO (decisão do Adelci,
+// 20/12/2026): com o app aberto, a pessoa vai a outra tela (mandar um
+// WhatsApp, abrir o Radar) e volta — a pesquisa continua lá; se FECHOU
+// o app, ao abrir de novo começa do zero. Por isso sessionStorage: ele
+// sobrevive ao recarregamento da página dentro da mesma sessão/aba (o
+// Android descarta e recarrega a página ao voltar) e morre sozinho
+// quando o app é fechado. Guarda os PARÂMETROS (o suficiente para
+// repetir a pesquisa), nunca o resultado.
+const LAST_SEARCH_KEY = "axis_last_search_v1";
+
+interface LastSearchSave {
+  v: 1;
+  originMode: "listed" | "gps" | "text";
+  originId: string;
+  originText: string;
+  gps: GpsState | null;
+  destMode: "regiao" | "destino";
+  microText: string;
+  pickedDestText: string | null;
+  budgetMode: "orcamento" | "destino";
+  teto: string;
+  diarias: string;
+  people: string;
+  motivation: string;
+  profile: string;
+  transport: string;
+  includeTours: boolean;
+  foodMode: "restaurantes" | "lanches";
+  evRange: string;
+  evConsumption: string;
+}
+
+function saveLastSearch(save: LastSearchSave) {
+  try {
+    sessionStorage.setItem(LAST_SEARCH_KEY, JSON.stringify(save));
+  } catch {
+    // sessionStorage indisponível (modo privado etc.): a persistência
+    // da sessão é conveniência — nunca pode quebrar a pesquisa.
+  }
+}
+
+function loadLastSearch(): LastSearchSave | null {
+  try {
+    const raw = sessionStorage.getItem(LAST_SEARCH_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<LastSearchSave>;
+    if (p.v !== 1) return null;
+    if (p.originMode !== "listed" && p.originMode !== "gps" && p.originMode !== "text") return null;
+    if (p.destMode !== "regiao" && p.destMode !== "destino") return null;
+    if (p.budgetMode !== "orcamento" && p.budgetMode !== "destino") return null;
+    if (p.foodMode !== "restaurantes" && p.foodMode !== "lanches") return null;
+    if (typeof p.includeTours !== "boolean") return null;
+    const strings = [
+      p.originId,
+      p.originText,
+      p.microText,
+      p.teto,
+      p.diarias,
+      p.people,
+      p.motivation,
+      p.profile,
+      p.transport,
+      p.evRange,
+      p.evConsumption,
+    ];
+    if (strings.some((s) => typeof s !== "string")) return null;
+    if (p.pickedDestText !== null && typeof p.pickedDestText !== "string") return null;
+    if (p.gps === undefined) return null;
+    if (p.gps !== null) {
+      const g = p.gps as Partial<GpsState>;
+      if (typeof g.lat !== "number" || typeof g.lon !== "number") return null;
+      if (g.label !== null && typeof g.label !== "string") return null;
+    }
+    // Origem por GPS sem posição guardada não tem como ser repetida.
+    if (p.originMode === "gps" && p.gps === null) return null;
+    return p as LastSearchSave;
+  } catch {
+    // Save corrompido: ignora — a abertura segue do zero, sem quebrar.
+    return null;
+  }
+}
+
 function SearchSection({
   client,
   token,
@@ -949,6 +1031,14 @@ function SearchSection({
   // desmontada, só fica oculta (keepMounted). Nova pesquisa concluída
   // volta a recolher (o onSuccess zera esta flag).
   const [searchFormOpen, setSearchFormOpen] = useState(false);
+  // Restauração da última pesquisa da sessão (20/12/2026): as refs
+  // garantem UMA tentativa de restauração por montagem da seção e
+  // impedem que os padrões da conta passem por cima dos valores
+  // restaurados; restorePending marca que os campos já foram
+  // aplicados e a pesquisa deve ser refeita (efeito após o catálogo).
+  const restoreAttemptedRef = useRef(false);
+  const restoredSearchRef = useRef(false);
+  const [restorePending, setRestorePending] = useState(false);
   const [searchInfo, setSearchInfo] = useState<{
     mode: "regiao" | "destino" | "hotel" | "ficha" | "localidade" | "geral";
     scopeLabel: string | null;
@@ -1049,6 +1139,9 @@ function SearchSection({
   // Defaults from the client account (home city is only the default origin).
   useEffect(() => {
     if (!client || origins.length === 0) return;
+    // Com uma pesquisa da sessão restaurada, os valores dela mandam —
+    // os padrões da conta não passam por cima (20/12/2026).
+    if (restoredSearchRef.current) return;
     setMotivation(client.motivation);
     setProfile(client.profile);
     const wanted = client.homeCity
@@ -1251,6 +1344,34 @@ function SearchSection({
         people: Number(people) || 2,
         nights: Number(diarias) || 4,
         profile,
+      });
+      // Guarda os parâmetros DESTA pesquisa na sessão (20/12/2026):
+      // se a seção remontar com o app aberto (outra tela e volta, ou
+      // recarregamento da página), ela é refeita como estava. Só no
+      // sucesso — pesquisa que falhou nunca sobrescreve a guardada.
+      saveLastSearch({
+        v: 1,
+        originMode: gpsOverride ? "gps" : originMode,
+        originId,
+        originText,
+        gps: gpsOverride
+          ? { lat: gpsOverride.lat, lon: gpsOverride.lon, label: gpsOverride.label }
+          : gps,
+        destMode,
+        microText,
+        pickedDestText:
+          pickedDestText !== null && microText === pickedDestText ? pickedDestText : null,
+        budgetMode,
+        teto,
+        diarias,
+        people,
+        motivation,
+        profile,
+        transport,
+        includeTours,
+        foodMode,
+        evRange,
+        evConsumption,
       });
       // The house the client named in the box comes first in the leque.
       setPinHotelId(res.focusHotelId);
@@ -1494,6 +1615,66 @@ function SearchSection({
     if (matchedDest.motivacoesAdequadas.includes(motivation)) return;
     if (vocId) setMotivation(vocId);
   }, [matchedDest, motivation]);
+
+  // Restauração da última pesquisa da sessão (20/12/2026): com o
+  // catálogo carregado, se há pesquisa guardada nesta sessão e nada
+  // foi pesquisado desde que a seção montou, os campos voltam como
+  // estavam e a pesquisa é refeita — a pessoa reencontra o resultado,
+  // recolhido na barrinha "Pesquisa atual", e dali altera ou faz uma
+  // nova quando quiser. App fechado = sessão nova = nada guardado:
+  // abre do zero, como o proprietário definiu.
+  useEffect(() => {
+    if (restoreAttemptedRef.current) return;
+    if (!catalog || catalog.origins.length === 0) return;
+    restoreAttemptedRef.current = true;
+    if (results !== null) return;
+    const saved = loadLastSearch();
+    if (!saved) return;
+    setOriginMode(saved.originMode);
+    setOriginId(saved.originId);
+    setOriginText(saved.originText);
+    setGps(saved.gps);
+    if (saved.originMode === "gps" && saved.gps) {
+      setGpsMsg(
+        saved.gps.label
+          ? `Você está em: ${saved.gps.label}. As pesquisas passam a sair deste ponto exato.`
+          : "Posição encontrada. As pesquisas passam a sair deste ponto exato.",
+      );
+    }
+    setDestMode(saved.destMode);
+    setMicroText(saved.microText);
+    setPickedDestText(saved.pickedDestText);
+    setBudgetMode(saved.budgetMode);
+    setTeto(saved.teto);
+    setDiarias(saved.diarias);
+    setPeople(saved.people);
+    setMotivation(saved.motivation);
+    setProfile(saved.profile);
+    setTransport(saved.transport);
+    setIncludeTours(saved.includeTours);
+    setFoodMode(saved.foodMode);
+    setEvRange(saved.evRange);
+    setEvConsumption(saved.evConsumption);
+    // A guarda de adequação acima trata o destino restaurado como o
+    // MESMO destino (não como troca): sem isto, ela resetaria a
+    // motivação guardada para a vocação do destino antes de a
+    // pesquisa restaurada rodar.
+    const matched = matchCatalogDest(catalog.destinations ?? [], saved.microText);
+    lastMatchedDestIdRef.current = matched?.id ?? null;
+    restoredSearchRef.current = true;
+    setRestorePending(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog]);
+
+  // Com os campos restaurados já aplicados nesta renderização, refaz
+  // a pesquisa guardada — uma única vez por montagem.
+  useEffect(() => {
+    if (!restorePending) return;
+    setRestorePending(false);
+    search.mutate(undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restorePending]);
+
   const cityResult = cityPage ? (results?.find((r) => r.destId === cityPage.destId) ?? null) : null;
   const openCity = (destId: string, tab: CityTab = "geral") => {
     setSelectedDest(destId);
