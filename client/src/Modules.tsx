@@ -27,6 +27,7 @@ SectionTitle,
 SignupCtaCard,
 ReferenceValuesNotice,
 HighSeasonReferenceLine,
+WhatsSendButton,
 TICKET_BANDS,
 fmtBRL,
 inputCls,
@@ -181,6 +182,10 @@ export function TourCard({
   const [date, setDate] = useState("");
   const [people, setPeople] = useState("2");
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
+  // Link wa.me final do contato por WhatsApp (mensagem pronta do
+  // servidor): alimenta o botão dourado junto do registro, porque a
+  // abertura automática pode ser bloqueada como pop-up (20/12/2026).
+  const [waUrl, setWaUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const guestGate = useGuestGate();
@@ -225,6 +230,7 @@ export function TourCard({
         else if (channel === "telefone" && tour.tel) url = `tel:${tour.tel.replace(/[^+\d]/g, "")}`;
         else if (channel === "email" && tour.email)
           url = `mailto:${tour.email}?subject=${encodeURIComponent(`Reserva de passeio — vim pela Axis Viaje (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
+        setWaUrl(channel === "whatsapp" ? url : null);
         if (url) openUrl(url);
       },
     });
@@ -385,9 +391,12 @@ export function TourCard({
         Reserva direta com a operadora, sem intermediário.
       </p>
       {record && (
-        <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
-          Contato registrado: {record.code}. Ao falar com a operadora, mencione o código {record.voucherCode}.
-        </p>
+        <>
+          <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
+            Contato registrado: {record.code}. Ao falar com a operadora, mencione o código {record.voucherCode}.
+          </p>
+          {waUrl && <WhatsSendButton url={waUrl} />}
+        </>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-[var(--bad)]">{error}</p>}
     </article>
@@ -524,6 +533,10 @@ export function RestaurantCard({
   const [time, setTime] = useState("20:00");
   const [people, setPeople] = useState("2");
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
+  // Link wa.me final do contato por WhatsApp (mensagem pronta do
+  // servidor): alimenta o botão dourado junto do registro, porque a
+  // abertura automática pode ser bloqueada como pop-up (20/12/2026).
+  const [waUrl, setWaUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const guestGate = useGuestGate();
@@ -573,6 +586,7 @@ export function RestaurantCard({
         else if (channel === "telefone" && estab.tel) url = `tel:${estab.tel.replace(/[^+\d]/g, "")}`;
         else if (channel === "email" && estab.email)
           url = `mailto:${estab.email}?subject=${encodeURIComponent(`Reserva de mesa — vim pela Axis Viaje (${res.voucherCode ?? ""})`)}&body=${encodeURIComponent(message)}`;
+        setWaUrl(channel === "whatsapp" ? url : null);
         if (url) openUrl(url);
       },
     });
@@ -810,9 +824,12 @@ export function RestaurantCard({
         Reserva antecipada direto com a casa: a mensagem já vai com restaurante, data, horário e número de pessoas.
       </p>
       {record && (
-        <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
-          Reserva registrada: {record.code}. Ao falar com a casa, mencione o código {record.voucherCode}. A confirmação é da casa, na conversa direta.
-        </p>
+        <>
+          <p role="status" className="mt-2 rounded-[10px] border border-[var(--ok)] px-3 py-2 text-sm text-[var(--ok)]">
+            Reserva registrada: {record.code}. Ao falar com a casa, mencione o código {record.voucherCode}. A confirmação é da casa, na conversa direta.
+          </p>
+          {waUrl && <WhatsSendButton url={waUrl} />}
+        </>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-[var(--bad)]">{error}</p>}
     </article>
