@@ -3961,6 +3961,46 @@ async function fixBellunoDiariaV1(db: Db): Promise<{ fixed: boolean; ids: number
   return { fixed: ids.length > 0, ids };
 }
 
+// Correção ÚNICA de dado — diária e WhatsApp do Nanii Hotel (São Miguel
+// do Gostoso/RN), aprovada por Adelci em 21/12/2026. A ficha exibia
+// R$ 659, "a partir de" do Trivago sem data fixa; o piso real do motor
+// oficial da casa (Omnibees, linkado em naniihotel.com.br; leitura de
+// 21/12/2026) é R$ 1.120,36 — Suíte KAI Vista Jardim, não reembolsável,
+// 2 hóspedes, impostos não inclusos. O WhatsApp (84) 98150-5459 está
+// confirmado no site oficial (a divergência sem o 9 era só da exibição
+// do motor), então o canal direto entra ativo. O seed já nasce corrigido
+// (seed-rn-exp.ts); esta passagem acerta a linha que a produção já tem
+// (loaders INSERT-only). Só mexe na linha cuja diária ainda é 659.
+// Escopo medido nas seeds antes de subir: a faixa não muda (659 e 1.120
+// são Premium, acima de R$ 600); a mediana Premium de Gostoso se move de
+// R$ 776 para R$ 862 (6 diárias publicadas na faixa), então os totais de
+// pesquisa Premium do destino sobem ~11% — consequência direta de trocar
+// o valor de agregador pelo piso oficial. Notas não dependem da diária.
+// Guardada pelo marcador "nanii_diaria_whats_v1" em settings.
+const NANII_DIARIA_KEY = "nanii_diaria_whats_v1";
+const NANII_PQ =
+  "Diária 'a partir de' R$ 1.120 — piso do motor oficial de reservas da casa (Omnibees, linkado no site oficial; leitura de 21/12/2026: Suíte KAI Vista Jardim, tarifa não reembolsável R$ 1.120,36/noite para 2 hóspedes, impostos e taxas não inclusos). O valor anterior (R$ 659) era 'a partir de' do Trivago, sem data fixa. WhatsApp (84) 98150-5459 confirmado no site oficial (21/12/2026) — a divergência sem o 9 era só da exibição do motor.";
+
+async function fixNaniiDiariaWhatsV1(db: Db): Promise<{ fixed: boolean; ids: number[] }> {
+  const done = await getSetting(db, NANII_DIARIA_KEY);
+  if (done) return { fixed: false, ids: [] };
+  const ids: number[] = [];
+  const rows = await db
+    .select()
+    .from(schema.hotels)
+    .where(and(eq(schema.hotels.destId, "gos"), eq(schema.hotels.name, "Nanii Hotel")));
+  for (const row of rows) {
+    if (row.diaria !== 659) continue;
+    await db
+      .update(schema.hotels)
+      .set({ diaria: 1120, whats: "5584981505459", pq: NANII_PQ })
+      .where(eq(schema.hotels.id, row.id));
+    ids.push(row.id);
+  }
+  await setSetting(db, NANII_DIARIA_KEY, `${new Date().toISOString()}|ids:${ids.join(",")}`);
+  return { fixed: ids.length > 0, ids };
+}
+
 // Correção ÚNICA de dado — IDs da carga da Argentina (13/12/2026). A
 // carga original (argentina_v1) usou os ids "bar" (Bariloche), "cor"
 // (Córdoba) e "sal" (Salta), que JÁ eram Barra dos Coqueiros/SE,
@@ -11387,6 +11427,10 @@ export const Actions = {
         // (Bukly, read 17/12/2026) is R$ 364. Only touches the row still
         // carrying the wrong value. Guarded by its own settings marker.
         await fixBellunoDiariaV1(db);
+        // One-time data correction (owner-approved 21/12/2026): Nanii
+        // Hotel (Gostoso) rate R$ 659 (Trivago) -> R$ 1,120 (official
+        // engine floor) + confirmed WhatsApp. Own settings marker.
+        await fixNaniiDiariaWhatsV1(db);
         await fixDestinationCovers(db);
         const loaded = await seedToursMenus(db);
         // One-time data correction (13/12/2026): the Argentina load's
@@ -11682,6 +11726,10 @@ export const Actions = {
       // (17/12/2026): on a fresh seed the ficha already carries diaria
       // R$ 364, so this only records its marker.
       await fixBellunoDiariaV1(db);
+      // Same one-time Nanii correction as the existing-db branch
+      // (21/12/2026): on a fresh seed the ficha already carries
+      // R$ 1,120 + WhatsApp, so this only records its marker.
+      await fixNaniiDiariaWhatsV1(db);
       const loaded = await seedToursMenus(db);
       // Same one-time Argentina-ids correction as the existing-db
       // branch, AFTER seedToursMenus on purpose (the correction inserts
