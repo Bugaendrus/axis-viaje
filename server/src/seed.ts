@@ -58,6 +58,7 @@ import { FOTOS_ONDA6A_ESTAB_MEDIA, FOTOS_ONDA6A_HOTEL_MEDIA, FOTOS_ONDA6A_TOUR_M
 import { FOTOS_ONDA6B_ESTAB_MEDIA, FOTOS_ONDA6B_HOTEL_MEDIA, FOTOS_ONDA6B_TOUR_MEDIA } from "./seed-fotos-onda6b";
 import { FOTOS_ONDA7_ESTAB_MEDIA, FOTOS_ONDA7_HOTEL_MEDIA, FOTOS_ONDA7_TOUR_MEDIA } from "./seed-fotos-onda7";
 import { FOTOS_ONDA8_ESTAB_MEDIA, FOTOS_ONDA8_HOTEL_MEDIA, FOTOS_ONDA8_TOUR_MEDIA } from "./seed-fotos-onda8";
+import { ESSENZA_HOTEL_MEDIA } from "./seed-fotos-essenza";
 import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
 import { FLN_DEST_MEDIA } from "./seed-fotos-fln";
 import { SC_DEST_GALLERIES } from "./seed-fotos-sc";
@@ -5114,6 +5115,16 @@ Object.assign(SEED.estabMedia, FOTOS_ONDA7_ESTAB_MEDIA);
 Object.assign(SEED.hotelMedia, FOTOS_ONDA8_HOTEL_MEDIA);
 Object.assign(SEED.tourMedia, FOTOS_ONDA8_TOUR_MEDIA);
 Object.assign(SEED.estabMedia, FOTOS_ONDA8_ESTAB_MEDIA);
+
+// Fotos — Essenza Hotel, Jericoacoara (23/12/2026,
+// seed-fotos-essenza.ts): seleção curada de 9 fotos do site oficial
+// para a ficha jer|Essenza Hotel, que tinha só 2 — coleta pedida por
+// Adelci. Merge SÓ nessa chave, DEPOIS da onda 8: no banco fresco a
+// ficha já nasce com as 9; no banco vivo, quem aplica é a passagem
+// guardada applyEssenzaFotosV1 (marcador "essenza_fotos_v1"), que só
+// grava se a ficha tiver no máximo 2 fotos. Carga SÓ de mídia:
+// nota, diária e contato não mudam.
+Object.assign(SEED.hotelMedia, ESSENZA_HOTEL_MEDIA);
 
 // Galerias de destinos — onda 8G (18/12/2026,
 // seed-fotos-onda8g.ts): galerias (destMedia) de 61 destinos
