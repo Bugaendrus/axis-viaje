@@ -70,6 +70,7 @@ import { FOTOS_ONDA6A_ESTAB_MEDIA, FOTOS_ONDA6A_HOTEL_MEDIA, FOTOS_ONDA6A_TOUR_M
 import { FOTOS_ONDA6B_ESTAB_MEDIA, FOTOS_ONDA6B_HOTEL_MEDIA, FOTOS_ONDA6B_TOUR_MEDIA } from "./seed-fotos-onda6b";
 import { FOTOS_ONDA7_ESTAB_MEDIA, FOTOS_ONDA7_HOTEL_MEDIA, FOTOS_ONDA7_TOUR_MEDIA } from "./seed-fotos-onda7";
 import { FOTOS_ONDA8_ESTAB_MEDIA, FOTOS_ONDA8_HOTEL_MEDIA, FOTOS_ONDA8_TOUR_MEDIA } from "./seed-fotos-onda8";
+import { ESSENZA_HOTEL_MEDIA } from "./seed-fotos-essenza";
 import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
 import { FLN_DEST_MEDIA } from "./seed-fotos-fln";
 import { SC_DEST_GALLERIES } from "./seed-fotos-sc";
@@ -3428,6 +3429,44 @@ async function applyFotosOnda8V1(db: Db): Promise<void> {
     }
   }
   await setSetting(db, "fotos_onda8_v1", new Date().toISOString());
+}
+// ---------------------------------------------------------------------------
+// Fotos — Essenza Hotel, Jericoacoara (23/12/2026): seleção curada de
+// 9 fotos do site oficial (seed-fotos-essenza.ts), coleta pedida por
+// Adelci — a ficha jer|Essenza Hotel tinha só 2 fotos. Diferente das
+// ondas fill-only (que só preenchem ficha sem mídia), esta passagem
+// SUBSTITUI a lista da ficha pela seleção curada, mas SOMENTE se ela
+// tiver no máximo 2 fotos: galeria maior (edição manual do
+// proprietário, carga futura) nunca é atropelada. Guardada pelo
+// marcador "essenza_fotos_v1". Carga SÓ de mídia: nota, diária e
+// contato não mudam. Fail-soft como o reparo do Jacaré: erro retorna
+// SEM gravar o marcador (tenta de novo na próxima subida), sem nunca
+// quebrar o seedCatalog.
+// ---------------------------------------------------------------------------
+async function applyEssenzaFotosV1(db: Db): Promise<{ done: boolean; filled: number }> {
+  try {
+    const marker = await getSetting(db, "essenza_fotos_v1");
+    if (marker) return { done: false, filled: 0 };
+    const media = ESSENZA_HOTEL_MEDIA["jer|Essenza Hotel"];
+    let filled = 0;
+    if (media && media.length > 0) {
+      const rows = await db
+        .select()
+        .from(schema.hotels)
+        .where(and(eq(schema.hotels.destId, "jer"), eq(schema.hotels.name, "Essenza Hotel")));
+      for (const row of rows) {
+        if (parseMedia(row.mediaJson).length <= 2) {
+          await db.update(schema.hotels).set({ mediaJson: JSON.stringify(media) }).where(eq(schema.hotels.id, row.id));
+          filled += 1;
+        }
+      }
+    }
+    await setSetting(db, "essenza_fotos_v1", `${new Date().toISOString()}|f:${filled}`);
+    return { done: true, filled };
+  } catch (err) {
+    console.error("Falha na carga de fotos do Essenza Hotel:", err);
+    return { done: false, filled: 0 };
+  }
 }
 // ---------------------------------------------------------------------------
 // Galerias de destinos — onda 8G (18/12/2026): galerias (destMedia)
@@ -11563,6 +11602,11 @@ export const Actions = {
         await applyFotosOnda6bV1(db);
         await applyFotosOnda7V1(db);
         await applyFotosOnda8V1(db);
+        // Fotos do Essenza Hotel, Jericoacoara (23/12/2026): seleção
+        // curada de 9 fotos do site oficial; grava na ficha
+        // jer|Essenza Hotel SOMENTE se ela tiver no máximo 2 fotos.
+        // Guardada pelo marcador essenza_fotos_v1.
+        await applyEssenzaFotosV1(db);
         await applyFotosOnda8gV1(db);
         await applyFotosFlnV1(db);
         await applyFotosScV1(db);
@@ -11880,6 +11924,12 @@ export const Actions = {
       await applyFotosOnda6bV1(db);
       await applyFotosOnda7V1(db);
       await applyFotosOnda8V1(db);
+      // Same Essenza Hotel photo pass as the existing-db branch
+      // (23/12/2026): on a fresh seed the ficha already carries the
+      // 9 curated photos from the merged SEED, so the ≤2 guard keeps
+      // it untouched and the pass only records its marker
+      // (essenza_fotos_v1).
+      await applyEssenzaFotosV1(db);
       await applyFotosOnda8gV1(db);
       await applyFotosFlnV1(db);
       // Same SC galleries + SC coordinates passes as the existing-db
