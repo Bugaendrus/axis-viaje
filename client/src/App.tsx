@@ -55,9 +55,10 @@ import { RadarSection } from "./Radar";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantCard, RestaurantsSection, TourCard, ToursSection, type SearchSummary } from "./Modules";
 import { PrintDocumentHost, curadoriaPrintPayload, requestAxisPrint } from "./PrintDoc";
 import { suggestLocalidades } from "./localidades";
+import { nearestFlightAirport } from "./flights";
 
 const SNAPSHOT_NOTE =
-  "Preços de voo com snapshot: Decolar, consultados em 10/12/2026 para a janela de 12–16/02/2027 saindo de Fortaleza. Diárias: snapshot Agoda e fontes oficiais, mesma consulta. Para outras origens, tempos e custos são estimados pela distância — confira sempre no contato direto.";
+  "Diárias: snapshot Agoda e fontes oficiais, consultados em 10/12/2026. O voo não entra estimado: o preço real da companhia é consultado no bloco Voos de cada destino.";
 
 export function App() {
   const queryClient = useQueryClient();
@@ -1296,8 +1297,10 @@ function SearchSection({
             : originMode === "text"
               ? originText
               : (listedForOrigin?.nome ?? originId),
-        originLat: gpsOverride ? gpsOverride.lat : originMode === "gps" ? (gps?.lat ?? null) : null,
-        originLon: gpsOverride ? gpsOverride.lon : originMode === "gps" ? (gps?.lon ?? null) : null,
+        originLat:
+          gpsOverride ? gpsOverride.lat : originMode === "gps" ? (gps?.lat ?? null) : (listedForOrigin?.lat ?? null),
+        originLon:
+          gpsOverride ? gpsOverride.lon : originMode === "gps" ? (gps?.lon ?? null) : (listedForOrigin?.lon ?? null),
       };
       setError(null);
       setResults(res.results);
@@ -2398,6 +2401,8 @@ function SearchSection({
               searchMode={searchedParams.mode}
               foodMode={searchedParams.foodMode}
               evOrigin={searchedParams.origin}
+              nights={searchedParams.nights}
+              people={searchedParams.people}
               chosen={searchInfo?.mode === "destino" || searchInfo?.mode === "hotel" || searchInfo?.mode === "ficha"}
               chosenLabel={searchInfo?.mode === "hotel" || searchInfo?.mode === "ficha" ? searchInfo.focusLabel : null}
               kicker={
@@ -2782,7 +2787,12 @@ function CostBreakdown({
   );
   return (
     <div className={`space-y-1.5 text-sm ${className ?? ""}`}>
-      {line("Deslocamento", fmtBRL(result.transpGrupo))}
+      {line(
+        "Deslocamento",
+        result.mode === "voo" && !result.snapUsed
+          ? "preço oficial no bloco Voos"
+          : fmtBRL(result.transpGrupo),
+      )}
       {line(
         "Hospedagem",
         result.hospInfo === "sob-consulta" ? "sob consulta — fora do total" : fmtBRL(result.hospGrupo),
@@ -3138,6 +3148,152 @@ function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
   );
 }
 
+// Bloco "Voos" (decisão de Adelci, 24/12/2026): voos oficiais via
+// Duffel, consulta sob demanda no servidor (searchFlights, com cache e
+// teto diário). Nada de preço estimado e nada de agregador: sem chave
+// Duffel configurada, o bloco mostra "voos oficiais em ativação", sem
+// preço nenhum. As datas vivem só dentro do bloco, pré-preenchidas a
+// +30 dias com as diárias da pesquisa; o total da pesquisa não muda
+// com elas. A compra é encaminhada ao site oficial da companhia.
+function FlightsSection({
+  result,
+  origin,
+  nights,
+  people,
+}: {
+  result: TripResult;
+  origin: EvOriginArgs | null;
+  nights: number;
+  people: number;
+}) {
+  const isoPlus = (days: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+  const [depart, setDepart] = useState(() => isoPlus(30));
+  const [ret, setRet] = useState(() => isoPlus(30 + Math.max(1, nights)));
+  const search = useMutation({
+    mutationFn: (args: { fromIata: string; toIata: string }) =>
+      api.searchFlights({
+        fromIata: args.fromIata,
+        toIata: args.toIata,
+        depart,
+        ret: ret >= depart ? ret : depart,
+        adults: people,
+      }),
+  });
+  if (!origin || origin.originLat === null || origin.originLon === null) return null;
+  const from = nearestFlightAirport(origin.originLat, origin.originLon);
+  const to = nearestFlightAirport(result.lat, result.lon);
+  if (from.airport.iata === to.airport.iata) return null;
+  const data = search.data;
+  const fmtHora = (iso: string) =>
+    new Date(iso).toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const stopsTxt = (n: number) => (n === 0 ? "direto" : n === 1 ? "1 escala" : `${n} escalas`);
+  return (
+    <section
+      aria-label={`Voos de ${from.airport.city} para ${to.airport.city}`}
+      className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3"
+    >
+      <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">VOOS OFICIAIS PARA ESTA VIAGEM</p>
+      <p className="mt-1 text-sm">
+        De <strong>{from.airport.city} ({from.airport.iata})</strong> para{" "}
+        <strong>{to.airport.city} ({to.airport.iata})</strong>
+        {to.km > 40 ? <> — o aeroporto de chegada fica a cerca de {to.km} km de {result.name}</> : null}.
+        Preço real da companhia, consultado na hora:
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="mb-1 block text-xs font-semibold text-[var(--dim)]">Ida</span>
+          <input type="date" className={inputCls} value={depart} onChange={(e) => setDepart(e.target.value)} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-xs font-semibold text-[var(--dim)]">Volta</span>
+          <input type="date" className={inputCls} value={ret} min={depart} onChange={(e) => setRet(e.target.value)} />
+        </label>
+        <span className="pb-2 text-sm text-[var(--dim)]">
+          {people} {people > 1 ? "passageiros" : "passageiro"}
+        </span>
+        <GoldButton
+          onClick={() => search.mutate({ fromIata: from.airport.iata, toIata: to.airport.iata })}
+        >
+          {search.isPending ? "Consultando as companhias…" : "Ver voos oficiais"}
+        </GoldButton>
+      </div>
+      {search.isError && (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Não foi possível consultar agora. Tente de novo em alguns minutos.
+        </p>
+      )}
+      {data?.status === "ativacao" && (
+        <p className="mt-2 text-sm">
+          <strong>Voos oficiais em ativação.</strong> Estamos ligando a consulta direta às companhias —
+          em breve o preço real do voo aparece aqui, sem estimativa.
+        </p>
+      )}
+      {data?.status === "vazio" && (
+        <p className="mt-2 text-sm">Nenhum voo encontrado para essas datas. Experimente outras datas.</p>
+      )}
+      {data?.status === "limite" && (
+        <p className="mt-2 text-sm">
+          As consultas de voo de hoje se esgotaram. Tente de novo amanhã.
+        </p>
+      )}
+      {data?.status === "erro" && (
+        <p className="mt-2 text-sm">A consulta às companhias falhou agora. Tente de novo em alguns minutos.</p>
+      )}
+      {data?.status === "ok" && (
+        <div className="mt-3 space-y-2">
+          {data.offers.map((o) => (
+            <div
+              key={`${o.tag}-${o.airlineIata}-${o.outDepart}`}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm"
+            >
+              <div>
+                <p>
+                  <strong>{o.tag}</strong> · {o.airline}
+                </p>
+                <p className="text-[var(--dim)]">
+                  Ida {fmtHora(o.outDepart)} → {fmtHora(o.outArrive)} ({stopsTxt(o.outStops)}) · Volta{" "}
+                  {fmtHora(o.backDepart)} → {fmtHora(o.backArrive)} ({stopsTxt(o.backStops)})
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="font-display text-lg font-bold text-[var(--accent-2)]">
+                  {o.currency === "BRL" ? fmtBRL(o.price) : `${o.currency} ${o.price.toFixed(2)}`}
+                </p>
+                {o.buyUrl && (
+                  <a
+                    href={o.buyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-[var(--accent-2)] underline underline-offset-2"
+                  >
+                    Comprar no site oficial da {o.airline}
+                  </a>
+                )}
+              </div>
+            </div>
+          ))}
+          {data.consultedAt && (
+            <p className="text-xs text-[var(--dim)]">
+              Preços oficiais consultados em {fmtHora(data.consultedAt)}, para {people}{" "}
+              {people > 1 ? "passageiros" : "passageiro"}, ida e volta. Confira bagagem e regras da tarifa
+              no site da companhia antes de fechar — a compra é direto com ela, sem intermediário.
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function VerdictCard({
   result,
   avaliadoLabel,
@@ -3148,6 +3304,8 @@ function VerdictCard({
   searchMode,
   foodMode,
   evOrigin,
+  nights,
+  people,
 }: {
   result: TripResult;
   // Rótulo da motivação avaliada, resolvido por quem monta o cartão do
@@ -3164,6 +3322,8 @@ function VerdictCard({
   searchMode: "orcamento" | "destino";
   foodMode: "restaurantes" | "lanches";
   evOrigin: EvOriginArgs | null;
+  nights: number;
+  people: number;
 }) {
   const avaliadoChip = avaliadoLabel !== undefined ? avaliadoLabel : result.avaliadoLabel;
   const img = result.img ? IMAGES[result.img] : undefined;
@@ -3298,6 +3458,7 @@ function VerdictCard({
           </p>
         )}
         {result.snapUsed && result.snapNote && <p className="mt-2 text-sm text-[var(--dim)]">{result.snapNote}</p>}
+        <FlightsSection result={result} origin={evOrigin} nights={nights} people={people} />
         <div className="mt-4 flex flex-wrap gap-2">
           <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
           <GhostButton onClick={onOpenCity}>Ver fotos, hospedagem, restaurantes e passeios</GhostButton>
@@ -3776,6 +3937,12 @@ function CityPage({
             </p>
           )}
           {result.snapUsed && result.snapNote && <p className="mt-2 text-sm text-[var(--dim)]">{result.snapNote}</p>}
+          <FlightsSection
+            result={result}
+            origin={searchedParams.origin}
+            nights={searchedParams.nights}
+            people={searchedParams.people}
+          />
           <div className="mt-5 flex flex-wrap gap-2">
             <GoldButton
               onClick={() =>
