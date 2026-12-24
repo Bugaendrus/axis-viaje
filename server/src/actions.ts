@@ -547,8 +547,8 @@ function regionMicrosForMicro(micro: string): string[] {
 }
 
 const GENERIC_LODGING_WORDS = new Set([
-  "hotel", "hoteis", "pousada", "pousadas", "resort", "hostel", "flat", "suite", "suites",
-  "hospedagem", "casa",
+  "hotel", "hoteis", "pousada", "pousadas", "resort", "hostel", "flat", "flats", "suite", "suites",
+  "hospedagem", "casa", "chale", "chales", "apart", "spa",
 ]);
 
 // Kind words of restaurants/bars and of tours, for the strict ficha-name
@@ -559,10 +559,15 @@ const GENERIC_ESTAB_WORDS = new Set([
   "restaurante", "restaurantes", "bar", "bares", "lanchonete", "pizzaria", "churrascaria",
   "hamburgueria", "cafeteria", "cafe", "bistro", "cantina", "choperia", "sorveteria",
   "doceria", "padaria", "gastrobar", "boteco", "casa",
+  // Descritores de formato que abrem o nome sem nomear a ficha
+  // (24/12/2026, caso Dr. Wind): "Restaurante e Day Use Dr. Wind" é
+  // nomeado por "dr wind" — sem "day"/"use" aqui, a palavra-chefe da
+  // ficha virava "day" e a busca pelo nome real não encontrava nada.
+  "day", "use", "beach", "club", "spa",
 ]);
 const GENERIC_TOUR_WORDS = new Set([
   "passeio", "passeios", "tour", "tours", "excursao", "excursoes", "trilha", "trilhas",
-  "visita", "visitas", "roteiro", "roteiros", "city",
+  "visita", "visitas", "roteiro", "roteiros", "city", "day", "use",
 ]);
 
 type HotelRow = typeof schema.hotels.$inferSelect;
@@ -8857,6 +8862,39 @@ async function applyNotasIntegradasV1(db: Db): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Nota integrada — Pousada do Vale (Fernando de Noronha), correção de dado
+// de 24/12/2026 a pedido do proprietário. Causa da divergência (corte da
+// Casa em Destaque dizia Nota AXIS 9,7; a ficha pública exibia 7,6): a fila
+// de destaque foi calculada do seed (TripAdvisor 4,9/5 em 1.386 avaliações
+// → nota 9,8, suave-50 → 9,70), mas a recoleta do Google Places de
+// 12/12/2026 (R1, fonte única à época) sobrescreveu a ficha com a leitura
+// do Google (5,0/5 em apenas 13 avaliações → nota 10,0, suave-50 → 7,62):
+// a reputação real da casa mora no TripAdvisor (4,9/5 em 1.389 avaliações
+// na conferência de 24/12/2026) e no Booking (9,7 em ~357), não no perfil
+// do Google, que quase não tem volume. A casa não entrou na onda 1 da
+// nota integrada (260 fichas), então a leitura de fonte única ficou.
+// Correção dentro da régua integrada aprovada em 15/12/2026, sem tocar no
+// modelo: média das fontes primárias registradas ponderada pelo volume —
+// TripAdvisor 9,8·1.386 + Google 10,0·13 = 9,80 em 1.399 avaliações
+// (suave-50 → Nota AXIS 9,70). O placesId gravado é mantido. Guardada pelo
+// marcador "notas_integradas_vale_v1". Atenção: uma recoleta do Places em
+// modo force sobrescreveria de novo com a fonte única — a onda integrada
+// seguinte é a proteção definitiva.
+async function applyNotaIntegradaValeV1(db: Db): Promise<void> {
+  const marker = await getSetting(db, "notas_integradas_vale_v1");
+  if (marker) return;
+  const rowsAll = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, "nor"));
+  for (const r of rowsAll) {
+    if (norm(r.name) !== norm("Pousada do Vale")) continue;
+    const det =
+      "Nota integrada (régua de 15/12/2026, correção de 24/12/2026): TripAdvisor 9,8·1.386 + Google 10,0·13 = 9,8 · 1.399 avaliações.";
+    const fonte = r.fonteNota ? `${r.fonteNota} ‖ ${det}` : det;
+    await db.update(schema.hotels).set({ nota: 9.8, aval: 1399, fonteNota: fonte }).where(eq(schema.hotels.id, r.id));
+  }
+  await setSetting(db, "notas_integradas_vale_v1", new Date().toISOString());
+}
+
+// ---------------------------------------------------------------------------
 // FITS DA MOTIVAÇÃO TRABALHO (decisões do proprietário, 15/12/2026 — a
 // motivação em si, o proxy econômico como fonte do fit e as definições
 // da conferência): grava `fit.trabalho` SÓ nos 58 destinos da classe —
@@ -11421,6 +11459,12 @@ export const Actions = {
         // com o detalhamento por fonte anexado à fonteNota. Guardada
         // pelo marcador notas_integradas_v1.
         await applyNotasIntegradasV1(db);
+        // Nota integrada da Pousada do Vale (correção de dado de
+        // 24/12/2026): a recoleta do Google Places tinha deixado a ficha
+        // só com a leitura do Google (10,0 em 13 avaliações → Nota AXIS
+        // 7,62); a integrada soma o TripAdvisor registrado. Guardada
+        // pelo marcador notas_integradas_vale_v1.
+        await applyNotaIntegradaValeV1(db);
         // One-time sync of the model inputs (pop/desloc/nota/fit) from the
         // seed fichas into the rows that already exist — the loaders above
         // are insert-only and never repaired stale inputs on legacy rows
@@ -11842,6 +11886,12 @@ export const Actions = {
       // carry the integrated values from the seed files, so the pass
       // rewrites the same values and records its marker.
       await applyNotasIntegradasV1(db);
+      // Same Pousada do Vale integrated-note correction as the
+      // existing-db branch (24/12/2026): on a fresh seed the row just
+      // inserted carries the seed reading (TripAdvisor 9,8 in 1.386
+      // reviews); the pass writes the integrated value and records
+      // its marker.
+      await applyNotaIntegradaValeV1(db);
       // Same Trabalho fits pass as the existing-db branch (15/12/2026):
       // on a fresh seed the destinations just inserted already carry
       // fit.trabalho from the seed files, so the pass finds every value
@@ -13487,12 +13537,48 @@ export const Actions = {
             if (tc.length === 0) return;
             const nameTokens = queryTokens(`${name} ${apelidos ?? ""}`).filter((t) => !generics.has(t));
             if (nameTokens.length === 0) return;
-            // Every typed content word is a word of the name itself…
-            if (!tc.every((t) => nameTokens.some((nt) => fichaTokenMatches(t, nt)))) return;
-            // …and the name's head word was typed (a name typed without
-            // its head word is a place word, not this ficha).
-            if (!tc.some((t) => fichaTokenMatches(t, nameTokens[0] as string))) return;
-            const matchedName = new Set(nameTokens.filter((nt) => tc.some((t) => fichaTokenMatches(t, nt))));
+            // Every typed content word is a word of the name itself.
+            // Ponto/espaço não separam nome (24/12/2026): "drwind" casa
+            // com "Dr. Wind" (palavra digitada = junção de palavras
+            // vizinhas do nome) e "mi secreto" casa com "MiSecreto"
+            // (junção do digitado = uma palavra do nome).
+            const matchedName = new Set<string>();
+            const typedJoined = tc.join("");
+            if (tc.length >= 2 && typedJoined.length >= 5 && nameTokens.includes(typedJoined)) {
+              matchedName.add(typedJoined);
+            } else {
+              for (const t of tc) {
+                const direct = nameTokens.find((nt) => fichaTokenMatches(t, nt));
+                if (direct) {
+                  matchedName.add(direct);
+                  continue;
+                }
+                let joined = false;
+                if (t.length >= 5) {
+                  for (let i = 0; i < nameTokens.length && !joined; i++) {
+                    let acc = "";
+                    for (let j = i; j < Math.min(i + 3, nameTokens.length); j++) {
+                      acc += nameTokens[j];
+                      if (j > i && acc === t) {
+                        for (let k = i; k <= j; k++) matchedName.add(nameTokens[k] as string);
+                        joined = true;
+                        break;
+                      }
+                    }
+                  }
+                }
+                if (!joined) return;
+              }
+            }
+            // A palavra-chefe só é exigida de palavra ÚNICA digitada
+            // ("vento" sozinho é palavra de lugar, não a Ilha do
+            // Vento). Duas ou mais palavras do próprio nome já nomeiam
+            // a ficha, mesmo sem a primeira — descritor inicial fora
+            // das listas genéricas ("Day Use Dr. Wind" antes de
+            // day/use entrarem nelas) não pode esconder a ficha de
+            // quem digita o nome pelo qual ela é conhecida.
+            const headMatched = matchedName.has(nameTokens[0] as string);
+            if (!headMatched && tc.length < 2 && matchedName.size < 2) return;
             const unmatched = nameTokens.length - matchedName.size;
             // Distinctiveness: a lone short typed word only names the
             // ficha when it is the ficha's whole content name.
@@ -13605,7 +13691,10 @@ export const Actions = {
           );
           const headMatched =
             nameTokens.length > 0 && hotelTokens.some((t) => tokenMatches(t, nameTokens[0] as string));
-          const namesTheHouse = nameTokens.length > 0 && onlyNameWords && headMatched;
+          // Mesma régua da passada estrita: palavra única precisa ser a
+          // palavra-chefe; duas ou mais palavras do nome já nomeiam.
+          const namesTheHouse =
+            nameTokens.length > 0 && onlyNameWords && (headMatched || hotelTokens.length >= 2);
           if (!weakTie && !foreignTie && namesTheHouse) {
             hotelMatch = { hotel: top.h, score: top.score };
           }
