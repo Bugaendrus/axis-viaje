@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type ApiResponse } from "./api";
 
@@ -44,6 +44,13 @@ export function installBrandIcons() {
   };
   set("icon", logoSymbol512, "image/png");
   set("apple-touch-icon", logoSymbol180, "image/png");
+}
+
+// Cartão clicável (pedido de Adelci, 24/12/2026): tocar em qualquer
+// parte do cartão abre a ficha/página; botões, links e campos internos
+// continuam donos do próprio toque.
+export function cardClickOpens(e: MouseEvent<HTMLElement>): boolean {
+  return !(e.target as HTMLElement).closest("button, a, input, select, textarea, label");
 }
 
 /** Brand hero: the full lockup (symbol + name) at the top of the page. */
