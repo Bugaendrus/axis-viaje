@@ -1202,6 +1202,10 @@ export function NearbyRestaurantsSection({
 // mostrou, com cada diferença explicada (decisão de Adelci, 14/12/2026).
 export type SearchSummary = {
   people: number;
+  // Modo da pesquisa: de avião, o deslocamento NÃO entra no total
+  // (preço de voo só no bloco oficial) e a linha do fechamento diz isso
+  // sem valor; de carro, entra o custo do veículo.
+  mode: string;
   transpGrupo: number;
   hospGrupo: number;
   alimGrupo: number;
@@ -1807,7 +1811,9 @@ export function ItinerarySection({
           ? {
               lines: [
                 { label: "Total do roteiro", value: fmtBRL(total) },
-                { label: "+ Deslocamento (da pesquisa)", value: fmtBRL(searchSummary.transpGrupo) },
+                searchSummary.mode === "voo"
+                  ? { label: "Voo", value: "preço oficial no bloco Voos — fora do total" }
+                  : { label: "+ Deslocamento (da pesquisa)", value: fmtBRL(searchSummary.transpGrupo) },
                 ...(fechamento.alimLabel && fechamento.alimEstimada > 0
                   ? [{ label: `+ ${fechamento.alimLabel}`, value: fmtBRL(fechamento.alimEstimada) }]
                   : []),
@@ -2188,8 +2194,12 @@ export function ItinerarySection({
                   <span className="font-medium">{fmtBRL(total)}</span>
                 </div>
                 <div className="flex items-baseline justify-between gap-3">
-                  <span>+ Deslocamento (da pesquisa)</span>
-                  <span className="font-medium">{fmtBRL(searchSummary?.transpGrupo ?? 0)}</span>
+                  <span>{searchSummary?.mode === "voo" ? "Voo" : "+ Deslocamento (da pesquisa)"}</span>
+                  <span className="font-medium">
+                    {searchSummary?.mode === "voo"
+                      ? "preço oficial no bloco Voos — fora do total"
+                      : fmtBRL(searchSummary?.transpGrupo ?? 0)}
+                  </span>
                 </div>
                 {fechamento.alimLabel && fechamento.alimEstimada > 0 && (
                   <div className="flex items-baseline justify-between gap-3">
