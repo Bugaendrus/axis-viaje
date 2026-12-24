@@ -2439,7 +2439,7 @@ function SearchSection({
             <div className="mt-6">
               <h3 className="font-display mb-3 text-xl font-semibold">{pinEstabId !== null ? "O restaurante que você procurou" : "O passeio que você procurou"}</h3>
               {pinnedEstab ? (
-                <RestaurantCard estab={pinnedEstab} token={token} destName={focus?.name ?? ""} onGoNow={onGoNow} pinned />
+                <RestaurantCard estab={pinnedEstab} token={token} destName={focus?.name ?? ""} onGoNow={onGoNow} pinned alwaysNav />
               ) : pinnedTour ? (
                 <TourCard tour={pinnedTour} token={token} destName={focus?.name ?? ""} onGoNow={onGoNow} pinned />
               ) : (
