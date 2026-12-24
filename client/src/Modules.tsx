@@ -19,6 +19,7 @@ PHOTO_PILOT_DEST_IDS,
 PlacePhotoCover,
 mediaSrc,
 NavButtons,
+cardClickOpens,
 PlaceSwitcher,
 placeHereLabel,
 RideButtons,
@@ -178,7 +179,7 @@ export function TourCard({
   // dourado + selo, como a casa procurada do modo hotel.
   pinned?: boolean;
 }) {
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(pinned);
   const [date, setDate] = useState("");
   const [people, setPeople] = useState("2");
   const [record, setRecord] = useState<{ code: string; voucherCode: string } | null>(null);
@@ -238,7 +239,8 @@ export function TourCard({
 
   return (
     <article
-      className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+      onClick={(e) => { if (cardClickOpens(e)) setDetailOpen(true); }}
+      className={`cursor-pointer rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -527,7 +529,7 @@ export function RestaurantCard({
   // realce dourado + selo, como a casa procurada do modo hotel.
   pinned?: boolean;
 }) {
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(pinned);
   const [menuOpen, setMenuOpen] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("20:00");
@@ -604,7 +606,8 @@ export function RestaurantCard({
 
   return (
     <article
-      className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+      onClick={(e) => { if (cardClickOpens(e)) setDetailOpen(true); }}
+      className={`cursor-pointer rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || mark?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
     >
       {showOwnCover && ownCoverFoto && ownCoverSrc && (
         <img
