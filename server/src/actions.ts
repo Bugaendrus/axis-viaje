@@ -151,10 +151,20 @@ const QUERY_STOPWORDS = new Set([
   "para", "pra", "quero", "ir", "viajar", "viagem", "conhecer", "visitar",
 ]);
 
+// Abreviaturas como a pessoa fala (24/12/2026, caso "doutor wind
+// gostoso" no aparelho): "doutor" tem de casar com o "Dr." da ficha,
+// "santa/santo" com "Sta./Sto." — aplicado dos dois lados (digitado e
+// nome), então a forma cheia e a abreviada viram o mesmo token.
+const TOKEN_ABBREV: Record<string, string> = {
+  doutor: "dr", doutora: "dr", santa: "sta", santo: "sto",
+  avenida: "av", senhor: "sr", senhora: "sra",
+};
+
 function queryTokens(s: string): string[] {
   return norm(s)
     .split(" ")
-    .filter((t) => t.length > 0 && !QUERY_STOPWORDS.has(t));
+    .filter((t) => t.length > 0 && !QUERY_STOPWORDS.has(t))
+    .map((t) => TOKEN_ABBREV[t] ?? t);
 }
 
 function editDistance(a: string, b: string): number {
@@ -13543,6 +13553,13 @@ export const Actions = {
             // vizinhas do nome) e "mi secreto" casa com "MiSecreto"
             // (junção do digitado = uma palavra do nome).
             const matchedName = new Set<string>();
+            // Palavras digitadas que NÃO são do nome (rótulo do Google
+            // Places clicado: "Dr.WIND Water Sports Club" — water/
+            // sports não são genéricas nem do nome). Não descartam de
+            // cara: se o nome INTEIRO da ficha estiver digitado (2+
+            // palavras), a ficha está nomeada e o resto é descritor
+            // do rótulo (24/12/2026, aparelho do proprietário).
+            let extraTyped = 0;
             const typedJoined = tc.join("");
             if (tc.length >= 2 && typedJoined.length >= 5 && nameTokens.includes(typedJoined)) {
               matchedName.add(typedJoined);
@@ -13567,7 +13584,7 @@ export const Actions = {
                     }
                   }
                 }
-                if (!joined) return;
+                if (!joined) extraTyped++;
               }
             }
             // A palavra-chefe só é exigida de palavra ÚNICA digitada
@@ -13579,6 +13596,10 @@ export const Actions = {
             // quem digita o nome pelo qual ela é conhecida.
             const headMatched = matchedName.has(nameTokens[0] as string);
             if (!headMatched && tc.length < 2 && matchedName.size < 2) return;
+            // Com palavra estranha ao nome, só nomeia quem digitou o
+            // nome inteiro (todas as palavras de conteúdo, 2+): a
+            // régua estrita de sempre continua valendo para o resto.
+            if (extraTyped > 0 && !(matchedName.size >= 2 && matchedName.size >= nameTokens.length)) return;
             const unmatched = nameTokens.length - matchedName.size;
             // Distinctiveness: a lone short typed word only names the
             // ficha when it is the ficha's whole content name.
