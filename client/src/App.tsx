@@ -4,7 +4,7 @@ import { SafeAreaTopScrim, MapViewer } from "./compat";
 import { FIELDS } from "./fields";
 import { api, type ApiResponse } from "./api";
 import {
-AXIS_WHATSAPP_DISPLAY,
+AXIS_CONTACT_EMAIL, AXIS_WHATSAPP_RECEIVING,
 AxisWhatsAppLink,
 BrandFooter,
 BrandHero,
@@ -3202,7 +3202,7 @@ function FlightsSection({
       aria-label={`Voos de ${from.airport.city} para ${to.airport.city}`}
       className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3"
     >
-      <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">VOOS OFICIAIS PARA ESTA VIAGEM</p>
+      <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">VOOS OFICIAIS · PREÇO REAL DA COMPANHIA</p>
       <p className="mt-1 text-sm">
         De <strong>{from.airport.city} ({from.airport.iata})</strong> para{" "}
         <strong>{to.airport.city} ({to.airport.iata})</strong>
@@ -3460,8 +3460,10 @@ function VerdictCard({
           <AxisWhatsAppLink />
         </div>
         <p className="mt-2 text-xs text-[var(--dim)]">
-          Dúvidas sobre esta viagem? Fale com a equipe da Axis Viaje no WhatsApp {AXIS_WHATSAPP_DISPLAY} —
-          atendimento manual da nossa equipe.
+          Dúvidas sobre esta viagem?{" "}
+          {AXIS_WHATSAPP_RECEIVING
+            ? "Fale com a equipe da Axis Viaje no WhatsApp — atendimento manual da nossa equipe."
+            : `Fale com a equipe da Axis Viaje pelo e-mail ${AXIS_CONTACT_EMAIL} ou no Instagram @axisviaje — atendimento manual da nossa equipe.`}
         </p>
         <RideButtons destName={result.name} address={result.microLabel} lat={result.lat} lon={result.lon} />
       </div>
