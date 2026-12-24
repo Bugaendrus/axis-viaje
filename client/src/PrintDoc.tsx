@@ -205,7 +205,11 @@ function PrintDocument({ payload }: { payload: AxisPrintPayload }) {
   // pessoa), remontadas no formato limpo do documento.
   const breakdown: { label: string; value: string; strong?: boolean }[] = [];
   if (result) {
-    breakdown.push({ label: "Deslocamento", value: fmtBRL(result.transpGrupo) });
+    breakdown.push(
+      result.mode === "voo"
+        ? { label: "Voo", value: "preço oficial no bloco Voos — fora do total" }
+        : { label: "Deslocamento", value: fmtBRL(result.transpGrupo) },
+    );
     breakdown.push({
       label: "Hospedagem",
       value: result.hospInfo === "sob-consulta" ? "sob consulta — fora do total" : fmtBRL(result.hospGrupo),
@@ -296,13 +300,6 @@ function PrintDocument({ payload }: { payload: AxisPrintPayload }) {
               </li>
             ))}
           </ul>
-          {result.flight && (
-            <p className="ap-note">
-              Voo do snapshot: {result.flight.cia}, {fmtBRL(result.flight.preco)} ida e volta — ida{" "}
-              {result.flight.idaTxt}; volta {result.flight.voltaTxt}.
-            </p>
-          )}
-          {result.snapUsed && result.snapNote && <p className="ap-note">{result.snapNote}</p>}
         </section>
       )}
 
