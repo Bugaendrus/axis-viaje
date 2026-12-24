@@ -25,7 +25,7 @@
 // três de 0 a 10 que a tela já mostra.
 
 import { useEffect, useState } from "react";
-import { AXIS_WHATSAPP_DISPLAY, fmtBRL, type TripResult } from "./ui";
+import { AXIS_CONTACT_EMAIL, AXIS_WHATSAPP_DISPLAY, AXIS_WHATSAPP_RECEIVING, fmtBRL, type TripResult } from "./ui";
 
 export const AXIS_PRINT_EVENT = "axis:print-document";
 
@@ -453,8 +453,9 @@ function PrintDocument({ payload }: { payload: AxisPrintPayload }) {
 
       <footer className="ap-foot">
         <p>
-          Dúvidas sobre esta viagem? Fale com a equipe da Axis Viaje no WhatsApp {AXIS_WHATSAPP_DISPLAY} —
-          atendimento manual da nossa equipe.
+          {AXIS_WHATSAPP_RECEIVING
+            ? `Dúvidas sobre esta viagem? Fale com a equipe da Axis Viaje no WhatsApp ${AXIS_WHATSAPP_DISPLAY} — atendimento manual da nossa equipe.`
+            : `Dúvidas sobre esta viagem? Fale com a equipe da Axis Viaje pelo e-mail ${AXIS_CONTACT_EMAIL} ou no Instagram @axisviaje — atendimento manual da nossa equipe.`}
         </p>
         <p className="ap-stamp">
           Gerado em {hoje} pela Axis Viaje — valores estimados nesta data; confira atualizações em
