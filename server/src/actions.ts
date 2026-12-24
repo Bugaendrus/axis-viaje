@@ -17260,6 +17260,164 @@ export const Actions = {
     },
   }),
 
+  // Voos oficiais via Duffel (decisão de Adelci, 24/12/2026): consulta
+  // sob demanda, só-pesquisa — preço real da companhia, sem estimativa
+  // e sem agregador. A chave vive em apikey_duffel (Área do
+  // Proprietário) e nunca volta ao cliente. Cache no servidor por
+  // rota+datas+passageiros (6h) e teto diário de consultas novas para
+  // o custo nunca surpreender (busca excedente Duffel ≈ US$ 0,005).
+  // Sem chave configurada, responde "ativacao" e a tela mostra o
+  // estado honesto, sem preço nenhum. A compra é no site oficial da
+  // companhia; a Axis não emite passagem nesta fase.
+  searchFlights: defineAction({
+    description:
+      "Official flight offers via Duffel (search only): real airline prices for a route and dates, cached on the server with a daily cap. Without a Duffel key configured, returns the honest activation state and no price.",
+    request: z.object({
+      fromIata: z.string().trim().length(3),
+      toIata: z.string().trim().length(3),
+      depart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      ret: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      adults: z.number().int().min(1).max(9),
+    }),
+    response: z.object({
+      status: z.enum(["ativacao", "ok", "vazio", "limite", "erro"]),
+      consultedAt: z.string().nullable(),
+      offers: z.array(
+        z.object({
+          tag: z.string(),
+          airline: z.string(),
+          airlineIata: z.string(),
+          price: z.number(),
+          currency: z.string(),
+          outDepart: z.string(),
+          outArrive: z.string(),
+          outStops: z.number(),
+          backDepart: z.string(),
+          backArrive: z.string(),
+          backStops: z.number(),
+          buyUrl: z.string().nullable(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const empty = { consultedAt: null, offers: [] as never[] };
+      const key = await getSetting(db, "apikey_duffel");
+      if (!key) return { status: "ativacao" as const, ...empty };
+      const from = args.fromIata.toUpperCase();
+      const to = args.toIata.toUpperCase();
+      const cacheKey = `duffel_cache_${from}_${to}_${args.depart}_${args.ret}_${args.adults}`;
+      const cachedRaw = await getSetting(db, cacheKey);
+      if (cachedRaw) {
+        try {
+          const cached = JSON.parse(cachedRaw) as { at: number; payload: unknown };
+          if (Date.now() - cached.at < 6 * 60 * 60 * 1000) {
+            return cached.payload as never;
+          }
+        } catch {
+          // cache ilegível: consulta de novo abaixo
+        }
+      }
+      // Teto diário de consultas novas (custo mínimo e previsível).
+      const today = new Date().toISOString().slice(0, 10);
+      const counterKey = `duffel_count_${today}`;
+      const count = Number((await getSetting(db, counterKey)) ?? "0") || 0;
+      if (count >= 200) return { status: "limite" as const, ...empty };
+      await setSetting(db, counterKey, String(count + 1));
+      let data: {
+        offers?: Array<{
+          total_amount?: string;
+          total_currency?: string;
+          owner?: { name?: string; iata_code?: string };
+          slices?: Array<{
+            segments?: Array<{ departing_at?: string; arriving_at?: string }>;
+          }>;
+        }>;
+      };
+      try {
+        const res = await fetch(
+          "https://api.duffel.com/air/offer_requests?return_offers=true&supplier_timeout=15000",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${key}`,
+              "Duffel-Version": "v2",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              data: {
+                slices: [
+                  { origin: from, destination: to, departure_date: args.depart },
+                  { origin: to, destination: from, departure_date: args.ret },
+                ],
+                passengers: Array.from({ length: args.adults }, () => ({ type: "adult" })),
+                cabin_class: "economy",
+              },
+            }),
+          },
+        );
+        if (!res.ok) return { status: "erro" as const, ...empty };
+        data = ((await res.json()) as { data?: typeof data }).data ?? {};
+      } catch {
+        return { status: "erro" as const, ...empty };
+      }
+      const buyByIata: Record<string, string> = {
+        LA: "https://www.latamairlines.com/br/pt",
+        JJ: "https://www.latamairlines.com/br/pt",
+        G3: "https://www.voegol.com.br",
+        AD: "https://www.voeazul.com.br",
+      };
+      const parsed = (data.offers ?? [])
+        .map((o) => {
+          const out = o.slices?.[0]?.segments ?? [];
+          const back = o.slices?.[1]?.segments ?? [];
+          const price = Number(o.total_amount ?? "0");
+          if (!price || out.length === 0 || back.length === 0) return null;
+          const mins = (segs: typeof out) =>
+            (Date.parse(segs[segs.length - 1]?.arriving_at ?? "") -
+              Date.parse(segs[0]?.departing_at ?? "")) /
+            60000;
+          return {
+            airline: o.owner?.name ?? "Companhia aérea",
+            airlineIata: o.owner?.iata_code ?? "",
+            price,
+            currency: o.total_currency ?? "BRL",
+            outDepart: out[0]?.departing_at ?? "",
+            outArrive: out[out.length - 1]?.arriving_at ?? "",
+            outStops: out.length - 1,
+            backDepart: back[0]?.departing_at ?? "",
+            backArrive: back[back.length - 1]?.arriving_at ?? "",
+            backStops: back.length - 1,
+            totalMins: mins(out) + mins(back),
+            buyUrl: buyByIata[o.owner?.iata_code ?? ""] ?? null,
+          };
+        })
+        .filter((o): o is NonNullable<typeof o> => o !== null);
+      if (parsed.length === 0) return { status: "vazio" as const, ...empty };
+      const cheapest = [...parsed].sort((a, b) => a.price - b.price)[0] as (typeof parsed)[number];
+      const fastest = [...parsed].sort((a, b) => a.totalMins - b.totalMins)[0] as (typeof parsed)[number];
+      const direct = parsed
+        .filter((o) => o.outStops === 0 && o.backStops === 0)
+        .sort((a, b) => a.price - b.price)[0];
+      const picks: { tag: string; offer: (typeof parsed)[number] }[] = [
+        { tag: "Mais barato", offer: cheapest },
+      ];
+      if (fastest !== cheapest) picks.push({ tag: "Mais rápido", offer: fastest });
+      if (direct && direct !== cheapest && direct !== fastest)
+        picks.push({ tag: "Direto", offer: direct });
+      const payload = {
+        status: "ok" as const,
+        consultedAt: new Date().toISOString(),
+        offers: picks.map(({ tag, offer }) => {
+          const { totalMins: _totalMins, ...rest } = offer;
+          return { tag, ...rest };
+        }),
+      };
+      await setSetting(db, cacheKey, JSON.stringify({ at: Date.now(), payload }));
+      return payload;
+    },
+  }),
+
   ownerSaveApiKeys: defineAction({
     description:
       "Owner-only: stores API keys (Mapbox, Google Places, Duffel) in the server settings so actions can use them; the keys are never returned to any client. The response carries only which keys are now configured (presence), so the Owner Area can show the updated status immediately.",
