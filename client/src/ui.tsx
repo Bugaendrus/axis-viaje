@@ -70,17 +70,28 @@ export function BrandHero() {
 // contatos da Axis ("Vim pela Axis Viaje").
 export const AXIS_WHATSAPP_DISPLAY = "(84) 99483-3737";
 export const AXIS_WHATSAPP_URL = `https://wa.me/5584994833737?text=${encodeURIComponent("Olá! Vim pela Axis Viaje.")}`;
+export const AXIS_CONTACT_EMAIL = "contato@axis-viaje.com.br";
+export const AXIS_INSTAGRAM_URL = "https://www.instagram.com/axisviaje/";
+// DESVIO TEMPORÁRIO (decisão de Adelci, 24/12/2026): o número institucional
+// saiu do WhatsApp Business para a API oficial e a recepção (webhook) ainda
+// não está ligada — mensagem pelo wa.me cairia sem ninguém ver. Enquanto
+// isso, o contato público da Axis vai por e-mail (e Instagram no rodapé).
+// Para religar o WhatsApp quando a API estiver recebendo, basta trocar
+// AXIS_WHATSAPP_RECEIVING para true: todos os botões voltam ao wa.me.
+export const AXIS_WHATSAPP_RECEIVING = false;
+export const AXIS_CONTACT_URL = AXIS_WHATSAPP_RECEIVING
+  ? AXIS_WHATSAPP_URL
+  : `mailto:${AXIS_CONTACT_EMAIL}?subject=${encodeURIComponent("Olá! Vim pela Axis Viaje")}`;
 
-/** Botão-link para o WhatsApp da equipe Axis Viaje (abre o WhatsApp). */
+/** Botão-link de contato com a equipe Axis Viaje (e-mail enquanto a API do WhatsApp não recebe). */
 export function AxisWhatsAppLink({ label }: { label?: string }) {
   return (
     <a
-      href={AXIS_WHATSAPP_URL}
-      target="_blank"
-      rel="noreferrer"
+      href={AXIS_CONTACT_URL}
+      {...(AXIS_WHATSAPP_RECEIVING ? { target: "_blank", rel: "noreferrer" } : {})}
       className="btn-like inline-flex items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-transparent px-4 py-2.5 font-medium text-[var(--text)] transition-opacity"
     >
-      {label ?? "Fale com a Axis Viaje no WhatsApp"}
+      {label ?? (AXIS_WHATSAPP_RECEIVING ? "Fale com a Axis Viaje no WhatsApp" : "Fale com a Axis Viaje por e-mail")}
     </a>
   );
 }
@@ -100,17 +111,29 @@ export function BrandFooter() {
         Curadoria de viagens com descanso de verdade: destinos avaliados pelo método AXIS, hospedagem com reserva
         direta, passeios, restaurantes e roteiro dia a dia.
       </p>
-      <a
-        href={AXIS_WHATSAPP_URL}
-        target="_blank"
-        rel="noreferrer"
-        className="btn-like mt-2 inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-5 py-2.5 font-semibold text-[var(--on-accent)] transition-opacity"
-      >
-        Fale com a Axis Viaje no WhatsApp
-      </a>
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+        <a
+          href={AXIS_CONTACT_URL}
+          {...(AXIS_WHATSAPP_RECEIVING ? { target: "_blank", rel: "noreferrer" } : {})}
+          className="btn-like inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-5 py-2.5 font-semibold text-[var(--on-accent)] transition-opacity"
+        >
+          {AXIS_WHATSAPP_RECEIVING ? "Fale com a Axis Viaje no WhatsApp" : "Fale com a Axis Viaje por e-mail"}
+        </a>
+        {!AXIS_WHATSAPP_RECEIVING && (
+          <a
+            href={AXIS_INSTAGRAM_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-like inline-flex items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-transparent px-5 py-2.5 font-medium text-[var(--text)] transition-opacity"
+          >
+            Instagram @axisviaje
+          </a>
+        )}
+      </div>
       <p className="max-w-md text-xs text-[var(--dim)]">
-        Canal da equipe Axis Viaje — {AXIS_WHATSAPP_DISPLAY}. Atendimento manual da nossa equipe para dúvidas
-        sobre destinos, hospedagens e roteiros.
+        {AXIS_WHATSAPP_RECEIVING
+          ? `Canal da equipe Axis Viaje — ${AXIS_WHATSAPP_DISPLAY}. Atendimento manual da nossa equipe para dúvidas sobre destinos, hospedagens e roteiros.`
+          : `Canal da equipe Axis Viaje — ${AXIS_CONTACT_EMAIL} ou Instagram @axisviaje. Atendimento manual da nossa equipe para dúvidas sobre destinos, hospedagens e roteiros.`}
       </p>
       <a
         href="#/radar"
