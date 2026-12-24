@@ -840,6 +840,7 @@ interface GpsState {
 function searchSummaryOf(r: TripResult): SearchSummary {
   return {
     people: r.people,
+    mode: r.mode,
     transpGrupo: r.transpGrupo,
     hospGrupo: r.hospGrupo,
     alimGrupo: r.alimGrupo,
@@ -2788,9 +2789,9 @@ function CostBreakdown({
   return (
     <div className={`space-y-1.5 text-sm ${className ?? ""}`}>
       {line(
-        "Deslocamento",
-        result.mode === "voo" && !result.snapUsed
-          ? "preço oficial no bloco Voos"
+        result.mode === "voo" ? "Voo" : "Deslocamento",
+        result.mode === "voo"
+          ? "preço oficial no bloco Voos — fora do total"
           : fmtBRL(result.transpGrupo),
       )}
       {line(
@@ -3201,7 +3202,7 @@ function FlightsSection({
       aria-label={`Voos de ${from.airport.city} para ${to.airport.city}`}
       className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3"
     >
-      <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">VOOS OFICIAIS PARA ESTA VIAGEM</p>
+      <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">VOOS OFICIAIS · PREÇO REAL DA COMPANHIA</p>
       <p className="mt-1 text-sm">
         De <strong>{from.airport.city} ({from.airport.iata})</strong> para{" "}
         <strong>{to.airport.city} ({to.airport.iata})</strong>
@@ -3452,12 +3453,6 @@ function VerdictCard({
             </li>
           ))}
         </ul>
-        {result.flight && (
-          <p className="mt-3 text-sm text-[var(--dim)]">
-            Voo do snapshot: {result.flight.cia}, {fmtBRL(result.flight.preco)} ida e volta — ida {result.flight.idaTxt}; volta {result.flight.voltaTxt}.
-          </p>
-        )}
-        {result.snapUsed && result.snapNote && <p className="mt-2 text-sm text-[var(--dim)]">{result.snapNote}</p>}
         <FlightsSection result={result} origin={evOrigin} nights={nights} people={people} />
         <div className="mt-4 flex flex-wrap gap-2">
           <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
@@ -3931,12 +3926,6 @@ function CityPage({
               </li>
             ))}
           </ul>
-          {result.flight && (
-            <p className="mt-3 text-sm text-[var(--dim)]">
-              Voo do snapshot: {result.flight.cia}, {fmtBRL(result.flight.preco)} ida e volta — ida {result.flight.idaTxt}; volta {result.flight.voltaTxt}.
-            </p>
-          )}
-          {result.snapUsed && result.snapNote && <p className="mt-2 text-sm text-[var(--dim)]">{result.snapNote}</p>}
           <FlightsSection
             result={result}
             origin={searchedParams.origin}
