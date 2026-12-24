@@ -285,8 +285,8 @@ export function TourCard({
             Ainda não temos fotos verificadas deste passeio — a equipe Axis Viaje está coletando fotos reais do lugar com a operadora. Os detalhes e o contato direto estão logo abaixo.
           </p>
         ))}
-      {detailOpen && <NavButtons destName={tour.name} address={destName} onGoNow={onGoNow} />}
-      {detailOpen && <RideButtons destName={tour.name} address={destName} />}
+      {(detailOpen || pinned) && <NavButtons destName={tour.name} address={destName} onGoNow={onGoNow} />}
+      {(detailOpen || pinned) && <RideButtons destName={tour.name} address={destName} />}
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <span>
