@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS reservation_records (id SERIAL PRIMARY KEY, code TEXT
 -- In-place upgrade for databases created before passeios/cardápios/roteiros:
 CREATE TABLE IF NOT EXISTS accesses (id SERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS assistant_messages (id SERIAL PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, kind TEXT, text TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+-- Caixa de entrada da API oficial do WhatsApp (24/12/2026): mensagens e
+-- status recebidos pelo webhook, wamid único contra reentrega da Meta.
+CREATE TABLE IF NOT EXISTS whatsapp_inbox (id SERIAL PRIMARY KEY, wamid TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, from_number TEXT, contact_name TEXT, message_type TEXT, body TEXT, status TEXT, raw_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ALTER TABLE destinations ADD COLUMN IF NOT EXISTS media_json TEXT;
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS media_json TEXT;
 ALTER TABLE establishments ADD COLUMN IF NOT EXISTS media_json TEXT;
