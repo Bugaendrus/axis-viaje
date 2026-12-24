@@ -332,3 +332,23 @@ export const assistantMessages = pgTable("assistant_messages", {
   text: text("text").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
+
+// Caixa de entrada da API oficial do WhatsApp (número institucional
+// 99483-3737, decisão de Adelci em 24/12/2026): uma linha por mensagem
+// recebida e por transição de status (sent/delivered/read/failed), gravada
+// pelo webhook em server/src/whatsapp-webhook.ts depois de conferir a
+// assinatura da Meta. `wamid` é único — reentrega da Meta não duplica.
+// Leitura só na Área do Proprietário (ação ownerWhatsappInbox); nenhuma
+// resposta automática sai daqui.
+export const whatsappInbox = pgTable("whatsapp_inbox", {
+  id: serial("id").primaryKey(),
+  wamid: text("wamid").notNull().unique(),
+  kind: text("kind").notNull(),
+  fromNumber: text("from_number"),
+  contactName: text("contact_name"),
+  messageType: text("message_type"),
+  body: text("body"),
+  status: text("status"),
+  rawJson: text("raw_json").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
