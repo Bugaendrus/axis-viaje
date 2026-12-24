@@ -3202,7 +3202,7 @@ function FlightsSection({
       aria-label={`Voos de ${from.airport.city} para ${to.airport.city}`}
       className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3"
     >
-      <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">VOOS OFICIAIS · PREÇO REAL DA COMPANHIA</p>
+      <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">VOOS OFICIAIS PARA ESTA VIAGEM</p>
       <p className="mt-1 text-sm">
         De <strong>{from.airport.city} ({from.airport.iata})</strong> para{" "}
         <strong>{to.airport.city} ({to.airport.iata})</strong>
