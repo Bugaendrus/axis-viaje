@@ -57,6 +57,7 @@ export interface FieldsMap {
   ownerDeleteMenuItem: { token: FieldProps; id: FieldProps };
   ownerSetRecordStatus: { token: FieldProps; recordId: FieldProps; status: FieldProps };
   ownerSaveApiKeys: { token: FieldProps; mapbox: FieldProps; googlePlaces: FieldProps; duffel: FieldProps };
+  searchFlights: { fromIata: FieldProps; toIata: FieldProps; depart: FieldProps; ret: FieldProps; adults: FieldProps };
   refreshPrices: Record<string, never>;
   ownerRefreshPlacesRatings: { token: FieldProps; limit: FieldProps; force: FieldProps; target: FieldProps };
   savePriceRefresh: { updates: Record<string, FieldProps> };
@@ -1069,6 +1070,13 @@ export const FIELDS: FieldsMap = {
       "maxLength": 400,
       "required": false
     }
+  },
+  "searchFlights": {
+    "fromIata": { "name": "fromIata", "minLength": 3, "maxLength": 3, "required": true },
+    "toIata": { "name": "toIata", "minLength": 3, "maxLength": 3, "required": true },
+    "depart": { "name": "depart", "required": true },
+    "ret": { "name": "ret", "required": true },
+    "adults": { "name": "adults", "type": "number", "min": 1, "max": 9, "required": true }
   },
   "refreshPrices": {},
   "ownerRefreshPlacesRatings": {
