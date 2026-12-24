@@ -15,6 +15,8 @@ GoldButton,
 IMAGES,
 MarkChoiceControl,
 MediaGallery,
+NavButtons,
+cardClickOpens,
 mediaSrc,
 PlacePhotoCover,
 PlaceSwitcher,
@@ -1241,7 +1243,23 @@ function SearchSection({
   };
 
   const search = useMutation({
-    mutationFn: (gpsOverride?: { lat: number; lon: number; label: string | null }) => {
+    // vars: GPS recém-lido e/ou texto da sugestão clicada — clicar numa
+    // sugestão JÁ pesquisa com o rótulo dela (24/12/2026: só preencher
+    // a caixa deixava a pessoa sem saber que faltava tocar em
+    // Pesquisar, e o lugar "não localizava").
+    mutationFn: (vars?: {
+      gps?: { lat: number; lon: number; label: string | null };
+      microText?: string;
+      pickedText?: string | null;
+    }) => {
+      const gpsOverride = vars?.gps;
+      const effMicroText = vars?.microText ?? microText;
+      const effPickedText =
+        vars?.pickedText !== undefined
+          ? vars.pickedText
+          : pickedDestText !== null && microText === pickedDestText
+            ? pickedDestText
+            : null;
       const listed = origins.find((o) => o.id === originId);
       // Sem caixa "Macrorregião": a macro enviada é DERIVADA da origem —
       // da lista, pela UF do nome; GPS/texto, o sentinela "origem" para o
@@ -1263,8 +1281,8 @@ function SearchSection({
         originLat: gpsOverride ? gpsOverride.lat : originMode === "gps" ? (gps?.lat ?? null) : null,
         originLon: gpsOverride ? gpsOverride.lon : originMode === "gps" ? (gps?.lon ?? null) : null,
         macro,
-        microText,
-        pickedText: pickedDestText !== null && microText === pickedDestText ? pickedDestText : null,
+        microText: effMicroText,
+        pickedText: effPickedText,
         mode: budgetMode,
         // No modo destino não há teto: vai null, e o servidor responde com
         // o total discriminado ("você precisa de R$ X"), sem sinal.
@@ -1280,7 +1298,15 @@ function SearchSection({
         people: Number(people) || 2,
       });
     },
-    onSuccess: (res, gpsOverride) => {
+    onSuccess: (res, vars) => {
+      const gpsOverride = vars?.gps;
+      const effMicroText = vars?.microText ?? microText;
+      const effPickedText =
+        vars?.pickedText !== undefined
+          ? vars.pickedText
+          : pickedDestText !== null && microText === pickedDestText
+            ? pickedDestText
+            : null;
       if (!res.ok) {
         setError(res.error);
         setResults(null);
@@ -1344,7 +1370,7 @@ function SearchSection({
       setSearchedSummary({
         originLabel: originArgs.originLabel,
         destLabel:
-          res.focusLabel ?? res.scopeLabel ?? (microText.trim() || "destinos da região da origem"),
+          res.focusLabel ?? res.scopeLabel ?? (effMicroText.trim() || "destinos da região da origem"),
         people: Number(people) || 2,
         nights: Number(diarias) || 4,
         profile,
@@ -1362,9 +1388,8 @@ function SearchSection({
           ? { lat: gpsOverride.lat, lon: gpsOverride.lon, label: gpsOverride.label }
           : gps,
         destMode,
-        microText,
-        pickedDestText:
-          pickedDestText !== null && microText === pickedDestText ? pickedDestText : null,
+        microText: effMicroText,
+        pickedDestText: effPickedText,
         budgetMode,
         teto,
         diarias,
@@ -1887,7 +1912,7 @@ function SearchSection({
             // "Onde eu estou": find the position, then search from it.
             setError(null);
             locate(
-              (found) => search.mutate(found),
+              (found) => search.mutate({ gps: found }),
               (message) => setError(message),
             );
             return;
@@ -1899,7 +1924,7 @@ function SearchSection({
           if (originMode === "gps" && !gps) {
             setError(null);
             locate(
-              (found) => search.mutate(found),
+              (found) => search.mutate({ gps: found }),
               (message) => setError(message),
             );
             return;
@@ -2013,6 +2038,11 @@ function SearchSection({
                         // nasce na vocação dele (padrão do modo destino).
                         const sugDest = matchCatalogDest(catalogDestinations, sg.label);
                         if (sugDest?.vocacao) setMotivation(sugDest.vocacao.id);
+                        // Clicar na sugestão abre o lugar (24/12/2026):
+                        // pesquisa na hora com o rótulo clicado — a
+                        // ficha/destino vem em destaque, com fotos e
+                        // rota, sem exigir um segundo toque.
+                        search.mutate({ microText: sg.label, pickedText: sg.label });
                       }}
                     >
                       <span className="font-medium">{sg.label}</span>
@@ -2425,7 +2455,7 @@ function SearchSection({
             <div className="mt-6">
               <h3 className="font-display mb-3 text-xl font-semibold">A casa que você procurou</h3>
               {showPinnedEarly && pinnedHotel ? (
-                <HotelCard hotel={pinnedHotel} token={token} pinned destMedia={hotels.data?.destMedia} destName={hotels.data?.destName} />
+                <HotelCard hotel={pinnedHotel} token={token} pinned onGoNow={onGoNow} destMedia={hotels.data?.destMedia} destName={hotels.data?.destName} />
               ) : (
                 <p className="text-sm text-[var(--dim)]">
                   {hotels.isPending
@@ -2628,7 +2658,7 @@ function SearchSection({
             )}
             <div className="space-y-4">
               {lequeHotels.map((h) => (
-                <HotelCard key={h.id} hotel={h} token={token} pinned={h.id === pinHotelId} destMedia={hotels.data?.destMedia} destName={hotels.data?.destName} />
+                <HotelCard key={h.id} hotel={h} token={token} onGoNow={onGoNow} pinned={h.id === pinHotelId} destMedia={hotels.data?.destMedia} destName={hotels.data?.destName} />
               ))}
             </div>
             {hotels.data && hotels.data.hotels.length === 0 && (
@@ -3329,7 +3359,10 @@ function VerdictCard({
   const avaliadoChip = avaliadoLabel !== undefined ? avaliadoLabel : result.avaliadoLabel;
   const img = result.img ? IMAGES[result.img] : undefined;
   return (
-    <article className="overflow-hidden rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)]">
+    <article
+      onClick={(e) => { if (cardClickOpens(e)) onOpenCity(); }}
+      className="cursor-pointer overflow-hidden rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)]"
+    >
       {img && (
         <button
           type="button"
@@ -3494,7 +3527,10 @@ function DestinationRow({
   // Passeios daquela cidade. "Ver hospedagens" abre a mesma página já na
   // aba Hospedagem.
   return (
-    <div className={`rounded-[var(--radius)] border bg-[var(--surface)] p-3 ${isSelected ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
+    <div
+      onClick={(e) => { if (cardClickOpens(e)) onOpenCity(); }}
+      className={`cursor-pointer rounded-[var(--radius)] border bg-[var(--surface)] p-3 ${isSelected ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+    >
       <div className="flex w-full items-start gap-4">
         {img && (
           <button
@@ -3523,7 +3559,7 @@ function DestinationRow({
               {result.carImpossible ? " · sem estrada viável: foi de avião" : ""}
             </span>
             <span className="mt-0.5 block text-xs font-medium text-[var(--accent-2)]">
-              Toque no nome ou na foto para abrir a página da cidade — fotos, hospedagem, restaurantes e passeios
+              Toque no cartão para abrir a página da cidade — fotos, hospedagem, restaurantes, passeios e rota
             </span>
           </button>
         </div>
@@ -4010,6 +4046,7 @@ function CityPage({
               {visibleHotels.map((h) => (
                 <HotelCard
                   key={h.id}
+                  onGoNow={onGoNow}
                   hotel={h}
                   token={token}
                   pinned={h.id === pinHotelId}
@@ -4213,6 +4250,7 @@ function HotelCard({
   hotel,
   token,
   pinned,
+  onGoNow,
   destMedia,
   destName,
   markHotel,
@@ -4220,6 +4258,7 @@ function HotelCard({
   hotel: Hotel;
   token: string | null;
   pinned: boolean;
+  onGoNow?: GoNow;
   // Galeria do DESTINO da casa (vem do listHotels, 16/12/2026): a ficha
   // mostra as fotos do destino numa faixa separada e rotulada "O
   // destino", sem misturar com as fotos da casa. Sem galeria no destino,
@@ -4250,7 +4289,7 @@ function HotelCard({
   // abertura automática pode ser bloqueada como pop-up (20/12/2026).
   const [waUrl, setWaUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showDetail, setShowDetail] = useState(false);
+  const [showDetail, setShowDetail] = useState(pinned);
 
   const guestGate = useGuestGate();
 
@@ -4308,7 +4347,10 @@ function HotelCard({
   const destFotos = (destMedia ?? []).filter((m) => m.kind === "foto" && mediaSrc(m));
 
   return (
-    <article className={`rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || markHotel?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
+    <article
+      onClick={(e) => { if (cardClickOpens(e)) setShowDetail(true); }}
+      className={`cursor-pointer rounded-[var(--radius)] border bg-[var(--surface)] p-4 ${pinned || markHotel?.marked ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+    >
       {coverSrc && coverFoto && (
         <button
           type="button"
@@ -4400,6 +4442,9 @@ function HotelCard({
               </p>
               <MediaGallery media={destMedia ?? []} title={destName ?? "O destino"} />
             </div>
+          )}
+          {onGoNow && (
+            <NavButtons destName={hotel.name} address={hotel.endereco ?? destName ?? hotel.name} lat={hotel.lat} lon={hotel.lon} onGoNow={onGoNow} />
           )}
           <RideButtons destName={hotel.name} address={hotel.endereco} lat={hotel.lat} lon={hotel.lon} />
         </div>
