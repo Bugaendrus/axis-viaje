@@ -16,6 +16,7 @@ import { ZodError } from "zod";
 import { Actions } from "./actions";
 import { db, ensureTables } from "./db";
 import { makeCtx } from "./runtime";
+import { WHATSAPP_WEBHOOK_PATH, handleWhatsappVerify, handleWhatsappWebhook } from "./whatsapp-webhook";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const CLIENT_DIST = join(import.meta.dir, "..", "..", "client", "dist");
@@ -84,6 +85,14 @@ const server = Bun.serve({
     if (url.pathname === "/healthz") {
       return new Response("ok", { headers: { "content-type": "text/plain" } });
     }
+    // Recepção da API oficial do WhatsApp (24/12/2026): GET é a
+    // verificação da Meta, POST são mensagens/status assinados. Sem os
+    // segredos nas variáveis do serviço, o módulo recusa (503).
+    if (url.pathname === WHATSAPP_WEBHOOK_PATH) {
+      if (req.method === "GET") return handleWhatsappVerify(url);
+      if (req.method === "POST") return handleWhatsappWebhook(db, req);
+      return new Response("Method not allowed", { status: 405 });
+    }
     if (url.pathname === "/actions") {
       if (req.method !== "POST") return json({ error: "Método não permitido." }, 405);
       let body: unknown;
@@ -100,6 +109,18 @@ const server = Bun.serve({
     const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
     const filePath = join(CLIENT_DIST, rel);
     if (existsSync(filePath)) {
+      // PWA: manifest needs its JSON type; the service worker must never be
+      // served from a stale HTTP cache or updates stop arriving.
+      if (rel === "manifest.webmanifest") {
+        return new Response(Bun.file(filePath), {
+          headers: { "content-type": "application/manifest+json", "cache-control": "no-cache" },
+        });
+      }
+      if (rel === "sw.js") {
+        return new Response(Bun.file(filePath), {
+          headers: { "content-type": "text/javascript", "cache-control": "no-cache" },
+        });
+      }
       return new Response(Bun.file(filePath));
     }
     // SPA fallback: unknown paths without a file extension get the app.
