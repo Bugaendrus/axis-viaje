@@ -888,8 +888,10 @@ const FOOD_SNACK_RATIO = 0.4;
 // MODELO DEFINITIVO DE TOTAIS (proprietário, 13/12/2026 — substitui a
 // média de passeios e a hospedagem por hotelDia/quartos escalonados):
 // o motor calcula o TOTAL DO GRUPO e deriva o por-pessoa (grupo ÷
-// pessoas). Total do grupo = DESLOCAMENTO (o veículo inteiro, UMA vez;
-// voo segue por pessoa — passagem é individual) + HOSPEDAGEM (diária ×
+// pessoas). Total do grupo = DESLOCAMENTO TERRESTRE (o veículo inteiro,
+// UMA vez; o VOO NÃO entra — decisão do proprietário em 24/12/2026: nenhum
+// preço de voo fora do bloco oficial Duffel, nem snapshot nem estimativa)
+// + HOSPEDAGEM (diária ×
 // diárias × 1 quarto, sempre na base de 2 pessoas, sem escalar pelo
 // grupo) + ALIMENTAÇÃO (valor por pessoa × pessoas) + UM PASSEIO apenas
 // (o passeio-destaque do destino com preço publicado; preço por veículo
@@ -965,7 +967,6 @@ interface AutoResult {
   airKm: number;
   roadKm: number | null;
   stops: number | null;
-  snapUsed: boolean;
 }
 
 export function autoCalc(
@@ -979,18 +980,19 @@ export function autoCalc(
 ): AutoResult {
   const airKm = havKm(origin, d);
   const useSnap = d.snap !== null && origin.id === "for";
+  // O snapshot de voo (origem Fortaleza) segue alimentando só TEMPO,
+  // escalas, FR e recuperação — nunca preço: o preço oficial do voo vive
+  // apenas no bloco Voos (Duffel). Sem snapshot, o tempo é a fórmula
+  // genérica de duração; nenhum valor em R$ nasce daqui.
   let vooTempo: number;
-  let vooTransp: number;
   let cx = 0;
   if (useSnap && d.snap) {
     vooTempo = 2.2 + d.snap.dur + d.transferH;
-    vooTransp = d.snap.preco;
     cx = d.snap.esc;
   } else {
     const horasVoo = airKm / 750;
     const conexao = airKm > 2500 ? 1.5 : airKm > 800 ? 0.8 : 0;
     vooTempo = 2.2 + horasVoo + conexao + d.transferH;
-    vooTransp = Math.round((d.vooBase ?? 200) + (d.vooKm ?? 0.42) * airKm);
     cx = airKm > 2500 ? 1 : 0;
   }
 
@@ -1050,10 +1052,10 @@ export function autoCalc(
   // DESLOCAMENTO: de carro (combustão ou elétrico) é custo do VEÍCULO —
   // entra UMA vez no grupo (a auditoria de Baía Formosa, 13/12/2026,
   // pegou o custo do carro cobrado cheio de cada pessoa: um casal pagava
-  // o combustível duas vezes). De avião segue POR PESSOA: passagem é
-  // individual.
-  const transpUnit = mode === "voo" ? vooTransp : (terraTransp ?? vooTransp);
-  const transpGrupo = mode === "voo" ? transpUnit * people : transpUnit;
+  // o combustível duas vezes). De AVIÃO a parcela é ZERO no total
+  // (24/12/2026): preço de voo só no bloco oficial Duffel — o cartão
+  // mostra a linha honesta "voo: preço oficial no bloco Voos", sem valor.
+  const transpGrupo = mode === "voo" ? 0 : (terraTransp ?? 0);
   const transp = Math.round(transpGrupo / people);
   // HOSPEDAGEM: diária × diárias × 1 QUARTO, sempre — a base é a de 2
   // pessoas e NÃO escala pelo tamanho do grupo (nada de 2 quartos para
@@ -1142,7 +1144,6 @@ export function autoCalc(
     airKm: Math.round(airKm),
     roadKm,
     stops,
-    snapUsed: useSnap && mode === "voo",
   };
 }
 
@@ -2483,8 +2484,6 @@ const tripResultSchema = z.object({
   budgetOverBy: z.number().nullable(),
   roadKm: z.number().nullable(),
   stops: z.number().nullable(),
-  snapUsed: z.boolean(),
-  snapNote: z.string().nullable(),
   // Referência dupla (decisão do proprietário, 19/12/2026): a diária de
   // ALTA TEMPORADA do destino, capturada pela atualização mensal só
   // quando a fonte oficial publica as duas tabelas — nunca derivada por
@@ -2494,9 +2493,6 @@ const tripResultSchema = z.object({
   // alta coletada (todos os atuais). A nota é fonte + data da captura.
   hotelNightAlta: z.number().nullable(),
   hotelNightAltaNote: z.string().nullable(),
-  flight: z
-    .object({ preco: z.number(), cia: z.string(), esc: z.number(), idaTxt: z.string(), voltaTxt: z.string() })
-    .nullable(),
   iamx: z.number(),
   // Nota do Mercado (0–10): a ficha `nota` do destino — a reputação média
   // das hospedagens dele na base coletada, ou seja, a avaliação de quem já
@@ -11003,7 +10999,11 @@ function assistantCostReply(
   );
   lines.push(`Total estimado: ${fmtBRL(a.custoGrupo)} para o grupo · ${fmtBRL(a.custo)} por pessoa`);
   const modoTxt = a.mode === "voo" ? "de avião" : a.mode === "carro-eletrico" ? "de carro elétrico" : "de carro";
-  lines.push(`• Deslocamento (${modoTxt}): ${fmtBRL(a.transpGrupo)}`);
+  lines.push(
+    a.mode === "voo"
+      ? "• Voo: preço oficial no bloco Voos do destino — fora deste total"
+      : `• Deslocamento (${modoTxt}): ${fmtBRL(a.transpGrupo)}`,
+  );
   lines.push(
     a.hospInfo === "incluida"
       ? `• Hospedagem: ${fmtBRL(a.hospGrupo)}`
@@ -13976,21 +13976,11 @@ export const Actions = {
           taxas: auto.taxas,
           roadKm: auto.roadKm,
           stops: auto.stops,
-          snapUsed: auto.snapUsed,
-          // The snapshot note describes the Fortaleza-origin flight snapshot
-          // (e.g. "Não há voo direto FOR→JPA..."). It is only meaningful when
-          // that snapshot actually drove this result — for any other origin
-          // (Natal, GPS, free text) it must not leak into the verdict.
-          snapNote: auto.snapUsed ? cleanPublicText(d.snapNote) : null,
           // Referência dupla (19/12/2026): a diária de alta do destino vai
           // crua (é insumo de exibição, não de cálculo) e a nota passa
           // pela mesma limpeza pública do snapNote.
           hotelNightAlta: d.hotelDiaAlta,
           hotelNightAltaNote: cleanPublicText(d.hotelDiaAltaNote),
-          flight:
-            auto.snapUsed && d.snap
-              ? { preco: d.snap.preco, cia: d.snap.cia, esc: d.snap.esc, idaTxt: d.snap.idaTxt, voltaTxt: d.snap.voltaTxt }
-              : null,
           iamx: Math.round(score.iamx * 1000) / 1000,
           notaMercado: d.nota,
           // A Nota do Destino DESTA avaliação: na motivação avaliada
