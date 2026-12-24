@@ -18045,4 +18045,53 @@ export const Actions = {
       return { ok: true, error: null, sessions };
     },
   }),
+  ownerWhatsappInbox: defineAction({
+    description:
+      "Owner-only: caixa de entrada da API oficial do WhatsApp (número institucional 99483-3737) — mensagens recebidas e status de entrega registrados pelo webhook (server/src/whatsapp-webhook.ts), mais recentes primeiro. Só leitura; nenhuma resposta automática sai daqui. Requires the owner token, like every owner action.",
+    request: z.object({ token: z.string().max(200), limit: z.number().int().min(1).max(200).optional() }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      configured: z.boolean(),
+      items: z.array(
+        z.object({
+          id: z.number(),
+          kind: z.string(),
+          fromNumber: z.string().nullable(),
+          contactName: z.string().nullable(),
+          messageType: z.string().nullable(),
+          body: z.string().nullable(),
+          status: z.string().nullable(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const configured = Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.WHATSAPP_APP_SECRET);
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Acesso restrito ao proprietário.", configured, items: [] };
+      }
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.whatsappInbox)
+        .orderBy(desc(schema.whatsappInbox.id))
+        .limit(args.limit ?? 50);
+      return {
+        ok: true,
+        error: null,
+        configured,
+        items: rows.map((r) => ({
+          id: r.id,
+          kind: r.kind,
+          fromNumber: r.fromNumber,
+          contactName: r.contactName,
+          messageType: r.messageType,
+          body: r.body,
+          status: r.status,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
 } satisfies ActionsModule;
