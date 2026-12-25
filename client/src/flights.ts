@@ -180,15 +180,15 @@ export function flightSearchLinks(
     "https://www.voeazul.com.br/br/pt/home/selecao-voo" +
     `?c[0].as=${fromIata}&c[0].ds=${toIata}&c[0].std=${usDate(depart)}` +
     `&c[1].as=${toIata}&c[1].ds=${fromIata}&c[1].std=${usDate(volta)}` +
-    `&cc=BRL&p[0].c=${people}&p[0].cp=false&p[0].t=ADT`;
+    `&cc=BRL&f.dl=3&f.dr=3&p[0].c=${people}&p[0].cp=false&p[0].t=ADT`;
   const google =
-    "https://www.google.com/travel/flights?hl=pt-BR&gl=BR&curr=BRL&q=" +
+    "https://www.google.com/travel/flights/search?hl=pt-BR&gl=BR&curr=BRL&q=" +
     encodeURIComponent(
-      `Flights from ${fromIata} to ${toIata} on ${depart} returning ${volta} ${people} passengers`,
+      `Flights from ${fromIata} to ${toIata} on ${depart} through ${volta}`,
     );
   const decolar =
-    `https://www.decolar.com/shop/flights/results/roundtrip/${fromIata}/${toIata}` +
-    `/${depart}/${volta}/${people}/0/0/NA/NA/NA/NA/NA?from=SB`;
+    `https://www.decolar.com/passagens-aereas/${fromIata}/${toIata}` +
+    `/${depart}/${volta}/${people}/0/0/economy`;
   return [
     { label: "LATAM (site oficial)", url: latam, kind: "companhia" },
     { label: "GOL (site oficial)", url: "https://www.voegol.com.br", kind: "companhia" },
