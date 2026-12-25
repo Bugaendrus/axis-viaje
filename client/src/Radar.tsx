@@ -127,6 +127,51 @@ const EVENTOS_2027: EventoRow[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Clima e maré, voos e estradas, preço honesto (ampliação de 25/12/2026).
+// Clima: padrões médios de estação (chuva/seca/vento), não previsão — o ano
+// varia e a previsão perto da viagem manda. Maré: regra dos parrachos
+// (maré baixa de até 0,5 m, melhor perto da lua cheia e da lua nova) e as
+// melhores semanas do verão 2026/27 pela tábua da DHN/Marinha para o Porto
+// de Natal. Estradas: distâncias rodoviárias aproximadas entre capitais do
+// Nordeste; eletropostos pelo levantamento ABVE/Tupi de novembro de 2026.
+// Preço honesto: a coleta da Axis Viaje é de dezembro de 2026 e a primeira
+// comparação mês a mês sai na atualização de janeiro de 2027 — até lá,
+// nenhuma queda de diária é afirmada sem duas coletas para comparar.
+// ---------------------------------------------------------------------------
+
+type ClimaRow = { regiao: string; melhor: string; porque: string };
+
+const CLIMA: ClimaRow[] = [
+  { regiao: "Litoral leste do Nordeste (Salvador a Natal)", melhor: "Setembro a março", porque: "Menos chuva e mar mais claro; a época chuvosa concentra-se de abril a julho, quando as piscinas naturais podem ficar menos transparentes." },
+  { regiao: "Litoral norte (Fortaleza, Jericoacoara, Lençóis)", melhor: "Julho a dezembro", porque: "A quadra chuvosa do Ceará vai de fevereiro a maio; depois o tempo firma e o vento aperta — temporada de kitesurfe e windsurfe." },
+  { regiao: "Lençóis Maranhenses (MA)", melhor: "Junho a setembro", porque: "As lagoas entre as dunas enchem com as chuvas do primeiro semestre e começam a baixar no fim de setembro." },
+  { regiao: "Fernando de Noronha (PE)", melhor: "Agosto a janeiro (mergulho)", porque: "Mar calmo e visibilidade excepcional no segundo semestre; de dezembro a março chegam as ondas do surfe no mar de dentro." },
+  { regiao: "Pantanal (MT/MS) e Bonito (MS)", melhor: "Julho a outubro", porque: "Na seca os animais se concentram perto da água e os rios de Bonito ficam mais cristalinos." },
+  { regiao: "Serra Gaúcha (Gramado e Canela, RS)", melhor: "Junho a agosto; dezembro", porque: "O frio do inverno é o atrativo de junho a agosto; em dezembro a cidade vive o Natal Luz, com movimento de alta temporada." },
+  { regiao: "Praias do Sul (SC e PR)", melhor: "Dezembro a março", porque: "É a janela de calor consistente no litoral catarinense e paranaense; fora dela, frentes frias derrubam a temperatura da água e do ar." },
+  { regiao: "Chapada Diamantina (BA) e Jalapão (TO)", melhor: "Abril a outubro", porque: "Estação seca, trilhas e cachoeiras em melhor condição; no verão as chuvas podem fechar acessos de terra." },
+];
+
+const MARE_SEMANAS: { quando: string; detalhe: string }[] = [
+  { quando: "20 a 27 de janeiro de 2027", detalhe: "Melhor dia: 23/01, maré baixa de 0,13 m às 10h51. De 22 a 25/01, a baixa fica em 0,20 m ou menos." },
+  { quando: "18 a 25 de fevereiro de 2027", detalhe: "Melhor dia: 22/02, maré baixa de 0,07 m às 11h12 — a mais seca deste verão. No Carnaval (8–9/02), a baixa de dia fica em torno de 0,33–0,35 m, ainda boa para os parrachos." },
+  { quando: "19 a 26 de março de 2027", detalhe: "Melhores dias: 22 e 23/03, maré baixa de 0,10 m, às 10h08 e às 10h47." },
+];
+
+type EstradaRow = { trecho: string; distancia: string; tempo: string };
+
+const ESTRADAS_NE: EstradaRow[] = [
+  { trecho: "São Luís (MA) → Teresina (PI)", distancia: "≈ 433 km", tempo: "≈ 6h40" },
+  { trecho: "Teresina (PI) → Fortaleza (CE)", distancia: "≈ 593 km", tempo: "≈ 8h" },
+  { trecho: "Fortaleza (CE) → Natal (RN)", distancia: "≈ 532 km", tempo: "≈ 6h45" },
+  { trecho: "Natal (RN) → João Pessoa (PB)", distancia: "≈ 191 km", tempo: "≈ 2h30" },
+  { trecho: "João Pessoa (PB) → Recife (PE)", distancia: "≈ 121 km", tempo: "≈ 2h" },
+  { trecho: "Recife (PE) → Maceió (AL)", distancia: "≈ 258 km", tempo: "≈ 4h" },
+  { trecho: "Maceió (AL) → Aracaju (SE)", distancia: "≈ 276 km", tempo: "≈ 4h" },
+  { trecho: "Aracaju (SE) → Salvador (BA)", distancia: "≈ 327 km", tempo: "≈ 4h30" },
+];
+
 export function RadarSection({ onClose }: { onClose?: () => void }) {
   return (
     <article className="py-6">
@@ -281,6 +326,137 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
           Datas anunciadas pelos organizadores quando já publicadas; as marcadas “a confirmar” seguem a tradição de
           cada festa e serão atualizadas neste Radar quando a programação oficial sair.
         </p>
+      </div>
+
+      <div className="mt-10">
+        <SectionTitle sub="O Brasil tem dois Nordestes de chuva: no litoral leste chove de abril a julho; no litoral norte, de fevereiro a maio. Quem acerta a estação pega mar claro e piscina natural transparente.">
+          Clima e maré: a melhor época de cada região
+        </SectionTitle>
+        <div className="overflow-x-auto rounded-[10px] border border-[var(--border)]">
+          <table className="w-full min-w-[560px] text-left text-sm">
+            <thead>
+              <tr className="bg-[var(--surface-2)] text-[var(--dim)]">
+                <th className="px-3 py-2 font-medium">Região</th>
+                <th className="px-3 py-2 font-medium">Melhor época</th>
+                <th className="px-3 py-2 font-medium">Por quê</th>
+              </tr>
+            </thead>
+            <tbody>
+              {CLIMA.map((c) => (
+                <tr key={c.regiao} className="border-t border-[var(--border)] align-top">
+                  <td className="px-3 py-2 font-medium">{c.regiao}</td>
+                  <td className="px-3 py-2 font-semibold text-[var(--accent-2)]">{c.melhor}</td>
+                  <td className="px-3 py-2 text-[var(--dim)]">{c.porque}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-xs text-[var(--dim)]">
+          Padrões médios de estação, não previsão do tempo: o volume de chuva muda de um ano para outro. Perto da
+          viagem, confira a previsão do destino.
+        </p>
+
+        <div className="mt-6 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <h3 className="font-display text-lg font-semibold text-[var(--text)]">Maré baixa nos parrachos: a regra e as melhores semanas</h3>
+          <p className="mt-2 text-sm leading-relaxed text-[var(--text)]">
+            Piscina natural em alto-mar — os parrachos de Maracajaú, Rio do Fogo (Perobas) e Pirangi, no Rio Grande do
+            Norte, e as galés de Maragogi e Porto de Galinhas — só existe na <strong>maré baixa</strong>. A regra
+            prática: faça o passeio com maré baixa de <strong>até 0,5 m</strong>; abaixo de 0,3 m é excelente. As
+            baixas mais secas vêm perto da <strong>lua cheia e da lua nova</strong>, e o horário de saída do barco
+            muda todo dia, acompanhando a tábua de marés — quem marca a hora é a operadora, não o relógio.
+          </p>
+          <div className="mt-4 space-y-3">
+            {MARE_SEMANAS.map((m) => (
+              <div key={m.quando} className="rounded-[10px] border border-[var(--border)] p-4">
+                <p className="font-semibold text-[var(--accent-2)]">{m.quando}</p>
+                <p className="mt-1 text-sm leading-relaxed text-[var(--text)]">{m.detalhe}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-[var(--dim)]">
+            Alturas e horários da tábua de marés da Diretoria de Hidrografia e Navegação (DHN), da Marinha do Brasil,
+            para o Porto de Natal — a referência dos parrachos do litoral norte potiguar. Vento forte e ondulação
+            podem mudar a maré real e cancelar a saída: confirme com a operadora na véspera e separe um dia de reserva.
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-10">
+        <SectionTitle sub="De carro, o Nordeste é uma escada de capitais: os trechos curtos da BR-101 rendem viagem de fim de semana; os longos pedem pernoite no caminho.">
+          Voos e estradas
+        </SectionTitle>
+        <div className="overflow-x-auto rounded-[10px] border border-[var(--border)]">
+          <table className="w-full min-w-[480px] text-left text-sm">
+            <thead>
+              <tr className="bg-[var(--surface-2)] text-[var(--dim)]">
+                <th className="px-3 py-2 font-medium">Trecho entre capitais</th>
+                <th className="px-3 py-2 font-medium">Distância</th>
+                <th className="px-3 py-2 font-medium">Tempo de carro</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ESTRADAS_NE.map((e) => (
+                <tr key={e.trecho} className="border-t border-[var(--border)] align-top">
+                  <td className="px-3 py-2 font-medium">{e.trecho}</td>
+                  <td className="px-3 py-2">{e.distancia}</td>
+                  <td className="px-3 py-2 font-semibold text-[var(--accent-2)]">{e.tempo}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-xs text-[var(--dim)]">
+          Distâncias e tempos rodoviários aproximados, sem paradas e sem trânsito de saída das capitais — a travessia
+          de Recife, por exemplo, pode acrescentar uma hora ao trecho. Na pesquisa da Axis Viaje, a rota do seu
+          endereço ao destino é traçada com mapa, radares e eletropostos do caminho.
+        </p>
+
+        <div className="mt-6 space-y-4">
+          <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="font-semibold text-[var(--accent-2)]">Carro elétrico: 34 mil eletropostos no país, Nordeste com recarga rápida acima da média</p>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--text)]">
+              O Brasil fechou novembro de 2026 com 34.260 pontos públicos e semipúblicos de recarga em 2.036
+              municípios, segundo a ABVE com a Tupi Mobilidade — mais que o dobro de agosto de 2025. O Nordeste tem
+              6.830 pontos e 55% deles são de recarga rápida (DC), acima da média nacional de 42,5%. Atenção a um
+              ponto do mapa: o Corredor Verde da Neoenergia, a primeira eletrovia do Nordeste (Salvador a Natal, 17
+              eletropostos), encerra a operação em dezembro de 2026 — quem viaja de elétrico pela BR-101 deve planejar
+              as paradas pelas redes comerciais e conferir cada ponto antes de sair.
+            </p>
+          </div>
+          <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="font-semibold text-[var(--accent-2)]">Voos: preço só oficial, sem estimativa</p>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--text)]">
+              Na Axis Viaje, passagem aérea só aparece com preço oficial da companhia ou de fonte contratada que
+              comprove a origem do valor — preço estimado de voo não entra no total da viagem. Enquanto a fonte
+              oficial está em ativação, o bloco de voos da pesquisa mostra o caminho e deixa o preço para a página da
+              companhia. É mais honesto do que somar um número que ninguém vende.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-10">
+        <SectionTitle sub="Diária só cai de verdade quando duas coletas, com a mesma régua, mostram a queda. Sem isso, é chute com cara de dado.">
+          Preço honesto
+        </SectionTitle>
+        <div className="space-y-4 text-sm leading-relaxed text-[var(--text)]">
+          <p>
+            A Axis Viaje coleta as diárias publicadas das casas do catálogo com fonte e data, e atualiza a base todo
+            mês. A coleta de referência é a de <strong>dezembro de 2026</strong>; a primeira comparação mês a mês —
+            quais destinos tiveram a diária de referência menor que no mês anterior, e de quanto — sai na atualização
+            de <strong>janeiro de 2027</strong>, aqui neste Radar. Até lá, nenhum destino entra nesta seção como
+            “ficou mais barato” sem as duas coletas para provar.
+          </p>
+          <p>
+            O que já dá para afirmar pelo calendário: fora dos feriados prolongados, os meses de menor procura no
+            litoral do Nordeste costumam ser <strong>abril, maio, agosto, setembro, outubro e novembro</strong> — e
+            setembro a novembro juntam preço menor com o início da estação seca no litoral leste, o melhor
+            custo-benefício do ano para quem pode viajar fora das férias escolares. Na pesquisa, cada valor aparece
+            como referência do mês da consulta, com a faixa da casa — Aconchego, Conforto ou Premium — e o preço
+            fechado é sempre o da conversa direta com a casa, pelo canal oficial dela.
+          </p>
+        </div>
       </div>
 
       <div className="mt-10">
