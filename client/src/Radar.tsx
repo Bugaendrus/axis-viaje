@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { GhostButton, GoldButton, SectionTitle } from "./ui";
 
 // ---------------------------------------------------------------------------
@@ -172,7 +173,60 @@ const ESTRADAS_NE: EstradaRow[] = [
   { trecho: "Aracaju (SE) → Salvador (BA)", distancia: "≈ 327 km", tempo: "≈ 4h30" },
 ];
 
+type RadarTema = "destinos" | "feriados" | "eventos" | "clima" | "voos" | "preco";
+
+const RADAR_TEMAS: { id: RadarTema; rotulo: string; titulo: string; chamada: string }[] = [
+  {
+    id: "destinos",
+    rotulo: "Destinos",
+    titulo: "Os destinos mais buscados do Brasil para o Réveillon e o verão 2026/27",
+    chamada: "Os 20 destinos em alta e quem está em ascensão",
+  },
+  {
+    id: "feriados",
+    rotulo: "Feriados e pontes",
+    titulo: "Feriados e pontes de 2027",
+    chamada: "As datas que rendem mais dias de viagem",
+  },
+  {
+    id: "eventos",
+    rotulo: "Festas e eventos",
+    titulo: "Festas e eventos de 2027",
+    chamada: "Carnaval, São João e as festas que movem o Brasil",
+  },
+  {
+    id: "clima",
+    rotulo: "Clima e maré",
+    titulo: "Clima e maré: a melhor época de cada região",
+    chamada: "Estação certa, mar claro e maré baixa nos parrachos",
+  },
+  {
+    id: "voos",
+    rotulo: "Voos e estradas",
+    titulo: "Voos e estradas",
+    chamada: "Tempos de carro, eletropostos e preço de voo só oficial",
+  },
+  {
+    id: "preco",
+    rotulo: "Preço honesto",
+    titulo: "Preço honesto",
+    chamada: "Quando a diária cai — e como a Axis Viaje comprova",
+  },
+];
+
 export function RadarSection({ onClose }: { onClose?: () => void }) {
+  const [tema, setTema] = useState<RadarTema>("destinos");
+  const conteudoRef = useRef<HTMLDivElement>(null);
+  const temaAtual = RADAR_TEMAS.find((t) => t.id === tema) ?? RADAR_TEMAS[0]!;
+
+  function escolherTema(novoTema: RadarTema) {
+    setTema(novoTema);
+    window.setTimeout(
+      () => conteudoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      60,
+    );
+  }
+
   return (
     <article className="py-6">
       <div className="mb-6">
@@ -181,14 +235,52 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
 
       <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[var(--accent-2)]">Radar Axis Viaje · Edição nº 1</p>
       <h1 className="font-display mt-3 text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl">
-        Os destinos mais buscados do Brasil para o Réveillon e o verão 2026/27
+        {temaAtual.titulo}
       </h1>
       <p className="mt-3 text-sm text-[var(--dim)]">
-        Dezembro de 2026 · Levantamento da Axis Viaje a partir de 10 pesquisas publicadas por plataformas de viagem e
-        imprensa do setor entre novembro e dezembro de 2026.
+        Dezembro de 2026 · Escolha um tema: só ele fica aberto, sem poluir a leitura.
       </p>
       <div className="mt-4 h-px w-16 bg-[var(--accent)]" />
 
+      <nav aria-label="Temas do Radar Axis Viaje" className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
+        {RADAR_TEMAS.map((t) => {
+          const aberto = t.id === tema;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => escolherTema(t.id)}
+              aria-pressed={aberto}
+              aria-controls="radar-tema-conteudo"
+              className={`min-h-24 rounded-[10px] border p-4 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                aberto
+                  ? "border-[var(--accent)] bg-[var(--surface-2)]"
+                  : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]"
+              }`}
+            >
+              <span className="flex items-start justify-between gap-3">
+                <span className="font-display text-base font-semibold leading-snug text-[var(--text)]">{t.rotulo}</span>
+                <span
+                  aria-hidden="true"
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
+                    aberto
+                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                      : "border border-[var(--border)] text-[var(--dim)]"
+                  }`}
+                >
+                  {aberto ? "Aberto" : "Abrir"}
+                </span>
+              </span>
+              <span className="mt-2 block text-xs leading-relaxed text-[var(--dim)]">{t.chamada}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div id="radar-tema-conteudo" ref={conteudoRef} className="scroll-mt-6">
+
+      {tema === "destinos" && (
+        <>
       <div className="mt-6 space-y-4 text-base leading-relaxed text-[var(--text)]">
         <p>
           Para onde o Brasil quer viajar na virada do ano? A Axis Viaje reuniu os levantamentos que as próprias
@@ -275,6 +367,10 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
         </div>
       </div>
 
+        </>
+      )}
+
+      {tema === "feriados" && (
       <div className="mt-10">
         <SectionTitle sub="Feriado que cai na terça ou na quinta vira ponte: emendando com o fim de semana, rende 4 dias de viagem gastando 1 dia de folga. Em 2027 são três pontes assim — 7 de setembro, 12 de outubro e 2 de novembro — mais o Corpus Christi de quinta-feira.">
           Feriados e pontes de 2027
@@ -305,10 +401,13 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
           Feriados nacionais pela lei federal; Carnaval e Corpus Christi são ponto facultativo federal e, em muitas
           cidades, feriado por lei local — confira o calendário da sua cidade antes de fechar a viagem. Junho, julho
           e agosto de 2027 não têm feriado nacional: são os meses das festas juninas, das férias escolares e dos
-          festivais abaixo.
+          festivais do tema “Festas e eventos”.
         </p>
       </div>
 
+      )}
+
+      {tema === "eventos" && (
       <div className="mt-10">
         <SectionTitle sub="As festas que movem o Brasil em 2027 — para montar a viagem em volta da data, não o contrário.">
           Eventos e festas de 2027
@@ -328,6 +427,9 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
         </p>
       </div>
 
+      )}
+
+      {tema === "clima" && (
       <div className="mt-10">
         <SectionTitle sub="O Brasil tem dois Nordestes de chuva: no litoral leste chove de abril a julho; no litoral norte, de fevereiro a maio. Quem acerta a estação pega mar claro e piscina natural transparente.">
           Clima e maré: a melhor época de cada região
@@ -382,6 +484,9 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
         </div>
       </div>
 
+      )}
+
+      {tema === "voos" && (
       <div className="mt-10">
         <SectionTitle sub="De carro, o Nordeste é uma escada de capitais: os trechos curtos da BR-101 rendem viagem de fim de semana; os longos pedem pernoite no caminho.">
           Voos e estradas
@@ -436,6 +541,9 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
         </div>
       </div>
 
+      )}
+
+      {tema === "preco" && (
       <div className="mt-10">
         <SectionTitle sub="Diária só cai de verdade quando duas coletas, com a mesma régua, mostram a queda. Sem isso, é chute com cara de dado.">
           Preço honesto
@@ -459,6 +567,9 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
         </div>
       </div>
 
+      )}
+
+      {tema === "destinos" && (
       <div className="mt-10">
         <SectionTitle>Como este levantamento foi feito</SectionTitle>
         <div className="space-y-4 text-sm leading-relaxed text-[var(--text)]">
@@ -485,6 +596,9 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
             sinal de custo-benefício citado acima é o destaque do levantamento de janeiro da Decolar.
           </p>
         </div>
+      </div>
+
+      )}
       </div>
 
       <div className="mt-12 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6 text-center">
