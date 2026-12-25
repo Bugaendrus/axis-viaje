@@ -57,7 +57,7 @@ import { RadarSection } from "./Radar";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantCard, RestaurantsSection, TourCard, ToursSection, type SearchSummary } from "./Modules";
 import { PrintDocumentHost, curadoriaPrintPayload, requestAxisPrint } from "./PrintDoc";
 import { suggestLocalidades } from "./localidades";
-import { nearestFlightAirport } from "./flights";
+import { FLIGHT_AIRPORTS, nearestFlightAirport, type FlightAirport } from "./flights";
 
 const SNAPSHOT_NOTE =
   "Diárias: snapshot Agoda e fontes oficiais, consultados em 10/12/2026. O voo não entra estimado: o preço real da companhia é consultado no bloco Voos de cada destino.";
@@ -123,8 +123,9 @@ export function App() {
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
   };
   // Public Radar page (#/radar): editorial content of the platform — the
-  // opposite of the owner route above, this one HAS a visible entry point
-  // (a link in the brand footer) because it is meant to be read and shared.
+  // opposite of the owner route above, this one HAS visible entry points
+  // (a card on the home screen, approved 25/12/2026, plus the brand
+  // footer link) because it is meant to be read and shared.
   // While it is open it replaces the home sections between the brand hero
   // and the footer; closing it returns home and clears the hash.
   const [radar, setRadar] = useState<boolean>(
@@ -142,6 +143,22 @@ export function App() {
   const closeRadar = () => {
     setRadar(false);
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  };
+  // Entrada "Voos" da tela inicial (aprovada por Adelci, 25/12/2026):
+  // o cartão abre a pesquisa de voos oficiais na própria home, sem
+  // exigir antes uma pesquisa de destino. A seção nasce fechada para
+  // não poluir a tela inicial; o toque no cartão abre e rola até ela.
+  // O modelo é o mesmo do bloco Voos de cada destino: preço real da
+  // companhia via fonte oficial, nada de estimativa — enquanto a fonte
+  // não liga, a consulta responde "em ativação", sem preço nenhum.
+  const flightsRef = useRef<HTMLDivElement>(null);
+  const [flightsOpen, setFlightsOpen] = useState(false);
+  const openFlights = () => {
+    setFlightsOpen(true);
+    window.setTimeout(
+      () => flightsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      60,
+    );
   };
   // "Ir agora" from any card: prefill the route destination and scroll to it.
   const [goNowRequest, setGoNowRequest] = useState<{
@@ -236,6 +253,54 @@ export function App() {
             </>
           )}
         </div>
+
+        {/* Entradas visíveis da tela inicial (aprovadas por Adelci,
+            25/12/2026): Radar e Voos lado a lado, logo abaixo do topo,
+            para ninguém precisar caçar o Radar no rodapé nem pesquisar
+            um destino antes de ver os voos. */}
+        <nav aria-label="Radar e voos da Axis Viaje" className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <a
+            href="#/radar"
+            className="block min-h-28 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <span className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--accent-2)]">
+              Radar Axis Viaje
+            </span>
+            <span className="font-display mt-2 block text-xl font-semibold leading-snug">
+              Para onde o Brasil quer viajar
+            </span>
+            <span className="mt-1 block text-sm leading-relaxed text-[var(--dim)]">
+              Destinos em alta, feriados e pontes, festas e eventos, clima e maré e preço honesto —
+              escolha o tema, sem poluir a leitura.
+            </span>
+            <span className="mt-3 block text-sm font-semibold text-[var(--accent-2)]">Abrir o Radar →</span>
+          </a>
+          <button
+            type="button"
+            onClick={openFlights}
+            aria-expanded={flightsOpen}
+            aria-controls="voos-oficiais-home"
+            className="min-h-28 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <span className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--accent-2)]">
+              Voos oficiais
+            </span>
+            <span className="font-display mt-2 block text-xl font-semibold leading-snug">
+              Preço real da companhia
+            </span>
+            <span className="mt-1 block text-sm leading-relaxed text-[var(--dim)]">
+              Pesquise a rota e as datas: nada de preço estimado — só o valor oficial, com compra
+              direto no site da companhia.
+            </span>
+            <span className="mt-3 block text-sm font-semibold text-[var(--accent-2)]">Pesquisar voos →</span>
+          </button>
+        </nav>
+
+        {flightsOpen && (
+          <div ref={flightsRef} id="voos-oficiais-home" className="scroll-mt-4">
+            <HomeFlightsSection onClose={() => setFlightsOpen(false)} />
+          </div>
+        )}
 
         <InstallAppSection />
 
@@ -3186,6 +3251,21 @@ function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
 // preço nenhum. As datas vivem só dentro do bloco, pré-preenchidas a
 // +30 dias com as diárias da pesquisa; o total da pesquisa não muda
 // com elas. A compra é encaminhada ao site oficial da companhia.
+// O mesmo bloco serve ao destino pesquisado (FlightsSection, aeroportos
+// resolvidos por proximidade) e à entrada "Voos" da tela inicial
+// (HomeFlightsSection, aeroportos escolhidos pela pessoa) — uma regra
+// só, sem preço inventado em nenhuma das duas portas.
+function useFlightDates(nights: number) {
+  const isoPlus = (days: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+  const [depart, setDepart] = useState(() => isoPlus(30));
+  const [ret, setRet] = useState(() => isoPlus(30 + Math.max(1, nights)));
+  return { depart, setDepart, ret, setRet };
+}
+
 function FlightsSection({
   result,
   origin,
@@ -3197,27 +3277,146 @@ function FlightsSection({
   nights: number;
   people: number;
 }) {
-  const isoPlus = (days: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    return d.toISOString().slice(0, 10);
+  const dates = useFlightDates(nights);
+  if (!origin || origin.originLat === null || origin.originLon === null) return null;
+  const from = nearestFlightAirport(origin.originLat, origin.originLon);
+  const to = nearestFlightAirport(result.lat, result.lon);
+  if (from.airport.iata === to.airport.iata) return null;
+  return (
+    <FlightsOfficialSearch
+      fromAirport={from.airport}
+      toAirport={to.airport}
+      people={people}
+      dates={dates}
+      arrivalNote={
+        to.km > 40
+          ? `o aeroporto de chegada fica a cerca de ${to.km} km de ${result.name}`
+          : null
+      }
+    />
+  );
+}
+
+// Entrada "Voos" da tela inicial (aprovada por Adelci, 25/12/2026):
+// a pessoa escolhe os aeroportos, as datas e os passageiros sem antes
+// pesquisar um destino. A consulta é a mesma do bloco de cada destino
+// (searchFlights no servidor): enquanto a fonte oficial não liga, a
+// resposta é "voos oficiais em ativação", sem preço nenhum — nunca
+// estimativa, nunca agregador.
+function HomeFlightsSection({ onClose }: { onClose: () => void }) {
+  const airports = [...FLIGHT_AIRPORTS].sort((a, b) => a.city.localeCompare(b.city, "pt-BR"));
+  const [fromIata, setFromIata] = useState("FOR");
+  const [toIata, setToIata] = useState("NAT");
+  const [people, setPeople] = useState(2);
+  // Datas próprias da pesquisa standalone: trocar aeroporto ou
+  // passageiros não apaga as datas já escolhidas (só limpa o
+  // resultado anterior, via key do bloco de consulta).
+  const dates = useFlightDates(4);
+  const fromAirport = airports.find((a) => a.iata === fromIata) ?? airports[0]!;
+  const toAirport = airports.find((a) => a.iata === toIata) ?? airports[1]!;
+  const swap = () => {
+    setFromIata(toIata);
+    setToIata(fromIata);
   };
-  const [depart, setDepart] = useState(() => isoPlus(30));
-  const [ret, setRet] = useState(() => isoPlus(30 + Math.max(1, nights)));
+  const airportOptions = airports.map((a) => (
+    <option key={a.iata} value={a.iata}>
+      {a.city} ({a.iata})
+    </option>
+  ));
+  return (
+    <section
+      aria-label="Pesquisa de voos oficiais"
+      className="mb-10 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <SectionTitle sub="Preço real da companhia, consultado na hora — nada de estimativa. A compra é direto no site oficial dela, sem intermediário.">
+          Voos oficiais
+        </SectionTitle>
+        <GhostButton onClick={onClose}>Fechar ✕</GhostButton>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr]">
+        <Field label="De onde">
+          <select
+            className={inputCls}
+            value={fromIata}
+            onChange={(e) => setFromIata(e.target.value)}
+            aria-label="Aeroporto de origem"
+          >
+            {airportOptions}
+          </select>
+        </Field>
+        <div className="flex items-end justify-center pb-1">
+          <GhostButton onClick={swap}>⇄ Trocar</GhostButton>
+        </div>
+        <Field label="Para onde">
+          <select
+            className={inputCls}
+            value={toIata}
+            onChange={(e) => setToIata(e.target.value)}
+            aria-label="Aeroporto de destino"
+          >
+            {airportOptions}
+          </select>
+        </Field>
+      </div>
+      <div className="mt-3 max-w-44">
+        <Field label="Passageiros">
+          <select
+            className={inputCls}
+            value={people}
+            onChange={(e) => setPeople(Number(e.target.value))}
+            aria-label="Número de passageiros"
+          >
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+              <option key={n} value={n}>
+                {n} {n > 1 ? "passageiros" : "passageiro"}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {fromIata === toIata ? (
+        <p className="mt-4 text-sm text-[var(--dim)]">
+          Escolha aeroportos diferentes para pesquisar a rota.
+        </p>
+      ) : (
+        <FlightsOfficialSearch
+          key={`${fromIata}-${toIata}-${people}`}
+          fromAirport={fromAirport}
+          toAirport={toAirport}
+          people={people}
+          dates={dates}
+          arrivalNote={null}
+        />
+      )}
+    </section>
+  );
+}
+
+function FlightsOfficialSearch({
+  fromAirport,
+  toAirport,
+  people,
+  dates,
+  arrivalNote,
+}: {
+  fromAirport: FlightAirport;
+  toAirport: FlightAirport;
+  people: number;
+  dates: ReturnType<typeof useFlightDates>;
+  arrivalNote: string | null;
+}) {
+  const { depart, setDepart, ret, setRet } = dates;
   const search = useMutation({
-    mutationFn: (args: { fromIata: string; toIata: string }) =>
+    mutationFn: () =>
       api.searchFlights({
-        fromIata: args.fromIata,
-        toIata: args.toIata,
+        fromIata: fromAirport.iata,
+        toIata: toAirport.iata,
         depart,
         ret: ret >= depart ? ret : depart,
         adults: people,
       }),
   });
-  if (!origin || origin.originLat === null || origin.originLon === null) return null;
-  const from = nearestFlightAirport(origin.originLat, origin.originLon);
-  const to = nearestFlightAirport(result.lat, result.lon);
-  if (from.airport.iata === to.airport.iata) return null;
   const data = search.data;
   const fmtHora = (iso: string) =>
     new Date(iso).toLocaleString("pt-BR", {
@@ -3229,14 +3428,14 @@ function FlightsSection({
   const stopsTxt = (n: number) => (n === 0 ? "direto" : n === 1 ? "1 escala" : `${n} escalas`);
   return (
     <section
-      aria-label={`Voos de ${from.airport.city} para ${to.airport.city}`}
+      aria-label={`Voos de ${fromAirport.city} para ${toAirport.city}`}
       className="mt-4 rounded-[10px] border border-[var(--accent)] bg-[var(--surface-2)] px-4 py-3"
     >
       <p className="text-xs font-semibold tracking-wide text-[var(--accent-2)]">VOOS OFICIAIS · PREÇO REAL DA COMPANHIA</p>
       <p className="mt-1 text-sm">
-        De <strong>{from.airport.city} ({from.airport.iata})</strong> para{" "}
-        <strong>{to.airport.city} ({to.airport.iata})</strong>
-        {to.km > 40 ? <> — o aeroporto de chegada fica a cerca de {to.km} km de {result.name}</> : null}.
+        De <strong>{fromAirport.city} ({fromAirport.iata})</strong> para{" "}
+        <strong>{toAirport.city} ({toAirport.iata})</strong>
+        {arrivalNote ? <> — {arrivalNote}</> : null}.
         Preço real da companhia, consultado na hora:
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -3251,9 +3450,7 @@ function FlightsSection({
         <span className="pb-2 text-sm text-[var(--dim)]">
           {people} {people > 1 ? "passageiros" : "passageiro"}
         </span>
-        <GoldButton
-          onClick={() => search.mutate({ fromIata: from.airport.iata, toIata: to.airport.iata })}
-        >
+        <GoldButton disabled={search.isPending} onClick={() => search.mutate()}>
           {search.isPending ? "Consultando as companhias…" : "Ver voos oficiais"}
         </GoldButton>
       </div>
