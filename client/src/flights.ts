@@ -1,12 +1,16 @@
 // Pesquisa de voos oficiais via Duffel (decisão de Adelci,
-// 24/12/2026, substituindo a Fase 0 de links): nada de preço estimado
-// e nada de agregador. O bloco "Voos" resolve o aeroporto de origem e
-// o de chegada pelo aeroporto comercial mais próximo das coordenadas
-// (origem da pesquisa × destino do catálogo) e a consulta de preço
-// real é feita no servidor (ação searchFlights, chave Duffel da Área
-// do Proprietário, cache e teto diário). Sem chave configurada, o
-// bloco mostra "voos oficiais em ativação", sem preço nenhum. A compra
-// é encaminhada ao site oficial da companhia.
+// 24/12/2026): nada de preço estimado. O bloco "Voos" resolve o
+// aeroporto de origem e o de chegada pelo aeroporto comercial mais
+// próximo das coordenadas (origem da pesquisa × destino do catálogo)
+// e a consulta de preço real é feita no servidor (ação searchFlights,
+// chave Duffel da Área do Proprietário, cache e teto diário). Sem
+// chave configurada, o bloco mostra "voos oficiais em ativação", sem
+// preço nenhum. Interino aprovado por Adelci em 25/12/2026: enquanto
+// a fonte oficial não liga, o bloco oferece links de busca preenchida
+// das companhias (site oficial) e de comparador/agência só como
+// referência de preço, com aviso de que em breve as melhores
+// condições aparecem no próprio app. A compra é sempre orientada ao
+// site oficial da companhia.
 
 export interface FlightAirport {
   iata: string;
@@ -137,3 +141,59 @@ export function nearestFlightAirport(lat: number, lon: number): NearestAirport {
   return { airport: best, km: Math.round(bestKm) };
 }
 
+
+export interface FlightSearchLink {
+  label: string;
+  url: string;
+  /** "companhia" = site oficial da companhia; "referencia" = comparador/agência, só referência. */
+  kind: "companhia" | "referencia";
+}
+
+/**
+ * Links interinos de busca preenchida (aprovado por Adelci,
+ * 25/12/2026), enquanto a consulta oficial de preços não liga.
+ * Nenhum preço é exibido no app: o valor aparece na página de
+ * destino. Companhias vão ao site oficial; comparador e agência
+ * são só referência, e a compra é orientada ao site oficial.
+ * A GOL não expõe deep link público estável de busca, então o
+ * link abre o site oficial dela (a rota e as datas ficam visíveis
+ * no bloco para preencher lá).
+ */
+export function flightSearchLinks(
+  fromIata: string,
+  toIata: string,
+  depart: string,
+  ret: string,
+  people: number,
+): FlightSearchLink[] {
+  const volta = ret >= depart ? ret : depart;
+  const usDate = (iso: string) => {
+    const [y, m, d] = iso.split("-");
+    return `${m}/${d}/${y}`;
+  };
+  const latam =
+    "https://www.latamairlines.com/br/pt/oferta-voos" +
+    `?origin=${fromIata}&outbound=${depart}T00%3A00%3A00.000Z` +
+    `&destination=${toIata}&inbound=${volta}T00%3A00%3A00.000Z` +
+    `&adt=${people}&chd=0&inf=0&trip=RT&cabin=Economy&redemption=false&sort=RECOMMENDED`;
+  const azul =
+    "https://www.voeazul.com.br/br/pt/home/selecao-voo" +
+    `?c[0].as=${fromIata}&c[0].ds=${toIata}&c[0].std=${usDate(depart)}` +
+    `&c[1].as=${toIata}&c[1].ds=${fromIata}&c[1].std=${usDate(volta)}` +
+    `&cc=BRL&p[0].c=${people}&p[0].cp=false&p[0].t=ADT`;
+  const google =
+    "https://www.google.com/travel/flights?hl=pt-BR&gl=BR&curr=BRL&q=" +
+    encodeURIComponent(
+      `Flights from ${fromIata} to ${toIata} on ${depart} returning ${volta} ${people} passengers`,
+    );
+  const decolar =
+    `https://www.decolar.com/shop/flights/results/roundtrip/${fromIata}/${toIata}` +
+    `/${depart}/${volta}/${people}/0/0/NA/NA/NA/NA/NA?from=SB`;
+  return [
+    { label: "LATAM (site oficial)", url: latam, kind: "companhia" },
+    { label: "GOL (site oficial)", url: "https://www.voegol.com.br", kind: "companhia" },
+    { label: "Azul (site oficial)", url: azul, kind: "companhia" },
+    { label: "Google Voos (comparar)", url: google, kind: "referencia" },
+    { label: "Decolar (agência, referência)", url: decolar, kind: "referencia" },
+  ];
+}
