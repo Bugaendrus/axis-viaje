@@ -57,7 +57,12 @@ import { RadarSection } from "./Radar";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantCard, RestaurantsSection, TourCard, ToursSection, type SearchSummary } from "./Modules";
 import { PrintDocumentHost, curadoriaPrintPayload, requestAxisPrint } from "./PrintDoc";
 import { suggestLocalidades } from "./localidades";
-import { FLIGHT_AIRPORTS, nearestFlightAirport, type FlightAirport } from "./flights";
+import {
+  FLIGHT_AIRPORTS,
+  flightSearchLinks,
+  nearestFlightAirport,
+  type FlightAirport,
+} from "./flights";
 
 const SNAPSHOT_NOTE =
   "Diárias: snapshot Agoda e fontes oficiais, consultados em 10/12/2026. O voo não entra estimado: o preço real da companhia é consultado no bloco Voos de cada destino.";
@@ -3246,9 +3251,11 @@ function NearbyChargingStationsSection({ target }: { target: EvNearbyTarget }) {
 
 // Bloco "Voos" (decisão de Adelci, 24/12/2026): voos oficiais via
 // Duffel, consulta sob demanda no servidor (searchFlights, com cache e
-// teto diário). Nada de preço estimado e nada de agregador: sem chave
-// Duffel configurada, o bloco mostra "voos oficiais em ativação", sem
-// preço nenhum. As datas vivem só dentro do bloco, pré-preenchidas a
+// teto diário). Nada de preço estimado: sem chave Duffel configurada,
+// o bloco mostra "voos oficiais em ativação", sem preço nenhum, e
+// oferece os links interinos de busca preenchida (companhias no site
+// oficial; comparador/agência só referência — aprovado em 25/12/2026).
+// As datas vivem só dentro do bloco, pré-preenchidas a
 // +30 dias com as diárias da pesquisa; o total da pesquisa não muda
 // com elas. A compra é encaminhada ao site oficial da companhia.
 // O mesmo bloco serve ao destino pesquisado (FlightsSection, aeroportos
@@ -3302,7 +3309,7 @@ function FlightsSection({
 // pesquisar um destino. A consulta é a mesma do bloco de cada destino
 // (searchFlights no servidor): enquanto a fonte oficial não liga, a
 // resposta é "voos oficiais em ativação", sem preço nenhum — nunca
-// estimativa, nunca agregador.
+// estimativa; os links interinos de busca preenchida ficam no bloco.
 function HomeFlightsSection({ onClose }: { onClose: () => void }) {
   const airports = [...FLIGHT_AIRPORTS].sort((a, b) => a.city.localeCompare(b.city, "pt-BR"));
   const [fromIata, setFromIata] = useState("FOR");
@@ -3462,8 +3469,36 @@ function FlightsOfficialSearch({
       {data?.status === "ativacao" && (
         <p className="mt-2 text-sm">
           <strong>Voos oficiais em ativação.</strong> Estamos ligando a consulta direta às companhias —
-          em breve o preço real do voo aparece aqui, sem estimativa.
+          em breve apresentaremos aqui as melhores condições, com o preço real consultado na hora,
+          sem estimativa. Enquanto isso, pesquise pelos links abaixo: o preço aparece lá.
         </p>
+      )}
+      {/* Interino aprovado por Adelci (25/12/2026): links de busca
+          preenchida das companhias e de comparador/agência como
+          referência, enquanto a fonte oficial não liga. Nenhum preço
+          no app; compra sempre orientada ao site oficial. */}
+      {data?.status !== "ok" && (
+        <div className="mt-3">
+          <p className="text-sm font-semibold">Pesquisar agora</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {flightSearchLinks(fromAirport.iata, toAirport.iata, depart, ret, people).map((l) => (
+              <a
+                key={l.label}
+                href={l.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold text-[var(--accent-2)] underline-offset-2 hover:border-[var(--accent)] hover:underline"
+              >
+                {l.label} ↗
+              </a>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-[var(--dim)]">
+            Busca já preenchida com a rota, as datas e os passageiros (na GOL, preencha no site
+            dela). Comparador e agência são só referência de preço — para comprar, prefira o site
+            oficial da companhia. Em breve, as melhores condições aparecem aqui no app.
+          </p>
+        </div>
       )}
       {data?.status === "vazio" && (
         <p className="mt-2 text-sm">Nenhum voo encontrado para essas datas. Experimente outras datas.</p>
