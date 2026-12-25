@@ -64,6 +64,69 @@ const ASCENSAO: { titulo: string; texto: string }[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Feriados, pontes e eventos de 2027 (ampliação aprovada em 25/12/2026).
+// Feriados nacionais pela lei federal (Leis 662/1949, 6.802/1980,
+// 14.759/2023 e 9.093/1995); Carnaval e Corpus Christi são ponto facultativo
+// federal — em muitas cidades viram feriado por lei local, e na prática
+// funcionam como feriado prolongado. Datas móveis calculadas da Páscoa de
+// 28/03/2027. Eventos: datas anunciadas pelos organizadores quando já
+// publicadas; as demais vêm marcadas "a confirmar" pela tradição da festa.
+// Nenhum preço: valor de viagem se monta na pesquisa, com a nota explicada.
+// ---------------------------------------------------------------------------
+
+type FeriadoRow = { data: string; nome: string; rende: string; destinos: string };
+
+const FERIADOS_2027: FeriadoRow[] = [
+  { data: "1º jan · sexta", nome: "Confraternização Universal", rende: "3 dias (sex–dom), sem gastar folga", destinos: "Réveillon em Natal (RN), Fortaleza (CE), João Pessoa (PB) e Florianópolis (SC)" },
+  { data: "8–9 fev · seg–ter", nome: "Carnaval (ponto facultativo)", rende: "4 dias (sáb–ter); com a Quarta de Cinzas, a semana quase inteira", destinos: "Salvador (BA), Recife e Olinda (PE), Rio de Janeiro (RJ) — ou o Carnaval de descanso em Touros e São Miguel do Gostoso (RN)" },
+  { data: "26 mar · sexta", nome: "Sexta-feira Santa (Páscoa dia 28)", rende: "3 dias (sex–dom), sem gastar folga", destinos: "Gramado (RS), Ouro Preto (MG), Pirenópolis (GO) e o litoral do Nordeste" },
+  { data: "21 abr · quarta", nome: "Tiradentes", rende: "Ponte dos dois lados: 5 dias (sáb–qua ou qua–dom) com 2 folgas", destinos: "Ouro Preto (MG), Brasília (DF), Bonito (MS) e Foz do Iguaçu (PR)" },
+  { data: "1º mai · sábado", nome: "Dia do Trabalho", rende: "Cai no sábado — não rende ponte em 2027", destinos: "Fim de semana comum: destinos de carro perto de casa" },
+  { data: "27 mai · quinta", nome: "Corpus Christi (ponto facultativo)", rende: "4 dias (qui–dom) com 1 folga na sexta", destinos: "Porto de Galinhas (PE), Maragogi (AL), Jericoacoara (CE) e Balneário Camboriú (SC)" },
+  { data: "7 set · terça", nome: "Independência", rende: "4 dias (sáb–ter) com 1 folga na segunda", destinos: "Natal (RN), Maceió (AL), Porto Seguro (BA) e Ubatuba (SP)" },
+  { data: "12 out · terça", nome: "Nossa Senhora Aparecida", rende: "4 dias (sáb–ter) com 1 folga na segunda", destinos: "Aparecida (SP) na festa da padroeira; Belém (PA) no Círio de Nazaré; Cabo Frio (RJ)" },
+  { data: "2 nov · terça", nome: "Finados", rende: "4 dias (sáb–ter) com 1 folga na segunda", destinos: "João Pessoa (PB), Recife (PE), Curitiba (PR) e Belo Horizonte (MG)" },
+  { data: "15 nov · segunda", nome: "Proclamação da República", rende: "3 dias (sáb–seg), sem gastar folga", destinos: "Fortaleza (CE), Salvador (BA), São Paulo (SP) e Florianópolis (SC)" },
+  { data: "20 nov · sábado", nome: "Consciência Negra", rende: "Cai no sábado — não rende ponte em 2027", destinos: "Fim de semana comum: destinos de carro perto de casa" },
+  { data: "25 dez · sábado", nome: "Natal", rende: "Cai no sábado; o Réveillon 2027/28 cai na sexta (31/12)", destinos: "Semana de festas: reserve cedo os destinos do topo deste Radar" },
+];
+
+type EventoRow = { quando: string; titulo: string; texto: string };
+
+const EVENTOS_2027: EventoRow[] = [
+  {
+    quando: "5–9 de fevereiro",
+    titulo: "Carnaval — Salvador, Recife/Olinda e Rio de Janeiro",
+    texto: "Os três carnavais de rua mais procurados do país, cada um com a sua cara: trio elétrico em Salvador, frevo e maracatu em Recife e Olinda, blocos e Sapucaí no Rio. Quem quer o feriado sem multidão encontra o contraponto no litoral do Rio Grande do Norte, em Touros e São Miguel do Gostoso.",
+  },
+  {
+    quando: "Junho · São João dia 24 (quinta)",
+    titulo: "Festas juninas — Mossoró (RN), São Luís (MA) e Aracaju (SE)",
+    texto: "Junho inteiro de forró, quadrilha e comida de milho no Nordeste. Mossoró faz o Mossoró Cidade Junina, São Luís celebra o Bumba Meu Boi e Aracaju o Forró Caju. O dia 24 cai numa quinta: com a sexta de folga, são 4 dias de festa. Programação oficial de cada cidade sai mais perto da data.",
+  },
+  {
+    quando: "25–27 de junho",
+    titulo: "Festival de Parintins (AM) — 60 anos",
+    texto: "Três noites de boi-bumbá no Bumbódromo, Caprichoso contra Garantido, na edição de 60 anos do festival. Parintins só se alcança de avião ou barco — a viagem se planeja com meses de antecedência, e Manaus é a porta de entrada natural.",
+  },
+  {
+    quando: "Agosto · a confirmar",
+    titulo: "Festival de Cinema de Gramado (RS)",
+    texto: "O festival de cinema mais tradicional do país ocupa Gramado em agosto, no auge do inverno da serra gaúcha. As datas da edição de 2027 ainda serão anunciadas pela organização; a cidade, por si só, já vale a viagem na estação fria.",
+  },
+  {
+    quando: "9 de outubro (sábado)",
+    titulo: "Círio de Nazaré — Belém (PA)",
+    texto: "Uma das maiores procissões religiosas do Brasil, sempre no segundo sábado de outubro, com a cidade inteira em festa e a gastronomia paraense no centro da mesa. A quadra nazarena movimenta Belém por cerca de duas semanas.",
+  },
+  {
+    quando: "6–24 de outubro",
+    titulo: "Oktoberfest de Blumenau (SC)",
+    texto: "A maior festa alemã das Américas, no Parque Vila Germânica, com datas já anunciadas para 2027. Dá para combinar com o litoral catarinense: Balneário Camboriú e Florianópolis ficam a poucas horas de carro.",
+  },
+];
+
 export function RadarSection({ onClose }: { onClose?: () => void }) {
   return (
     <article className="py-6">
@@ -165,6 +228,59 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="mt-10">
+        <SectionTitle sub="Feriado que cai na terça ou na quinta vira ponte: emendando com o fim de semana, rende 4 dias de viagem gastando 1 dia de folga. Em 2027 são três pontes assim — 7 de setembro, 12 de outubro e 2 de novembro — mais o Corpus Christi de quinta-feira.">
+          Feriados e pontes de 2027
+        </SectionTitle>
+        <div className="overflow-x-auto rounded-[10px] border border-[var(--border)]">
+          <table className="w-full min-w-[560px] text-left text-sm">
+            <thead>
+              <tr className="bg-[var(--surface-2)] text-[var(--dim)]">
+                <th className="px-3 py-2 font-medium">Data</th>
+                <th className="px-3 py-2 font-medium">Feriado</th>
+                <th className="px-3 py-2 font-medium">Quanto rende</th>
+                <th className="px-3 py-2 font-medium">Destinos que combinam</th>
+              </tr>
+            </thead>
+            <tbody>
+              {FERIADOS_2027.map((f) => (
+                <tr key={f.nome} className="border-t border-[var(--border)] align-top">
+                  <td className="px-3 py-2 font-semibold text-[var(--accent-2)]">{f.data}</td>
+                  <td className="px-3 py-2 font-medium">{f.nome}</td>
+                  <td className="px-3 py-2">{f.rende}</td>
+                  <td className="px-3 py-2 text-[var(--dim)]">{f.destinos}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-xs text-[var(--dim)]">
+          Feriados nacionais pela lei federal; Carnaval e Corpus Christi são ponto facultativo federal e, em muitas
+          cidades, feriado por lei local — confira o calendário da sua cidade antes de fechar a viagem. Junho, julho
+          e agosto de 2027 não têm feriado nacional: são os meses das festas juninas, das férias escolares e dos
+          festivais abaixo.
+        </p>
+      </div>
+
+      <div className="mt-10">
+        <SectionTitle sub="As festas que movem o Brasil em 2027 — para montar a viagem em volta da data, não o contrário.">
+          Eventos e festas de 2027
+        </SectionTitle>
+        <div className="space-y-4">
+          {EVENTOS_2027.map((e) => (
+            <div key={e.titulo} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent-2)]">{e.quando}</p>
+              <p className="mt-1 font-semibold text-[var(--text)]">{e.titulo}</p>
+              <p className="mt-1 text-sm leading-relaxed text-[var(--text)]">{e.texto}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-[var(--dim)]">
+          Datas anunciadas pelos organizadores quando já publicadas; as marcadas “a confirmar” seguem a tradição de
+          cada festa e serão atualizadas neste Radar quando a programação oficial sair.
+        </p>
       </div>
 
       <div className="mt-10">
