@@ -1529,7 +1529,11 @@ export function NavButtons({
   lon?: number | null;
   onGoNow: GoNow;
 }) {
-  const destText = address ? `${destName}, ${address}` : destName;
+  // Nota interna de coleta entre parênteses nunca vai para a rota nem
+  // para os links de mapa (25/12/2026, caso Mi Secreto); o servidor já
+  // limpa o endereço, isto é a segunda trava.
+  const cleanAddress = address?.replace(/\([^()]*\)/g, " ").replace(/\s+/g, " ").replace(/[\s,—-]+$/g, "").trim();
+  const destText = cleanAddress ? `${destName}, ${cleanAddress}` : destName;
   const hasCoords = lat != null && lon != null;
   const googleUrl = hasCoords
     ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`
