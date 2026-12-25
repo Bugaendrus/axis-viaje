@@ -2334,6 +2334,89 @@ function fraseDatas(checkin: string, checkout: string, nights: number, people: n
 
 const NOMINATIM_HEADERS = { "User-Agent": "AXIS-Travel/2.0 (contato: adelci@yahoo.com)" };
 
+// Rota para ficha do catálogo (25/12/2026): destino (ou origem) que é
+// uma casa da nossa base roteia pela COORDENADA da ficha — a gravada, a
+// de ESTAB_COORDS, a do mapa de fallback ou a da ficha-irmã da mesma
+// casa (a pousada pelo restaurante dela) — sem geocodificar o texto do
+// endereço, que pode trazer nota interna de coleta e quebrar no
+// Nominatim (caso Mi Secreto). Casa pelo nome da ficha no começo do
+// texto do cartão ("Pousada Mi Secreto, Ponta do Santo Cristo…"), pelo
+// nome exato ou pelo nome digitado contido no nome da ficha
+// ("Bugaendrus", "Mi Secreto"), incluindo apelidos. Empate ambíguo
+// entre casas distantes não resolve: cai para a geocodificação.
+async function resolveCatalogPlace(
+  db: Db,
+  text: string,
+): Promise<{ lat: number; lon: number; label: string; approx?: boolean } | null> {
+  const q = norm(text);
+  if (q.length < 5) return null;
+  const generic = new Set(["hotel", "pousada", "restaurante", "resort", "praia", "centro"]);
+  if (q.split(" ").every((w) => generic.has(w))) return null;
+  const [hotelRows, estabRows, destRows] = await Promise.all([
+    db.select().from(schema.hotels),
+    db.select().from(schema.establishments),
+    db.select().from(schema.destinations),
+  ]);
+  const estabCoords = (destId: string, name: string, lat: number | null, lon: number | null) =>
+    lat != null && lon != null ? { lat, lon } : (ESTAB_COORDS[`${destId}|${name}`] ?? null);
+  const estabs = estabRows
+    .map((e) => ({ row: e, coords: estabCoords(e.destId, e.name, e.lat, e.lon) }))
+    .filter(
+      (x): x is { row: (typeof estabRows)[number]; coords: { lat: number; lon: number } } =>
+        x.coords !== null,
+    );
+  type Cand = { name: string; coords: { lat: number; lon: number }; score: number; approx: boolean };
+  const destCenter = new Map(destRows.filter((d) => d.lat != null && d.lon != null).map((d) => [d.id, { lat: d.lat!, lon: d.lon! }]));
+  const cands: Cand[] = [];
+  const consider = (
+    name: string,
+    aliases: string | null,
+    coords: { lat: number; lon: number } | null,
+    destId?: string,
+  ) => {
+    // Ficha sem coordenada própria: o centro do destino entra como
+    // ponto aproximado (approx) — a rota tenta geocodificar o texto
+    // limpo antes e só usa o aproximado se a geocodificação falhar,
+    // para a ficha sem coordenada nunca quebrar a rota.
+    const approx = !coords;
+    if (!coords && destId) coords = destCenter.get(destId) ?? null;
+    if (!coords) return;
+    const n = norm(name);
+    let score = -1;
+    if (n === q) score = 100;
+    else if (q.startsWith(`${n} `)) score = 90 + n.length / 100;
+    else if (n.includes(q)) score = 50 + q.length / 100;
+    else if (aliases && norm(aliases).split(" ").includes(q)) score = 40;
+    if (score >= 0) cands.push({ name, coords, score: approx ? score - 30 : score, approx });
+  };
+  for (const h of hotelRows) {
+    let coords: { lat: number; lon: number } | null =
+      h.lat != null && h.lon != null
+        ? { lat: h.lat, lon: h.lon }
+        : (HOTEL_COORDS_FALLBACK[`${h.destId}|${h.name}`] ?? null);
+    if (!coords) {
+      const sibling = estabs.find(
+        (x) => x.row.destId === h.destId && placesNameMatch(h.name, x.row.name),
+      );
+      if (sibling) coords = sibling.coords;
+    }
+    consider(h.name, h.apelidos, coords, h.destId);
+  }
+  for (const { row: e, coords } of estabs) consider(e.name, null, coords, e.destId);
+  for (const e of estabRows) if (!estabCoords(e.destId, e.name, e.lat, e.lon)) consider(e.name, null, null, e.destId);
+  for (const d of destRows) {
+    if (d.lat == null || d.lon == null) continue;
+    const base = d.name.replace(/\s*\([^()]*\)\s*$/, "");
+    consider(base, null, { lat: d.lat, lon: d.lon });
+  }
+  if (cands.length === 0) return null;
+  cands.sort((a, b) => b.score - a.score);
+  const top = cands[0]!;
+  const rival = cands.find((c) => c.score >= top.score - 1 && haversineKm(top.coords, c.coords) > 50);
+  if (rival) return null;
+  return { lat: top.coords.lat, lon: top.coords.lon, label: top.name, approx: top.approx };
+}
+
 async function nominatimSearch(
   query: string,
   near?: { lat: number; lon: number },
@@ -4769,7 +4852,7 @@ function publicTour(t: TourRow) {
     id: t.id,
     destId: t.destId,
     name: t.name,
-    tipo: t.tipo,
+    tipo: cleanPublicText(t.tipo),
     descricao: cleanPublicText(t.descricao),
     preco: t.preco,
     precoExt: t.precoExt,
@@ -4784,7 +4867,7 @@ function publicTour(t: TourRow) {
     email: t.email,
     rExt: t.rExt,
     nAval: t.nAval,
-    fonteNota: t.fonteNota,
+    fonteNota: cleanPublicText(t.fonteNota),
     pq: cleanPublicText(t.pq),
     fonte: t.fonte,
     fonteUrl: t.fonteUrl,
@@ -4838,17 +4921,17 @@ function publicEstab(e: EstabRow, ticketBand: number, menuRows: MenuRow[]) {
     id: e.id,
     destId: e.destId,
     name: e.name,
-    tipo: e.tipo,
+    tipo: cleanPublicText(e.tipo),
     rExt: e.rExt,
     nAval: e.nAval,
-    fonteNota: e.fonteNota,
+    fonteNota: cleanPublicText(e.fonteNota),
     ticket: e.ticket,
     ticketExt: e.ticketExt,
     site: e.site,
     whats: e.whats,
     tel: e.tel,
     email: e.email,
-    endereco: e.endereco,
+    endereco: cleanPublicEndereco(e.endereco),
     lat: e.lat,
     lon: e.lon,
     cardapioFonte: e.cardapioFonte,
@@ -5130,6 +5213,44 @@ const COMMERCIAL_REPLACEMENTS: Array<[string, string]> = [
   ["a Pousada Bugaendrus, o destino-piloto da Axis Viaje", "a Pousada Bugaendrus Paradise"],
 ];
 
+
+// Endereço público (25/12/2026): as fichas guardam no campo endereco a
+// nota interna de coleta entre parênteses ("(nº do endereço não
+// encontrado nesta coleta)", "(ficha Places)", "(Guia de Cidades)") e,
+// às vezes, o endereço divergente depois de "×". Isso é registro interno
+// da coleta: vazava no texto público da ficha e quebrava a
+// geocodificação da rota. Na leitura pública, o endereço sai limpo; o
+// banco e a Área do Proprietário mantêm o texto original.
+function cleanPublicEndereco(endereco: string | null): string | null {
+  if (!endereco) return endereco;
+  let out = endereco.split(" × ")[0] ?? endereco;
+  out = out.replace(/\([^()]*\)/g, " ");
+  out = out.replace(/\s*[—-]\s*diverg[êe]ncia.*$/i, "");
+  out = out.replace(/\s+/g, " ").replace(/\s+,/g, ",").replace(/,{2,}/g, ",");
+  out = out.replace(/[\s,—-]+$/g, "").trim();
+  return out === "" ? null : out;
+}
+
+// Coordenada de hospedagem sem ponto próprio (25/12/2026): a ficha da
+// Pousada Mi Secreto (gos) entrou sem lat/lon; o ponto verificado da
+// mesma propriedade é o do restaurante dela, Mar y Brasa (R. Ponta do
+// Santo Cristo, 51). Sem isto, o cartão mandava a rota geocodificar o
+// texto do endereço — com a nota interna de coleta dentro.
+const HOTEL_COORDS_FALLBACK: Record<string, { lat: number; lon: number }> = {
+  "gos|Pousada Mi Secreto": { lat: -5.119353, lon: -35.620702 },
+};
+
+function hotelCoords(
+  destId: string,
+  name: string,
+  lat: number | null,
+  lon: number | null,
+): { lat: number | null; lon: number | null } {
+  if (lat != null && lon != null) return { lat, lon };
+  const fb = HOTEL_COORDS_FALLBACK[`${destId}|${name}`];
+  return fb ? { lat: fb.lat, lon: fb.lon } : { lat, lon };
+}
+
 function cleanPublicText(text: string | null): string | null {
   if (!text) return text;
   let out = text;
@@ -5139,6 +5260,28 @@ function cleanPublicText(text: string | null): string | null {
   const sentences = out.split(/(?<=\.)\s+/);
   const kept = sentences.filter((sentence) => !/parceir|comiss|caso-piloto|destino-piloto|pousada-piloto/i.test(sentence));
   out = kept.join(" ").trim();
+  // Nota interna de coleta (25/12/2026, auditoria da classe Mi
+  // Secreto/Dr. Wind): trechos de pq/fonteNota/tipo que falam da nossa
+  // coleta — "nesta coleta", "pendência", "sem coordenada",
+  // "revalidar", "contato direto ainda não coletado" — são registro
+  // interno, não texto para o viajante. Remove só o trecho (frase ou
+  // cláusula separada por ";" ou "—") que carrega a nota; o resto da
+  // informação pública fica. Banco e Área do Proprietário intactos.
+  const INTERNAL_NOTE =
+    /nesta coleta|nesta rodada|rodada complementar|pend[êe]ncia|sem coordenada|coordenadas? (n[ãa]o|pendente)|revalidar|n[ãa]o coletad|contato direto (ainda )?n[ãa]o|antes de (qualquer )?(contato|venda|uso)|uso comercial|equipe confirmar|n[ãa]o atribuir|n[ãa]o registrad|pendente de ficha|confirmar antes|^confirmar\.?$|coordenada aproximada|geocodificad/i;
+  out = out
+    .split(/(?<=\.)\s+/)
+    .map((sentence) =>
+      sentence
+        .split(/\s*[;—]\s*/)
+        .filter((clause) => !INTERNAL_NOTE.test(clause))
+        .join("; ")
+        .trim(),
+    )
+    .filter((sentence) => sentence.replace(/[.;—\s]/g, "") !== "")
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
   return out === "" ? null : out;
 }
 
@@ -9460,7 +9603,7 @@ async function internalPlacesHere(
     if (coords) hotels.push({ row: h, coords });
   }
   for (const { row: h, coords } of hotels) {
-    push(h.name, h.destId, h.endereco, coords, "lodging", ["lodging"], h.placesId, true);
+    push(h.name, h.destId, cleanPublicEndereco(h.endereco), coords, "lodging", ["lodging"], h.placesId, true);
   }
   for (const { row: e, coords } of estabs) {
     const represented = hotels.some(
@@ -9470,7 +9613,7 @@ async function internalPlacesHere(
         haversineKm(h.coords, coords) * 1000 <= 30,
     );
     if (represented) continue;
-    push(e.name, e.destId, e.endereco, coords, null, [], e.placesId, false);
+    push(e.name, e.destId, cleanPublicEndereco(e.endereco), coords, null, [], e.placesId, false);
   }
   return out;
 }
@@ -10511,7 +10654,7 @@ async function loadAssistantData(db: Db): Promise<AssistantData> {
       site: h.site,
       reserva: h.reserva,
       email: h.email,
-      endereco: h.endereco,
+      endereco: cleanPublicEndereco(h.endereco),
       apelidos: h.apelidos,
     })),
     estabs: estabRows.map((e) => ({
@@ -10522,7 +10665,7 @@ async function loadAssistantData(db: Db): Promise<AssistantData> {
       tel: e.tel,
       site: e.site,
       email: e.email,
-      endereco: e.endereco,
+      endereco: cleanPublicEndereco(e.endereco),
     })),
     tours: tourRows.map((t) => ({
       id: t.id,
@@ -10951,7 +11094,7 @@ function assistantHouses(data: AssistantData): AssistantHouseHit[] {
       site: h.site,
       reserva: h.reserva,
       email: h.email,
-      endereco: h.endereco,
+      endereco: cleanPublicEndereco(h.endereco),
       operadora: null,
     })),
     ...data.estabs.map((e) => ({
@@ -10963,7 +11106,7 @@ function assistantHouses(data: AssistantData): AssistantHouseHit[] {
       site: e.site,
       reserva: null,
       email: e.email,
-      endereco: e.endereco,
+      endereco: cleanPublicEndereco(e.endereco),
       operadora: null,
     })),
     ...data.tours.map((t) => ({
@@ -11016,7 +11159,7 @@ function matchAssistantHouse(data: AssistantData, t: string): AssistantHouseHit 
           site: h.site,
           reserva: h.reserva,
           email: h.email,
-          endereco: h.endereco,
+          endereco: cleanPublicEndereco(h.endereco),
           operadora: null,
         };
       }
@@ -11162,7 +11305,8 @@ function assistantContactReply(data: AssistantData, hit: AssistantHouseHit | nul
     if (hit.reserva) lines.push(`• Reservas: ${hit.reserva}`);
     if (hit.email) lines.push(`• E-mail: ${hit.email}`);
     if (hit.operadora) lines.push(`• Operadora: ${hit.operadora}`);
-    if (hit.endereco) lines.push(`• Endereço: ${hit.endereco}`);
+    const hitEndereco = cleanPublicEndereco(hit.endereco);
+          if (hitEndereco) lines.push(`• Endereço: ${hitEndereco}`);
     if (lines.length === 1) {
       lines.push(
         "A ficha desta casa não tem telefone, WhatsApp ou site publicado na nossa base — o caminho é a página do destino no site, onde ficam as fichas das casas.",
@@ -11728,8 +11872,8 @@ export const Actions = {
           email: h.email ?? null,
           agoda: h.agoda ?? null,
           endereco: h.endereco ?? null,
-          lat: h.lat ?? null,
-          lon: h.lon ?? null,
+          lat: h.lat ?? HOTEL_COORDS_FALLBACK[`${destId}|${h.nome}`]?.lat ?? null,
+          lon: h.lon ?? HOTEL_COORDS_FALLBACK[`${destId}|${h.nome}`]?.lon ?? null,
           pq: h.pq ?? null,
           mediaJson: SEED.hotelMedia[`${destId}|${h.nome}`]
             ? JSON.stringify(SEED.hotelMedia[`${destId}|${h.nome}`])
@@ -14662,12 +14806,12 @@ export const Actions = {
             id: h.id,
             destId: h.destId,
             name: h.name,
-            tipo: h.tipo,
+            tipo: cleanPublicText(h.tipo),
             diaria: h.diaria,
             diariaExt: h.diariaExt,
             nota: h.nota,
             aval: h.aval,
-            fonteNota: h.fonteNota,
+            fonteNota: cleanPublicText(h.fonteNota),
             site: h.site,
             reserva: h.reserva,
             tel: h.tel,
@@ -14675,9 +14819,9 @@ export const Actions = {
             whatsMsg: h.whatsMsg,
             email: h.email,
             agoda: h.agoda,
-            endereco: h.endereco,
-            lat: h.lat,
-            lon: h.lon,
+            endereco: cleanPublicEndereco(h.endereco),
+            lat: hotelCoords(h.destId, h.name, h.lat, h.lon).lat,
+            lon: hotelCoords(h.destId, h.name, h.lat, h.lon).lon,
             pq: cleanPublicText(h.pq),
             media: parseMedia(h.mediaJson),
             notaAxis: s.notaAxis,
@@ -15258,7 +15402,7 @@ export const Actions = {
         if (!ext) return null;
         const m = ext.trim().match(/^R\$\s*([\d.]+(?:,\d{2})?)\s*(?:\([^)]*\))?$/);
         if (!m) return null;
-        const v = Number(m[1].replace(/\./g, "").replace(",", "."));
+        const v = Number(m[1]!.replace(/\./g, "").replace(",", "."));
         return Number.isFinite(v) && v > 0 ? v : null;
       };
 
@@ -15446,7 +15590,7 @@ export const Actions = {
           tipo: e.tipo,
           rExt: e.rExt,
           nAval: e.nAval,
-          fonteNota: e.fonteNota,
+          fonteNota: cleanPublicText(e.fonteNota),
           ticket: e.ticket,
           ticketExt: e.ticketExt,
           site: e.site,
@@ -16383,7 +16527,7 @@ export const Actions = {
       mapsUrl: z.string(),
       wazeUrl: z.string(),
     }),
-    async handler(_ctx, args) {
+    async handler(ctx, args) {
       let mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(args.originText || "Minha localização")}&destination=${encodeURIComponent(args.destText)}&travelmode=${args.mode}&dir_action=navigate`;
       // Waze deep link (developers.google.com/waze/deeplinks): ll + navigate.
       const wazeFor = (lat: number, lon: number) =>
@@ -16415,7 +16559,8 @@ export const Actions = {
             return fail(
               "Para sair de onde você está, preciso da sua localização: permita o acesso quando o aparelho perguntar. Se preferir não compartilhar, digite o endereço de origem no campo.",
             );
-          const found = await nominatimSearch(args.originText);
+          const catalog = await resolveCatalogPlace(ctx.db<typeof schema>(), args.originText).catch(() => null);
+          const found = (catalog && !catalog.approx ? catalog : null) ?? (await nominatimSearch(cleanPublicEndereco(args.originText) ?? args.originText)) ?? catalog;
           if (!found) return fail(`Não encontrei a origem "${args.originText}". Confira o nome do lugar e tente de novo.`);
           origin = found;
         }
@@ -16427,7 +16572,8 @@ export const Actions = {
           // Proximity bias from the (already resolved) origin: a typed
           // street address is geocoded near where the route starts, not
           // at the global first homonym (15/12/2026 case above).
-          const found = await nominatimSearch(args.destText, origin);
+          const catalog = await resolveCatalogPlace(ctx.db<typeof schema>(), args.destText).catch(() => null);
+          const found = (catalog && !catalog.approx ? catalog : null) ?? (await nominatimSearch(cleanPublicEndereco(args.destText) ?? args.destText, origin)) ?? catalog;
           if (!found) return fail(`Não encontrei o destino "${args.destText}". Confira o nome do lugar e tente de novo.`);
           dest = found;
         }
