@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { probRestanteHoje, sinalDoDia } from "./tempo-sinal";
 
 // ---------------------------------------------------------------------------
 // Área do tempo enxuta (decisão de Adelci, 26/12/2026): Hoje com cor e
@@ -27,15 +28,8 @@ const LOCAIS: LocalTempo[] = [
 
 type DiaPrevisao = { probChuva: number | null; chuvaMm: number | null; tMax: number | null; tMin: number | null };
 
-// Cor + palavra do dia, pela chance de chuva da previsão física:
-// verde janela boa (<30%), amarelo atenção (30–60%), vermelho chuva
-// provável (>60%). Limiares declarados aqui, iguais para todo lugar.
-function sinalDoDia(prob: number | null): { cor: string; palavra: string } | null {
-  if (prob === null) return null;
-  if (prob < 30) return { cor: "#2e9e5b", palavra: "janela boa" };
-  if (prob <= 60) return { cor: "#d9a400", palavra: "atenção" };
-  return { cor: "#c0392b", palavra: "chuva provável" };
-}
+// Cor + palavra do dia: critério único em tempo-sinal.ts (verde até
+// 40%, amarelo 40–65%, vermelho acima de 65%), igual ao painel.
 
 function usePrevisao(local: LocalTempo) {
   const [dias, setDias] = useState<DiaPrevisao[] | null>(null);
@@ -47,6 +41,7 @@ function usePrevisao(local: LocalTempo) {
     const url =
       `https://api.open-meteo.com/v1/forecast?latitude=${local.lat}&longitude=${local.lon}` +
       `&daily=precipitation_probability_max,precipitation_sum,temperature_2m_max,temperature_2m_min` +
+      `&hourly=precipitation_probability` +
       `&timezone=${encodeURIComponent(local.tz)}&forecast_days=2`;
     fetch(url)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -59,7 +54,12 @@ function usePrevisao(local: LocalTempo) {
           tMax: typeof d.temperature_2m_max?.[i] === "number" ? Math.round(d.temperature_2m_max[i]) : null,
           tMin: typeof d.temperature_2m_min?.[i] === "number" ? Math.round(d.temperature_2m_min[i]) : null,
         });
-        setDias([linha(0), linha(1)]);
+        const hoje = linha(0);
+        // Hoje = restante do dia (hora atual do destino para frente);
+        // sem hourly, cai para o máximo do dia.
+        const restante = probRestanteHoje(j?.hourly?.time, j?.hourly?.precipitation_probability, j?.utc_offset_seconds);
+        if (restante !== null) hoje.probChuva = restante;
+        setDias([hoje, linha(1)]);
       })
       .catch(() => vivo && setFalhou(true));
     return () => {
@@ -90,16 +90,23 @@ function CartaoLocal({ local }: { local: LocalTempo }) {
               style={{ backgroundColor: sinal?.cor ?? "var(--dim)" }}
             />
             <span>
-              <strong>Hoje:</strong> {sinal ? sinal.palavra : "sem leitura"}
+              <strong>Hoje:</strong> {sinal ? `${sinal.palavra}${hoje?.probChuva != null ? ` · ${hoje.probChuva}% de chance de chuva no restante do dia` : ""}` : "sem leitura"}
               {hoje?.tMin !== null && hoje?.tMax !== null && hoje ? ` · ${hoje.tMin}–${hoje.tMax} °C` : ""}
             </span>
           </p>
-          <p className="mt-1 text-sm text-[var(--text)]">
+          <p className="mt-1 flex items-center gap-2 text-sm text-[var(--text)]">
+            <span
+              aria-hidden
+              className="inline-block h-3 w-3 shrink-0 rounded-full"
+              style={{ backgroundColor: sinalDoDia(amanha?.probChuva ?? null)?.cor ?? "var(--dim)" }}
+            />
+            <span>
             <strong>Amanhã:</strong>{" "}
             {amanha?.probChuva !== null && amanha
-              ? `${amanha.probChuva}% de chance de chuva (previsão física)`
+              ? `${sinalDoDia(amanha.probChuva)?.palavra ?? ""} · ${amanha.probChuva}% de chance de chuva (previsão física)`
               : "sem leitura"}
             {amanha?.tMin !== null && amanha?.tMax !== null && amanha ? ` · ${amanha.tMin}–${amanha.tMax} °C` : ""}
+            </span>
           </p>
         </>
       )}
