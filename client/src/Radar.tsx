@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { GhostButton, GoldButton, SectionTitle } from "./ui";
+import { CLIMA_SAZONAL } from "./clima-sazonal";
 
 // ---------------------------------------------------------------------------
 // Radar Axis Viaje — página pública de conteúdo da plataforma (#/radar).
@@ -214,7 +215,91 @@ const RADAR_TEMAS: { id: RadarTema; rotulo: string; titulo: string; chamada: str
   },
 ];
 
-export function RadarSection({ onClose }: { onClose?: () => void }) {
+// Observação sazonal de clima no Radar (correção aprovada por Adelci em
+// 26/12/2026): a mesma observação que já aparece na página do destino e
+// no cartão (ClimaObs no App.tsx) também entra na caixa "Clima e maré",
+// como lista dos destinos em que o efeito do mês corrente é relevante
+// (|valor| ≥ 0,2), positivas e negativas. Mesma redação: sempre "tende",
+// mês nomeado, tendência histórica 2015–2025 e a nota não muda — não
+// altera nota, selo, vocação nem pesos. Tocar num destino fecha o Radar
+// e abre a pesquisa já nele (onOpenDestination no App.tsx).
+const MESES_RADAR = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+
+function ClimaSazonalMes({
+  destinations,
+  onOpenDestination,
+}: {
+  destinations?: { id: string; name: string }[];
+  onOpenDestination?: (name: string) => void;
+}) {
+  const mes = new Date().getMonth();
+  const nomeMes = MESES_RADAR[mes];
+  const nomePorId = new Map((destinations ?? []).map((d) => [d.id, d.name]));
+  const relevantes = Object.entries(CLIMA_SAZONAL)
+    .map(([id, serie]) => ({ id, nome: nomePorId.get(id), v: serie[mes] ?? 0 }))
+    .filter((r): r is { id: string; nome: string; v: number } => r.nome !== undefined && Math.abs(r.v) >= 0.2);
+  const somam = relevantes.filter((r) => r.v > 0).sort((a, b) => b.v - a.v || a.nome.localeCompare(b.nome, "pt-BR"));
+  const tiram = relevantes.filter((r) => r.v < 0).sort((a, b) => a.v - b.v || a.nome.localeCompare(b.nome, "pt-BR"));
+  const mag = (v: number) =>
+    Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const bloco = (titulo: string, itens: typeof relevantes) => (
+    <div>
+      <h4 className="text-sm font-semibold text-[var(--accent-2)]">{titulo}</h4>
+      {itens.length === 0 ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">Nenhum destino neste mês.</p>
+      ) : (
+        <ul className="mt-2 grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+          {itens.map((r) => (
+            <li key={r.id} className="flex items-baseline justify-between gap-3 border-b border-[var(--border)] py-1.5 text-sm">
+              {onOpenDestination ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenDestination(r.nome)}
+                  className="text-left font-medium text-[var(--text)] underline decoration-[var(--accent)] decoration-1 underline-offset-4 hover:text-[var(--accent-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  {r.nome}
+                </button>
+              ) : (
+                <span className="font-medium">{r.nome}</span>
+              )}
+              <span className="shrink-0 text-[var(--dim)]">~{mag(r.v)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+  return (
+    <div className="mt-6 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5">
+      <h3 className="font-display text-lg font-semibold text-[var(--text)]">
+        O clima de {nomeMes}, destino a destino
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--text)]">
+        Em {nomeMes}, o clima tende a somar ou tirar da experiência nestes destinos (tendência histórica do mês,
+        2015–2025; a nota não muda). Só aparecem os destinos em que o efeito do mês é relevante — nos demais, o mês
+        praticamente não pesa. Toque num destino para abrir a pesquisa já nele.
+      </p>
+      {(destinations ?? []).length === 0 ? (
+        <p className="mt-3 text-sm text-[var(--dim)]">Carregando os destinos do catálogo…</p>
+      ) : (
+        <div className="mt-4 space-y-5">
+          {bloco(`Tende a somar em ${nomeMes} (${somam.length})`, somam)}
+          {bloco(`Tende a tirar em ${nomeMes} (${tiram.length})`, tiram)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RadarSection({
+  onClose,
+  destinations,
+  onOpenDestination,
+}: {
+  onClose?: () => void;
+  destinations?: { id: string; name: string }[];
+  onOpenDestination?: (name: string) => void;
+}) {
   const [tema, setTema] = useState<RadarTema>("destinos");
   const conteudoRef = useRef<HTMLDivElement>(null);
   const temaAtual = RADAR_TEMAS.find((t) => t.id === tema) ?? RADAR_TEMAS[0]!;
@@ -458,6 +543,8 @@ export function RadarSection({ onClose }: { onClose?: () => void }) {
           Padrões médios de estação, não previsão do tempo: o volume de chuva muda de um ano para outro. Perto da
           viagem, confira a previsão do destino.
         </p>
+
+        <ClimaSazonalMes destinations={destinations} onOpenDestination={onOpenDestination} />
 
         <div className="mt-6 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5">
           <h3 className="font-display text-lg font-semibold text-[var(--text)]">Maré baixa nos parrachos: a regra e as melhores semanas</h3>
