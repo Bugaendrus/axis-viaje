@@ -13101,6 +13101,8 @@ export const Actions = {
         z.object({
           id: z.string(),
           name: z.string(),
+          lat: z.number(),
+          lon: z.number(),
           micro: z.string(),
           img: z.string().nullable(),
           alt: z.string().nullable(),
@@ -13136,6 +13138,8 @@ export const Actions = {
           return {
             id: d.id,
             name: d.nome,
+            lat: d.lat,
+            lon: d.lon,
             micro: d.micro,
             img: d.img,
             alt: d.alt,
