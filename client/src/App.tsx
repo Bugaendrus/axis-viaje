@@ -54,6 +54,7 @@ import { InstallAppSection } from "./pwa";
 import { AssistantFab } from "./Assistant";
 import { OwnerSection } from "./Owner";
 import { RadarSection } from "./Radar";
+import { CLIMA_SAZONAL } from "./clima-sazonal";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantCard, RestaurantsSection, TourCard, ToursSection, type SearchSummary } from "./Modules";
 import { PrintDocumentHost, curadoriaPrintPayload, requestAxisPrint } from "./PrintDoc";
 import { suggestLocalidades } from "./localidades";
@@ -2834,6 +2835,28 @@ function NotesLine({ result, className }: { result: TripResult; className?: stri
   );
 }
 
+
+// Observação sazonal de clima (26/12/2026, decisão de Adelci): a nota NÃO
+// muda — o efeito do mês aparece como observação ao lado dela, só quando
+// |valor| ≥ 0,2, uma casa decimal, sempre "tende" e mês nomeado. É
+// tendência histórica do mês (2015–2025), nunca promessa de um dia.
+// Mês de referência = mês corrente, sem seletor de período.
+const MESES_CLIMA = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+function ClimaObs({ destId, className }: { destId: string; className?: string }) {
+  const serie = CLIMA_SAZONAL[destId];
+  if (!serie) return null;
+  const mes = new Date().getMonth();
+  const v = serie[mes];
+  if (v === undefined || Math.abs(v) < 0.2) return null;
+  const mag = Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return (
+    <p className={className ?? "mt-1 text-xs text-[var(--dim)]"}>
+      Em {MESES_CLIMA[mes]}, o clima tende a {v > 0 ? "somar" : "tirar"} ~{mag} da experiência
+      {" "}(tendência histórica do mês, 2015–2025; a nota não muda).
+    </p>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Sinal de orçamento (13/12/2026): o chip que anda INSEPARÁVEL do selo no
 // modo orçamento. Desde que o orçamento saiu da nota, é ele quem diz se a
@@ -3641,6 +3664,7 @@ function VerdictCard({
           </span>
         </div>
         <NotesLine result={result} className="mt-3 text-sm" />
+        <ClimaObs destId={result.destId} />
         {result.redirect ? (
           <div className="mt-4 rounded-[10px] border border-[var(--warn)] bg-[var(--surface-2)] px-4 py-3 text-sm">
             <p className="mb-1 text-xs font-semibold tracking-wide text-[var(--warn)]">
@@ -3814,6 +3838,7 @@ function DestinationRow({
         <BudgetChip result={result} />
       </div>
       <NotesLine result={result} className="mt-1.5 text-xs" />
+      <ClimaObs destId={result.destId} />
       <div className="mt-2 flex flex-wrap gap-2">
         <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
         <GhostButton onClick={onShowHotels}>Ver hospedagens de {result.name}</GhostButton>
@@ -4066,6 +4091,7 @@ function CityPage({
                 <strong className="font-display text-xl font-bold text-[var(--accent-2)]">{fmtNota10(result.iamx * 10)}</strong>
               </p>
             </div>
+            <ClimaObs destId={result.destId} className="mt-2 text-sm text-[var(--dim)]" />
             <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{NOTES_EXPLAINER}</p>
             {avaliacaoPadrao && result.coVocacao && result.vocacao ? (
               <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
