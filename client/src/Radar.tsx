@@ -331,7 +331,7 @@ function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; n
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Hoje</strong><br/>{sinal(prev.prob[0])}{prev.prob[0] != null ? ` · ${prev.prob[0]}% chuva` : ""}{prev.tmin[0] != null ? ` · ${Math.round(prev.tmin[0])}–${Math.round(prev.tmax[0] ?? 0)} °C` : ""}{kiteHoje ? <><br/>{kiteHoje}{prev.vento[0] != null ? ` (vento até ${Math.round(prev.vento[0])} km/h)` : ""}</> : null}</div>
           <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Amanhã</strong><br/>{sinal(prev.prob[1])}{prev.prob[1] != null ? ` · ${prev.prob[1]}% chuva` : ""}{prev.tmin[1] != null ? ` · ${Math.round(prev.tmin[1])}–${Math.round(prev.tmax[1] ?? 0)} °C` : ""}</div>
-          <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>{MESES_RADAR[mes]}</strong><br/>{Math.abs(v) < 0.2 ? "clima do mês praticamente não pesa" : v > 0 ? `tende a somar ~${mag}` : `tende a tirar ~${mag}`}<br/>Maré: confira a tábua local; nos parrachos do RN, baixa até 0,5 m.</div>
+          <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>{MESES_RADAR[mes]}</strong><br/>{Math.abs(v) < 0.2 ? "clima do mês praticamente não pesa" : v > 0 ? `tende a somar ~${mag}` : `tende a tirar ~${mag}`}</div>
         </div>
       ) : busca.trim() && !escolhido ? (
         <p className="mt-4 text-sm text-[var(--dim)]">Destino não encontrado no catálogo — confira a grafia ou escolha um da lista.</p>
