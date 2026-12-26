@@ -216,7 +216,7 @@ function ClimaSazonalMes({
   destinations,
   onOpenDestination,
 }: {
-  destinations?: { id: string; name: string; lat?: number; lon?: number }[];
+  destinations?: { id: string; name: string; lat?: number; lon?: number; nota?: number | null }[];
   onOpenDestination?: (name: string) => void;
 }) {
   const mes = new Date().getMonth();
@@ -262,7 +262,7 @@ function ClimaSazonalMes({
         O clima de {nomeMes}, destino a destino
       </h3>
       <p className="mt-2 text-sm leading-relaxed text-[var(--text)]">
-        Em {nomeMes}, o clima tende a somar ou tirar da experiência nestes destinos (tendência histórica do mês,
+        Em {nomeMes}, o clima tende a somar ou tirar da Nota do Destino nestes destinos (tendência histórica do mês,
         2015–2025; a nota não muda). Só aparecem os destinos em que o efeito do mês é relevante — nos demais, o mês
         praticamente não pesa. Toque num destino para abrir a pesquisa já nele.
       </p>
@@ -283,7 +283,7 @@ function ClimaSazonalMes({
 // dentro do Radar, a pessoa escolhe o destino e o mês ("quero saber em
 // julho como é que está") e vê a tendência histórica daquele mês. A nota
 // não muda; é observação, sempre "tende", 2015–2025.
-function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; name: string; lat?: number; lon?: number }[] }) {
+function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; name: string; lat?: number; lon?: number; nota?: number | null }[] }) {
   const [busca, setBusca] = useState("");
   const [mes, setMes] = useState(new Date().getMonth());
   const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([a-z]{2}\)/g, "").replace(/z/g, "s").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
@@ -323,7 +323,7 @@ function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; n
       {escolhido && serie ? (
         <p className="mt-4 text-sm leading-relaxed text-[var(--text)]">
           <strong>{escolhido.name} em {MESES_RADAR[mes]}:</strong>{" "}
-          {Math.abs(v) < 0.2 ? "o clima do mês praticamente não pesa na experiência." : v > 0 ? `o clima tende a somar ~${mag} à experiência.` : `o clima tende a tirar ~${mag} da experiência.`}{" "}
+          {escolhido.nota != null ? `Nota do Destino ${escolhido.nota.toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})} · em ${MESES_RADAR[mes]}, pelo clima, tende a render como ${(escolhido.nota+v).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})} (${v>0?"+":"−"}${mag}).` : Math.abs(v) < 0.2 ? "o clima do mês praticamente não pesa." : v > 0 ? `o clima tende a somar ~${mag} à Nota do Destino.` : `o clima tende a tirar ~${mag} da Nota do Destino.`}{" "}
           Tendência histórica do mês (2015–2025); a nota do destino não muda. Meses em que o clima mais ajuda aqui: {melhores.map((m) => MESES_RADAR[m.i]).join(", ")}.
         </p>
       ) : null}
@@ -331,7 +331,7 @@ function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; n
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Hoje</strong><br/>{sinal(prev.prob[0])}{prev.prob[0] != null ? ` · ${prev.prob[0]}% chuva` : ""}{prev.tmin[0] != null ? ` · ${Math.round(prev.tmin[0])}–${Math.round(prev.tmax[0] ?? 0)} °C` : ""}{kiteHoje ? <><br/>{kiteHoje}{prev.vento[0] != null ? ` (vento até ${Math.round(prev.vento[0])} km/h)` : ""}</> : null}</div>
           <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Amanhã</strong><br/>{sinal(prev.prob[1])}{prev.prob[1] != null ? ` · ${prev.prob[1]}% chuva` : ""}{prev.tmin[1] != null ? ` · ${Math.round(prev.tmin[1])}–${Math.round(prev.tmax[1] ?? 0)} °C` : ""}</div>
-          <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>{MESES_RADAR[mes]}</strong><br/>{Math.abs(v) < 0.2 ? "clima do mês praticamente não pesa" : v > 0 ? `tende a somar ~${mag}` : `tende a tirar ~${mag}`}</div>
+          <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>{MESES_RADAR[mes]}</strong><br/>{Math.abs(v) < 0.2 ? "clima do mês praticamente não pesa" : v > 0 ? `tende a somar ~${mag} à Nota do Destino` : `tende a tirar ~${mag} da Nota do Destino`}</div>
         </div>
       ) : busca.trim() && !escolhido ? (
         <p className="mt-4 text-sm text-[var(--dim)]">Destino não encontrado no catálogo — confira a grafia ou escolha um da lista.</p>
@@ -357,7 +357,7 @@ export function RadarSection({
   onOpenDestination,
 }: {
   onClose?: () => void;
-  destinations?: { id: string; name: string; lat?: number; lon?: number }[];
+  destinations?: { id: string; name: string; lat?: number; lon?: number; nota?: number | null }[];
   onOpenDestination?: (name: string) => void;
 }) {
   const [tema, setTema] = useState<RadarTema>("destinos");
