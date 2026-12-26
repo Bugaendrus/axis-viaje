@@ -2905,7 +2905,7 @@ function NotesLine({ result, className }: { result: TripResult; className?: stri
 // tendência histórica do mês (2015–2025), nunca promessa de um dia.
 // Mês de referência = mês corrente, sem seletor de período.
 const MESES_CLIMA = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
-function ClimaObs({ destId, className }: { destId: string; className?: string }) {
+function ClimaObs({ destId, notaDestino, className }: { destId: string; notaDestino?: number | null; className?: string }) {
   const serie = CLIMA_SAZONAL[destId];
   const mes = new Date().getMonth();
   const v = serie?.[mes];
@@ -2925,8 +2925,7 @@ function ClimaObs({ destId, className }: { destId: string; className?: string })
   return (
     <>
       <p className={className ?? "mt-1 text-xs text-[var(--dim)]"}>
-        Em {MESES_CLIMA[mes]}, o clima tende a {v > 0 ? "somar" : "tirar"} ~{mag} da experiência
-        {" "}(tendência histórica do mês, 2015–2025; a nota não muda).
+        {notaDestino != null ? <>Nota do Destino {fmtNota10(notaDestino)} · em {MESES_CLIMA[mes]}, pelo clima, tende a render como {fmtNota10(notaDestino + v)} ({v > 0 ? "+" : "−"}{mag}); a nota não muda (tendência histórica, 2015–2025).</> : <>Em {MESES_CLIMA[mes]}, o clima tende a {v > 0 ? "somar" : "tirar"} ~{mag} da Nota do Destino; a nota não muda (tendência histórica, 2015–2025).</>}
       </p>
       {mostraConvite ? <TempoConviteLinha suave /> : null}
     </>
@@ -3740,7 +3739,7 @@ function VerdictCard({
           </span>
         </div>
         <NotesLine result={result} className="mt-3 text-sm" />
-        <ClimaObs destId={result.destId} />
+        <ClimaObs destId={result.destId} notaDestino={result.notaDestino} />
         {result.redirect ? (
           <div className="mt-4 rounded-[10px] border border-[var(--warn)] bg-[var(--surface-2)] px-4 py-3 text-sm">
             <p className="mb-1 text-xs font-semibold tracking-wide text-[var(--warn)]">
@@ -3914,7 +3913,7 @@ function DestinationRow({
         <BudgetChip result={result} />
       </div>
       <NotesLine result={result} className="mt-1.5 text-xs" />
-      <ClimaObs destId={result.destId} />
+      <ClimaObs destId={result.destId} notaDestino={result.notaDestino} />
       <div className="mt-2 flex flex-wrap gap-2">
         <GoldButton onClick={onOpenCity}>Abrir a página de {result.name}</GoldButton>
         <GhostButton onClick={onShowHotels}>Ver hospedagens de {result.name}</GhostButton>
@@ -4167,7 +4166,7 @@ function CityPage({
                 <strong className="font-display text-xl font-bold text-[var(--accent-2)]">{fmtNota10(result.iamx * 10)}</strong>
               </p>
             </div>
-            <ClimaObs destId={result.destId} className="mt-2 text-sm text-[var(--dim)]" />
+            <ClimaObs destId={result.destId} notaDestino={result.notaDestino} className="mt-2 text-sm text-[var(--dim)]" />
             <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{NOTES_EXPLAINER}</p>
             {avaliacaoPadrao && result.coVocacao && result.vocacao ? (
               <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
