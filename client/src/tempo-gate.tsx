@@ -115,8 +115,8 @@ export function TempoConvite() {
         A área do tempo é livre para quem tem cadastro
       </h3>
       <p className="mt-2 text-sm leading-relaxed text-[var(--text)]">
-        Você já viu esta área uma vez como visitante. Com o cadastro gratuito, ela fica sempre aberta para você: a
-        melhor época de cada região, a maré baixa dos parrachos e o clima de cada destino mês a mês. Criar o
+        Você já viu esta área uma vez como visitante. Com o cadastro gratuito, ela fica sempre aberta para você: o
+        tempo de hoje e de amanhã, o clima de cada destino mês a mês, o kite e a maré dos parrachos. Criar o
         cadastro é gratuito e leva um minuto — e a pesquisa de viagens continua aberta para todo mundo, com ou sem
         cadastro.
       </p>
