@@ -54,6 +54,13 @@ import { InstallAppSection } from "./pwa";
 import { AssistantFab } from "./Assistant";
 import { OwnerSection } from "./Owner";
 import { RadarSection } from "./Radar";
+import {
+  TempoConviteLinha,
+  TempoGateProvider,
+  useEhVisitanteTempo,
+  useReivindicaConvite,
+  useTempoAcesso,
+} from "./tempo-gate";
 import { CLIMA_SAZONAL } from "./clima-sazonal";
 import { ItinerarySection, NearbyRestaurantsSection, RestaurantCard, RestaurantsSection, TourCard, ToursSection, type SearchSummary } from "./Modules";
 import { PrintDocumentHost, curadoriaPrintPayload, requestAxisPrint } from "./PrintDoc";
@@ -216,8 +223,19 @@ export function App() {
     },
   });
 
+  // Área do tempo (26/12/2026): cadastrado livre sempre; visitante vê uma
+  // vez e depois encontra o convite ao cadastro gratuito (tempo-gate.tsx).
+  // Sessão ainda conferindo = null, para não consumir a visita grátis de
+  // quem já é cadastrado nem mostrar convite a ele. O convite leva à seção
+  // de cadastro — fechando o Radar antes, se ele estiver aberto.
+  const tempoCadastrado: boolean | null = client ? true : token && session.isPending ? null : false;
+  const goSignupFromTempo = () => {
+    if (radar) closeRadar();
+    window.setTimeout(() => accountRef.current?.scrollIntoView({ behavior: "smooth" }), 60);
+  };
+
   return (
-    <>
+    <TempoGateProvider cadastrado={tempoCadastrado} onGoSignup={goSignupFromTempo}>
     {/* axis-screen-root: é o que some na impressão do PDF do roteiro —
         o documento limpo (PrintDocumentHost, irmão desta raiz) é o que
         sai no papel/PDF. Sem pedido de impressão, nada muda. */}
@@ -382,7 +400,7 @@ export function App() {
       {!internoAxis && <AssistantFab />}
     </div>
     <PrintDocumentHost />
-    </>
+    </TempoGateProvider>
   );
 }
 
@@ -2889,16 +2907,29 @@ function NotesLine({ result, className }: { result: TripResult; className?: stri
 const MESES_CLIMA = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 function ClimaObs({ destId, className }: { destId: string; className?: string }) {
   const serie = CLIMA_SAZONAL[destId];
-  if (!serie) return null;
   const mes = new Date().getMonth();
-  const v = serie[mes];
-  if (v === undefined || Math.abs(v) < 0.2) return null;
+  const v = serie?.[mes];
+  const relevante = v !== undefined && Math.abs(v) >= 0.2;
+  // Área do tempo (26/12/2026): a observação sazonal entra no mesmo
+  // portão da caixa "Clima e maré" do Radar — cadastrado livre, visitante
+  // vê uma vez e depois encontra o convite ao cadastro gratuito. Só o
+  // primeiro cartão da tela mostra o convite; os demais somem em silêncio
+  // para não repetir o mesmo convite cartão a cartão. A pesquisa e o
+  // resto do cartão não mudam nada.
+  const acesso = useTempoAcesso(relevante);
+  const visitante = useEhVisitanteTempo() === true;
+  const mostraConvite = useReivindicaConvite(relevante && visitante);
+  if (!relevante || acesso === "aguardando") return null;
+  if (acesso === "convite") return mostraConvite ? <TempoConviteLinha /> : null;
   const mag = Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return (
-    <p className={className ?? "mt-1 text-xs text-[var(--dim)]"}>
-      Em {MESES_CLIMA[mes]}, o clima tende a {v > 0 ? "somar" : "tirar"} ~{mag} da experiência
-      {" "}(tendência histórica do mês, 2015–2025; a nota não muda).
-    </p>
+    <>
+      <p className={className ?? "mt-1 text-xs text-[var(--dim)]"}>
+        Em {MESES_CLIMA[mes]}, o clima tende a {v > 0 ? "somar" : "tirar"} ~{mag} da experiência
+        {" "}(tendência histórica do mês, 2015–2025; a nota não muda).
+      </p>
+      {mostraConvite ? <TempoConviteLinha suave /> : null}
+    </>
   );
 }
 
