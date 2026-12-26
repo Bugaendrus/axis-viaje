@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { GhostButton, GoldButton, SectionTitle } from "./ui";
 import { CLIMA_SAZONAL } from "./clima-sazonal";
+import { TempoArea } from "./tempo-area";
 import {
   TempoConvite,
   TempoConviteSuave,
@@ -138,35 +139,14 @@ const EVENTOS_2027: EventoRow[] = [
 
 // ---------------------------------------------------------------------------
 // Clima e maré, voos e estradas, preço honesto (ampliação de 25/12/2026).
-// Clima: padrões médios de estação (chuva/seca/vento), não previsão — o ano
-// varia e a previsão perto da viagem manda. Maré: regra dos parrachos
-// (maré baixa de até 0,5 m, melhor perto da lua cheia e da lua nova) e as
-// melhores semanas do verão 2026/27 pela tábua da DHN/Marinha para o Porto
-// de Natal. Estradas: distâncias rodoviárias aproximadas entre capitais do
+// Clima e maré enxutos (26/12/2026): ver tempo-area.tsx — hoje/amanhã,
+// observação do mês, kite onde faz sentido e próxima baixa dos parrachos. Estradas: distâncias rodoviárias aproximadas entre capitais do
 // Nordeste; eletropostos pelo levantamento ABVE/Tupi de novembro de 2026.
 // Preço honesto: a coleta da Axis Viaje é de dezembro de 2026 e a primeira
 // comparação mês a mês sai na atualização de janeiro de 2027 — até lá,
 // nenhuma queda de diária é afirmada sem duas coletas para comparar.
 // ---------------------------------------------------------------------------
 
-type ClimaRow = { regiao: string; melhor: string; porque: string };
-
-const CLIMA: ClimaRow[] = [
-  { regiao: "Litoral leste do Nordeste (Salvador a Natal)", melhor: "Setembro a março", porque: "Menos chuva e mar mais claro; a época chuvosa concentra-se de abril a julho, quando as piscinas naturais podem ficar menos transparentes." },
-  { regiao: "Litoral norte (Fortaleza, Jericoacoara, Lençóis)", melhor: "Julho a dezembro", porque: "A quadra chuvosa do Ceará vai de fevereiro a maio; depois o tempo firma e o vento aperta — temporada de kitesurfe e windsurfe." },
-  { regiao: "Lençóis Maranhenses (MA)", melhor: "Junho a setembro", porque: "As lagoas entre as dunas enchem com as chuvas do primeiro semestre e começam a baixar no fim de setembro." },
-  { regiao: "Fernando de Noronha (PE)", melhor: "Agosto a janeiro (mergulho)", porque: "Mar calmo e visibilidade excepcional no segundo semestre; de dezembro a março chegam as ondas do surfe no mar de dentro." },
-  { regiao: "Pantanal (MT/MS) e Bonito (MS)", melhor: "Julho a outubro", porque: "Na seca os animais se concentram perto da água e os rios de Bonito ficam mais cristalinos." },
-  { regiao: "Serra Gaúcha (Gramado e Canela, RS)", melhor: "Junho a agosto; dezembro", porque: "O frio do inverno é o atrativo de junho a agosto; em dezembro a cidade vive o Natal Luz, com movimento de alta temporada." },
-  { regiao: "Praias do Sul (SC e PR)", melhor: "Dezembro a março", porque: "É a janela de calor consistente no litoral catarinense e paranaense; fora dela, frentes frias derrubam a temperatura da água e do ar." },
-  { regiao: "Chapada Diamantina (BA) e Jalapão (TO)", melhor: "Abril a outubro", porque: "Estação seca, trilhas e cachoeiras em melhor condição; no verão as chuvas podem fechar acessos de terra." },
-];
-
-const MARE_SEMANAS: { quando: string; detalhe: string }[] = [
-  { quando: "20 a 27 de janeiro de 2027", detalhe: "Melhor dia: 23/01, maré baixa de 0,13 m às 10h51. De 22 a 25/01, a baixa fica em 0,20 m ou menos." },
-  { quando: "18 a 25 de fevereiro de 2027", detalhe: "Melhor dia: 22/02, maré baixa de 0,07 m às 11h12 — a mais seca deste verão. No Carnaval (8–9/02), a baixa de dia fica em torno de 0,33–0,35 m, ainda boa para os parrachos." },
-  { quando: "19 a 26 de março de 2027", detalhe: "Melhores dias: 22 e 23/03, maré baixa de 0,10 m, às 10h08 e às 10h47." },
-];
 
 type EstradaRow = { trecho: string; distancia: string; tempo: string };
 
@@ -205,8 +185,8 @@ const RADAR_TEMAS: { id: RadarTema; rotulo: string; titulo: string; chamada: str
   {
     id: "clima",
     rotulo: "Clima e maré",
-    titulo: "Clima e maré: a melhor época de cada região",
-    chamada: "Estação certa, mar claro e maré baixa nos parrachos",
+    titulo: "Clima e maré",
+    chamada: "Hoje, amanhã, o mês, o kite e a maré dos parrachos",
   },
   {
     id: "voos",
@@ -538,8 +518,8 @@ export function RadarSection({
 
       {tema === "clima" && tempoAcesso === "convite" && (
       <div className="mt-10">
-        <SectionTitle sub="A melhor época de cada região, a maré dos parrachos e o clima de cada destino mês a mês.">
-          Clima e maré: a melhor época de cada região
+        <SectionTitle sub="Hoje, amanhã, o clima do mês, o kite e a maré dos parrachos.">
+          Clima e maré
         </SectionTitle>
         <TempoConvite />
       </div>
@@ -547,66 +527,19 @@ export function RadarSection({
 
       {tema === "clima" && tempoAcesso === "aguardando" && (
       <div className="mt-10">
-        <SectionTitle>Clima e maré: a melhor época de cada região</SectionTitle>
+        <SectionTitle>Clima e maré</SectionTitle>
         <p className="mt-3 text-sm text-[var(--dim)]">Carregando…</p>
       </div>
       )}
 
       {tema === "clima" && tempoAcesso === "livre" && (
       <div className="mt-10">
-        <SectionTitle sub="O Brasil tem dois Nordestes de chuva: no litoral leste chove de abril a julho; no litoral norte, de fevereiro a maio. Quem acerta a estação pega mar claro e piscina natural transparente.">
-          Clima e maré: a melhor época de cada região
+        <SectionTitle sub="Hoje com cor e palavra, amanhã, a observação do mês junto à nota, o kite onde faz sentido e a maré dos parrachos.">
+          Clima e maré
         </SectionTitle>
-        <div className="overflow-x-auto rounded-[10px] border border-[var(--border)]">
-          <table className="w-full min-w-[560px] text-left text-sm">
-            <thead>
-              <tr className="bg-[var(--surface-2)] text-[var(--dim)]">
-                <th className="px-3 py-2 font-medium">Região</th>
-                <th className="px-3 py-2 font-medium">Melhor época</th>
-                <th className="px-3 py-2 font-medium">Por quê</th>
-              </tr>
-            </thead>
-            <tbody>
-              {CLIMA.map((c) => (
-                <tr key={c.regiao} className="border-t border-[var(--border)] align-top">
-                  <td className="px-3 py-2 font-medium">{c.regiao}</td>
-                  <td className="px-3 py-2 font-semibold text-[var(--accent-2)]">{c.melhor}</td>
-                  <td className="px-3 py-2 text-[var(--dim)]">{c.porque}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-3 text-xs text-[var(--dim)]">
-          Padrões médios de estação, não previsão do tempo: o volume de chuva muda de um ano para outro. Perto da
-          viagem, confira a previsão do destino.
-        </p>
+        <TempoArea />
 
         <ClimaSazonalMes destinations={destinations} onOpenDestination={onOpenDestination} />
-
-        <div className="mt-6 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5">
-          <h3 className="font-display text-lg font-semibold text-[var(--text)]">Maré baixa nos parrachos: a regra e as melhores semanas</h3>
-          <p className="mt-2 text-sm leading-relaxed text-[var(--text)]">
-            Piscina natural em alto-mar — os parrachos de Maracajaú, Rio do Fogo (Perobas) e Pirangi, no Rio Grande do
-            Norte, e as galés de Maragogi e Porto de Galinhas — só existe na <strong>maré baixa</strong>. A regra
-            prática: faça o passeio com maré baixa de <strong>até 0,5 m</strong>; abaixo de 0,3 m é excelente. As
-            baixas mais secas vêm perto da <strong>lua cheia e da lua nova</strong>, e o horário de saída do barco
-            muda todo dia, acompanhando a tábua de marés — quem marca a hora é a operadora, não o relógio.
-          </p>
-          <div className="mt-4 space-y-3">
-            {MARE_SEMANAS.map((m) => (
-              <div key={m.quando} className="rounded-[10px] border border-[var(--border)] p-4">
-                <p className="font-semibold text-[var(--accent-2)]">{m.quando}</p>
-                <p className="mt-1 text-sm leading-relaxed text-[var(--text)]">{m.detalhe}</p>
-              </div>
-            ))}
-          </div>
-          <p className="mt-3 text-xs text-[var(--dim)]">
-            Alturas e horários da tábua de marés da Diretoria de Hidrografia e Navegação (DHN), da Marinha do Brasil,
-            para o Porto de Natal — a referência dos parrachos do litoral norte potiguar. Vento forte e ondulação
-            podem mudar a maré real e cancelar a saída: confirme com a operadora na véspera e separe um dia de reserva.
-          </p>
-        </div>
 
         <ClimaConviteSuave />
       </div>
