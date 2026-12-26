@@ -278,6 +278,49 @@ function ClimaSazonalMes({
   );
 }
 
+
+// Pesquisa do tempo por destino e mês (pedido de Adelci, 26/12/2026):
+// dentro do Radar, a pessoa escolhe o destino e o mês ("quero saber em
+// julho como é que está") e vê a tendência histórica daquele mês. A nota
+// não muda; é observação, sempre "tende", 2015–2025.
+function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; name: string }[] }) {
+  const [busca, setBusca] = useState("");
+  const [mes, setMes] = useState(new Date().getMonth());
+  const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  const lista = (destinations ?? []).filter((d) => CLIMA_SAZONAL[d.id]);
+  const escolhido = lista.find((d) => norm(d.name) === norm(busca)) ?? (busca.trim().length >= 3 ? lista.find((d) => norm(d.name).includes(norm(busca))) : undefined);
+  const serie = escolhido ? CLIMA_SAZONAL[escolhido.id] : undefined;
+  const v = serie?.[mes] ?? 0;
+  const mag = Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const melhores = serie ? serie.map((x, i) => ({ x, i })).sort((a, b) => b.x - a.x).slice(0, 3) : [];
+  return (
+    <div className="mb-6 rounded-[10px] border border-[var(--accent)] bg-[var(--surface)] p-5">
+      <h3 className="font-display text-lg font-semibold text-[var(--text)]">Como estará o tempo no seu destino?</h3>
+      <p className="mt-2 text-sm text-[var(--text)]">Escolha o destino e o mês da viagem — por exemplo, julho — e veja a tendência do clima naquele mês.</p>
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="text-sm font-medium text-[var(--text)]">Destino
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} list="tempo-destinos" placeholder="Ex.: Jericoacoara" className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)]" />
+          <datalist id="tempo-destinos">{lista.map((d) => <option key={d.id} value={d.name} />)}</datalist>
+        </label>
+        <label className="text-sm font-medium text-[var(--text)]">Mês da viagem
+          <select value={mes} onChange={(e) => setMes(Number(e.target.value))} className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)]">
+            {MESES_RADAR.map((m, i) => <option key={m} value={i}>{m}</option>)}
+          </select>
+        </label>
+      </div>
+      {escolhido && serie ? (
+        <p className="mt-4 text-sm leading-relaxed text-[var(--text)]">
+          <strong>{escolhido.name} em {MESES_RADAR[mes]}:</strong>{" "}
+          {Math.abs(v) < 0.2 ? "o clima do mês praticamente não pesa na experiência." : v > 0 ? `o clima tende a somar ~${mag} à experiência.` : `o clima tende a tirar ~${mag} da experiência.`}{" "}
+          Tendência histórica do mês (2015–2025); a nota do destino não muda. Meses em que o clima mais ajuda aqui: {melhores.map((m) => MESES_RADAR[m.i]).join(", ")}.
+        </p>
+      ) : busca.trim() ? (
+        <p className="mt-4 text-sm text-[var(--dim)]">Destino não encontrado no catálogo — confira a grafia ou escolha um da lista.</p>
+      ) : null}
+    </div>
+  );
+}
+
 // Convite suave ao fim da caixa "Clima e maré" na visita grátis do
 // visitante (área do tempo, 26/12/2026): o conteúdo veio inteiro antes;
 // o convite só conta que o cadastro gratuito mantém a área sempre aberta.
@@ -537,6 +580,7 @@ export function RadarSection({
         <SectionTitle sub="Hoje com cor e palavra, amanhã, a observação do mês junto à nota, o kite onde faz sentido e a maré dos parrachos.">
           Clima e maré
         </SectionTitle>
+        <PesquisaTempoDestino destinations={destinations} />
         <TempoArea />
 
         <ClimaSazonalMes destinations={destinations} onOpenDestination={onOpenDestination} />
