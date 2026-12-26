@@ -150,6 +150,17 @@ export function App() {
     setRadar(false);
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
   };
+  // Destino tocado na lista de clima sazonal do Radar (26/12/2026):
+  // fecha o Radar e entrega o nome à SearchSection, que carrega o
+  // destino na caixa e pesquisa na hora — o mesmo comportamento do
+  // toque numa sugestão. O pedido é consumido uma única vez (a
+  // SearchSection avisa e o estado limpa), para reabrir/fechar o Radar
+  // depois não repetir a pesquisa.
+  const [radarDestRequest, setRadarDestRequest] = useState<{ name: string; nonce: number } | null>(null);
+  const openDestinationFromRadar = (name: string) => {
+    closeRadar();
+    setRadarDestRequest({ name, nonce: Date.now() });
+  };
   // Entrada "Voos" da tela inicial (aprovada por Adelci, 25/12/2026):
   // o cartão abre a pesquisa de voos oficiais na própria home, sem
   // exigir antes uma pesquisa de destino. A seção nasce fechada para
@@ -215,7 +226,11 @@ export function App() {
       <main className="mx-auto w-full max-w-3xl px-4 pb-28">
         <BrandHero />
         {radar ? (
-          <RadarSection onClose={closeRadar} />
+          <RadarSection
+            onClose={closeRadar}
+            destinations={catalog.data?.destinations}
+            onOpenDestination={openDestinationFromRadar}
+          />
         ) : (
           <>
         {/* Account strip below the brand hero. */}
@@ -333,6 +348,8 @@ export function App() {
           hotelsRef={hotelsRef}
           onGoNow={onGoNow}
           onGoSignup={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}
+          destRequest={radarDestRequest}
+          onDestRequestConsumed={() => setRadarDestRequest(null)}
         />
 
         <NearbyRestaurantsSection
@@ -1013,6 +1030,8 @@ function SearchSection({
   hotelsRef,
   onGoNow,
   onGoSignup,
+  destRequest,
+  onDestRequestConsumed,
 }: {
   client: Client | null;
   token: string | null;
@@ -1023,6 +1042,10 @@ function SearchSection({
   // do roteiro): rola até a seção de cadastro da home — o mesmo
   // mecanismo do botão do topo.
   onGoSignup: () => void;
+  // Destino vindo da lista de clima sazonal do Radar (26/12/2026):
+  // carrega na caixa como pick explícito e pesquisa na hora.
+  destRequest?: { name: string; nonce: number } | null;
+  onDestRequestConsumed?: () => void;
 }) {
   const origins = catalog?.origins ?? [];
   const motivations = catalog?.motivations ?? [];
@@ -1727,6 +1750,9 @@ function SearchSection({
     if (restoreAttemptedRef.current) return;
     if (!catalog || catalog.origins.length === 0) return;
     restoreAttemptedRef.current = true;
+    // Destino vindo do Radar manda nesta montagem: a restauração da
+    // última pesquisa não passa por cima do toque da pessoa.
+    if (destRequest) return;
     if (results !== null) return;
     const saved = loadLastSearch();
     if (!saved) return;
@@ -1774,6 +1800,25 @@ function SearchSection({
     search.mutate(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restorePending]);
+
+  // Destino tocado na lista de clima sazonal do Radar (26/12/2026):
+  // mesmo comportamento do toque numa sugestão — destino na caixa como
+  // pick explícito, vocação dele e pesquisa na hora, sem segundo toque.
+  const destRequestNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!destRequest || destRequestNonceRef.current === destRequest.nonce) return;
+    destRequestNonceRef.current = destRequest.nonce;
+    const name = destRequest.name;
+    setMicroText(name);
+    setPickedDestText(name);
+    setDestMode("destino");
+    setSearchFormOpen(true);
+    const picked = (catalog?.destinations ?? []).find((d) => d.name === name);
+    if (picked?.vocacao) setMotivation(picked.vocacao.id);
+    onDestRequestConsumed?.();
+    search.mutate({ microText: name, pickedText: name });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destRequest]);
 
   const cityResult = cityPage ? (results?.find((r) => r.destId === cityPage.destId) ?? null) : null;
   const openCity = (destId: string, tab: CityTab = "geral") => {
