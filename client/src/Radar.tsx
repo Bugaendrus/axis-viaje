@@ -286,7 +286,7 @@ function ClimaSazonalMes({
 function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; name: string }[] }) {
   const [busca, setBusca] = useState("");
   const [mes, setMes] = useState(new Date().getMonth());
-  const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([a-z]{2}\)/g, "").replace(/z/g, "s").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   const lista = (destinations ?? []).filter((d) => CLIMA_SAZONAL[d.id]);
   const escolhido = lista.find((d) => norm(d.name) === norm(busca)) ?? (busca.trim().length >= 3 ? lista.find((d) => norm(d.name).includes(norm(busca))) : undefined);
   const serie = escolhido ? CLIMA_SAZONAL[escolhido.id] : undefined;
