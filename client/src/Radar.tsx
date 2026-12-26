@@ -1,6 +1,13 @@
 import { useRef, useState } from "react";
 import { GhostButton, GoldButton, SectionTitle } from "./ui";
 import { CLIMA_SAZONAL } from "./clima-sazonal";
+import {
+  TempoConvite,
+  TempoConviteSuave,
+  useEhVisitanteTempo,
+  useReivindicaConvite,
+  useTempoAcesso,
+} from "./tempo-gate";
 
 // ---------------------------------------------------------------------------
 // Radar Axis Viaje — página pública de conteúdo da plataforma (#/radar).
@@ -291,6 +298,17 @@ function ClimaSazonalMes({
   );
 }
 
+// Convite suave ao fim da caixa "Clima e maré" na visita grátis do
+// visitante (área do tempo, 26/12/2026): o conteúdo veio inteiro antes;
+// o convite só conta que o cadastro gratuito mantém a área sempre aberta.
+// Cadastrado não vê convite nenhum. Componente próprio para reivindicar
+// o convite único da abertura só quando a caixa de clima está aberta.
+function ClimaConviteSuave() {
+  const visitante = useEhVisitanteTempo() === true;
+  const mostra = useReivindicaConvite(visitante);
+  return visitante && mostra ? <TempoConviteSuave /> : null;
+}
+
 export function RadarSection({
   onClose,
   destinations,
@@ -301,6 +319,10 @@ export function RadarSection({
   onOpenDestination?: (name: string) => void;
 }) {
   const [tema, setTema] = useState<RadarTema>("destinos");
+  // Área do tempo (26/12/2026): só a caixa "Clima e maré" tem portão —
+  // cadastrado livre, visitante vê uma vez e depois o convite ao cadastro
+  // gratuito. Os demais temas do Radar seguem abertos para todo mundo.
+  const tempoAcesso = useTempoAcesso(tema === "clima");
   const conteudoRef = useRef<HTMLDivElement>(null);
   const temaAtual = RADAR_TEMAS.find((t) => t.id === tema) ?? RADAR_TEMAS[0]!;
 
@@ -514,7 +536,23 @@ export function RadarSection({
 
       )}
 
-      {tema === "clima" && (
+      {tema === "clima" && tempoAcesso === "convite" && (
+      <div className="mt-10">
+        <SectionTitle sub="A melhor época de cada região, a maré dos parrachos e o clima de cada destino mês a mês.">
+          Clima e maré: a melhor época de cada região
+        </SectionTitle>
+        <TempoConvite />
+      </div>
+      )}
+
+      {tema === "clima" && tempoAcesso === "aguardando" && (
+      <div className="mt-10">
+        <SectionTitle>Clima e maré: a melhor época de cada região</SectionTitle>
+        <p className="mt-3 text-sm text-[var(--dim)]">Carregando…</p>
+      </div>
+      )}
+
+      {tema === "clima" && tempoAcesso === "livre" && (
       <div className="mt-10">
         <SectionTitle sub="O Brasil tem dois Nordestes de chuva: no litoral leste chove de abril a julho; no litoral norte, de fevereiro a maio. Quem acerta a estação pega mar claro e piscina natural transparente.">
           Clima e maré: a melhor época de cada região
@@ -569,6 +607,8 @@ export function RadarSection({
             podem mudar a maré real e cancelar a saída: confirme com a operadora na véspera e separe um dia de reserva.
           </p>
         </div>
+
+        <ClimaConviteSuave />
       </div>
 
       )}
