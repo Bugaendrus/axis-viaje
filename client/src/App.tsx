@@ -5003,6 +5003,14 @@ function RouteSection({
   goNowRequest: { text: string; lat: number | null; lon: number | null; nonce: number } | null;
   onAirportPick: (iata: string | null, category: string | null) => void;
 }) {
+  // Seção inteira recolhível (correção pedida por Adelci, 27/12/2026 —
+  // o "Ir agora" era a única área da tela inicial sem como recolher):
+  // nasce FECHADA atrás da barra dourada, igual ao Aeroporto e aos
+  // Restaurantes perto de você; o atalho externo ("Ir agora" de um
+  // cartão) abre a seção, para o toque não cair numa área fechada.
+  // Todo o estado (origem, destino, rota, navegação) mora neste
+  // componente — fechar e reabrir não perde nada.
+  const [sectionOpen, setSectionOpen] = useState(false);
   const [originText, setOriginText] = useState("");
   const [destText, setDestText] = useState("");
   const [destCoords, setDestCoords] = useState<{ lat: number; lon: number } | null>(null);
@@ -5259,6 +5267,8 @@ function RouteSection({
   useEffect(() => {
     if (!goNowRequest || goNowRequest.nonce === goNowNonceRef.current) return;
     goNowNonceRef.current = goNowRequest.nonce;
+    // Atalho externo: abre a seção recolhida antes de preencher.
+    setSectionOpen(true);
     setDestText(goNowRequest.text);
     setDestCoords(
       goNowRequest.lat !== null && goNowRequest.lon !== null
@@ -5570,10 +5580,40 @@ function RouteSection({
 
   return (
     <section className="mb-12">
-      <SectionTitle sub="Navegação do dia a dia, com ou sem viagem: na origem, não precisa digitar o endereço onde você está — escreva “onde eu estou” ou “minha localização”, diga o destino e a rota aparece desenhada no mapa. Depois é só tocar em “Iniciar navegação” e acompanhar aqui dentro do app — ou navegar pelo Google Maps ou pelo Waze, nos botões ao lado da rota.">
-        Ir agora
-      </SectionTitle>
-      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      {/* Barra dourada da seção (mesmo visual do Aeroporto: título +
+          seta + filete dourado + "Fechar ✕" quando aberta), com a
+          linha explicativa visível no estado recolhido. O conteúdo só
+          monta quando a seção abre — o estado mora neste componente,
+          então fechar e reabrir não perde origem, destino nem rota. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setSectionOpen((value) => !value)}
+          aria-expanded={sectionOpen}
+          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+        >
+          <span className="font-display text-2xl font-semibold text-[var(--text)]">
+            Ir agora{sectionOpen ? "" : " — toque para ver"}
+          </span>
+          <ToggleChevron open={sectionOpen} />
+        </button>
+        {sectionOpen && (
+          <GhostButton onClick={() => setSectionOpen(false)} aria-expanded={true}>
+            Fechar ✕
+          </GhostButton>
+        )}
+      </div>
+      {!sectionOpen && (
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Navegação do dia a dia, com ou sem viagem: diga o destino e a rota aparece desenhada no mapa, aqui dentro do app.
+        </p>
+      )}
+      <div className="mt-3 h-px w-16 bg-[var(--accent)]" />
+      {sectionOpen && (
+      <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <p className="mb-4 text-sm text-[var(--dim)]">
+          Na origem, não precisa digitar o endereço onde você está — escreva “onde eu estou” ou “minha localização”, diga o destino e a rota aparece desenhada no mapa. Depois é só tocar em “Iniciar navegação” e acompanhar aqui dentro do app — ou navegar pelo Google Maps ou pelo Waze, nos botões ao lado da rota.
+        </p>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <GoldButton onClick={locate}>Atualizar minha localização</GoldButton>
           <button
@@ -6008,7 +6048,13 @@ function RouteSection({
             </CollapsibleListSection>
           </div>
         )}
+        {/* "Fechar ✕" também no fim (padrão das áreas recolhíveis):
+            quem desceu até o passo a passo recolhe sem voltar ao topo. */}
+        <div className="mt-4 text-center">
+          <GhostButton onClick={() => setSectionOpen(false)}>Fechar ✕</GhostButton>
+        </div>
       </div>
+      )}
     </section>
   );
 }
