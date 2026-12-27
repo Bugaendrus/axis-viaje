@@ -26,7 +26,7 @@ const LOCAIS: LocalTempo[] = [
   { nome: "São Paulo/SP", lat: -23.55, lon: -46.63, tz: "America/Sao_Paulo" },
 ];
 
-type DiaPrevisao = { probChuva: number | null; chuvaMm: number | null; tMax: number | null; tMin: number | null };
+type DiaPrevisao = { probChuva: number | null; chuvaMm: number | null; tMax: number | null; tMin: number | null; restante?: boolean };
 
 // Cor + palavra do dia: critério único em tempo-sinal.ts (verde até
 // 40%, amarelo 40–65%, vermelho acima de 65%), igual ao painel.
@@ -58,7 +58,7 @@ function usePrevisao(local: LocalTempo) {
         // Hoje = restante do dia (hora atual do destino para frente);
         // sem hourly, cai para o máximo do dia.
         const restante = probRestanteHoje(j?.hourly?.time, j?.hourly?.precipitation_probability, j?.utc_offset_seconds);
-        if (restante !== null) hoje.probChuva = restante;
+        if (restante !== null) { hoje.probChuva = restante; hoje.restante = true; }
         setDias([hoje, linha(1)]);
       })
       .catch(() => vivo && setFalhou(true));
@@ -90,7 +90,7 @@ function CartaoLocal({ local }: { local: LocalTempo }) {
               style={{ backgroundColor: sinal?.cor ?? "var(--dim)" }}
             />
             <span>
-              <strong>Hoje:</strong> {sinal ? `${sinal.palavra}${hoje?.probChuva != null ? ` · ${hoje.probChuva}% de chance de chuva no restante do dia` : ""}` : "sem leitura"}
+              <strong>Hoje:</strong> {sinal ? `${sinal.palavra}${hoje?.probChuva != null ? ` · ${hoje.probChuva}% de chance de chuva${hoje?.restante ? " no restante do dia" : " (máximo do dia)"}` : ""}` : "sem leitura"}
               {hoje?.tMin !== null && hoje?.tMax !== null && hoje ? ` · ${hoje.tMin}–${hoje.tMax} °C` : ""}
             </span>
           </p>

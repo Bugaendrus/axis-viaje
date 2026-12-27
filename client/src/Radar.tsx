@@ -294,17 +294,17 @@ function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; n
   const v = serie?.[mes] ?? 0;
   const mag = Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const melhores = serie ? serie.map((x, i) => ({ x, i })).sort((a, b) => b.x - a.x).slice(0, 3) : [];
-  const [prev, setPrev] = useState<{ prob: (number|null)[]; tmin: (number|null)[]; tmax: (number|null)[]; vento: (number|null)[] } | null>(null);
+  const [prev, setPrev] = useState<{ prob: (number|null)[]; restante: boolean; tmin: (number|null)[]; tmax: (number|null)[]; vento: (number|null)[] } | null>(null);
   useEffect(() => {
     if (!escolhido?.lat || !escolhido?.lon) { setPrev(null); return; }
     let vivo = true;
     fetch(`https://api.open-meteo.com/v1/forecast?latitude=${escolhido.lat}&longitude=${escolhido.lon}&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min,wind_speed_10m_max&hourly=precipitation_probability&timezone=auto&forecast_days=2`)
       .then((r) => r.ok ? r.json() : Promise.reject())
-      .then((j) => { if (!vivo) return; const prob = [...j.daily.precipitation_probability_max]; const restante = probRestanteHoje(j.hourly?.time, j.hourly?.precipitation_probability, j.utc_offset_seconds); if (restante !== null) prob[0] = restante; setPrev({ prob, tmin: j.daily.temperature_2m_min, tmax: j.daily.temperature_2m_max, vento: j.daily.wind_speed_10m_max }); })
+      .then((j) => { if (!vivo) return; const prob = [...j.daily.precipitation_probability_max]; const restante = probRestanteHoje(j.hourly?.time, j.hourly?.precipitation_probability, j.utc_offset_seconds); if (restante !== null) prob[0] = restante; setPrev({ prob, restante: restante !== null, tmin: j.daily.temperature_2m_min, tmax: j.daily.temperature_2m_max, vento: j.daily.wind_speed_10m_max }); })
       .catch(() => vivo && setPrev(null));
     return () => { vivo = false; };
   }, [escolhido?.id]);
-  const sinal = (p: number | null | undefined) => sinalDoDia(p)?.palavra ?? "sem leitura";
+  const sinal = (p: number | null | undefined) => { const sd = sinalDoDia(p); return sd ? (<span className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: sd.cor }} />{sd.palavra}</span>) : "sem leitura"; };
   const kiteHoje = prev?.vento?.[0] != null ? (prev.vento[0] >= 22 && prev.vento[0] <= 42 ? "bom para kite hoje" : "kite fraco hoje") : null;
   return (
     <div className="mb-6 rounded-[10px] border border-[var(--accent)] bg-[var(--surface)] p-5">
@@ -330,7 +330,7 @@ function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; n
       ) : null}
       {escolhido && prev ? (
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Hoje</strong><br/>{sinal(prev.prob[0])}{prev.prob[0] != null ? ` · ${prev.prob[0]}% chuva no restante do dia` : ""}{prev.tmin[0] != null ? ` · ${Math.round(prev.tmin[0])}–${Math.round(prev.tmax[0] ?? 0)} °C` : ""}{kiteHoje ? <><br/>{kiteHoje}{prev.vento[0] != null ? ` (vento até ${Math.round(prev.vento[0])} km/h)` : ""}</> : null}</div>
+          <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Hoje</strong><br/>{sinal(prev.prob[0])}{prev.prob[0] != null ? ` · ${prev.prob[0]}% chuva${prev.restante ? " no restante do dia" : " (máximo do dia)"}` : ""}{prev.tmin[0] != null ? ` · ${Math.round(prev.tmin[0])}–${Math.round(prev.tmax[0] ?? 0)} °C` : ""}{kiteHoje ? <><br/>{kiteHoje}{prev.vento[0] != null ? ` (vento até ${Math.round(prev.vento[0])} km/h)` : ""}</> : null}</div>
           <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Amanhã</strong><br/>{sinal(prev.prob[1])}{prev.prob[1] != null ? ` · ${prev.prob[1]}% chuva` : ""}{prev.tmin[1] != null ? ` · ${Math.round(prev.tmin[1])}–${Math.round(prev.tmax[1] ?? 0)} °C` : ""}</div>
           <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>{MESES_RADAR[mes]}</strong><br/>{Math.abs(v) < 0.2 ? "clima do mês praticamente não pesa" : v > 0 ? `tende a somar ~${mag} à Nota do Destino` : `tende a tirar ~${mag} da Nota do Destino`}</div>
         </div>
