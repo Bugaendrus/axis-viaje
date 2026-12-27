@@ -3,6 +3,7 @@ import { GhostButton, GoldButton, SectionTitle } from "./ui";
 import { CLIMA_SAZONAL } from "./clima-sazonal";
 import { TempoArea } from "./tempo-area";
 import { probRestanteHoje, sinalDoDia } from "./tempo-sinal";
+import { aguaKite } from "./kite-agua";
 import {
   TempoConvite,
   TempoConviteSuave,
@@ -305,7 +306,11 @@ function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; n
     return () => { vivo = false; };
   }, [escolhido?.id]);
   const sinal = (p: number | null | undefined) => { const sd = sinalDoDia(p); return sd ? (<span className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: sd.cor }} />{sd.palavra}</span>) : "sem leitura"; };
-  const kiteHoje = prev?.vento?.[0] != null ? (prev.vento[0] >= 22 && prev.vento[0] <= 42 ? "bom para kite hoje" : "kite fraco hoje") : null;
+  // Kite sem água não se indica (Adelci, 27/12/2026): pela triagem do
+  // AXIS Tempo, destino "só vento" mostra o número esmaecido com o
+  // destaque de que não se aplica, sem veredito de tempo bom para kite.
+  const agua = aguaKite(escolhido?.id);
+  const kiteHoje = prev?.vento?.[0] != null && agua !== "sem-agua" && agua !== "desconhecida" ? (prev.vento[0] >= 22 && prev.vento[0] <= 42 ? "bom para kite hoje" : "kite fraco hoje") : null;
   return (
     <div className="mb-6 rounded-[10px] border border-[var(--accent)] bg-[var(--surface)] p-5">
       <h3 className="font-display text-lg font-semibold text-[var(--text)]">Como estará o tempo no seu destino?</h3>
@@ -330,7 +335,7 @@ function PesquisaTempoDestino({ destinations }: { destinations?: { id: string; n
       ) : null}
       {escolhido && prev ? (
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Hoje</strong><br/>{sinal(prev.prob[0])}{prev.prob[0] != null ? ` · ${prev.prob[0]}% chuva${prev.restante ? " no restante do dia" : " (máximo do dia)"}` : ""}{prev.tmin[0] != null ? ` · ${Math.round(prev.tmin[0])}–${Math.round(prev.tmax[0] ?? 0)} °C` : ""}{kiteHoje ? <><br/>{kiteHoje}{prev.vento[0] != null ? ` (vento até ${Math.round(prev.vento[0])} km/h)` : ""}</> : null}</div>
+          <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Hoje</strong><br/>{sinal(prev.prob[0])}{prev.prob[0] != null ? ` · ${prev.prob[0]}% chuva${prev.restante ? " no restante do dia" : " (máximo do dia)"}` : ""}{prev.tmin[0] != null ? ` · ${Math.round(prev.tmin[0])}–${Math.round(prev.tmax[0] ?? 0)} °C` : ""}{kiteHoje ? <><br/>{kiteHoje}{prev.vento[0] != null ? ` (vento até ${Math.round(prev.vento[0])} km/h)` : ""}{agua === "conferir" ? " — conferir água no local" : ""}</> : prev.vento[0] != null ? <><br/><span className="opacity-50">kite: vento até {Math.round(prev.vento[0])} km/h</span><br/><strong>não se aplica aqui — sem praia/lagoa conhecida; número lê só o vento</strong></> : null}</div>
           <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>Amanhã</strong><br/>{sinal(prev.prob[1])}{prev.prob[1] != null ? ` · ${prev.prob[1]}% chuva` : ""}{prev.tmin[1] != null ? ` · ${Math.round(prev.tmin[1])}–${Math.round(prev.tmax[1] ?? 0)} °C` : ""}</div>
           <div className="rounded-[8px] border border-[var(--border)] p-3 text-sm"><strong>{MESES_RADAR[mes]}</strong><br/>{Math.abs(v) < 0.2 ? "clima do mês praticamente não pesa" : v > 0 ? `tende a somar ~${mag} à Nota do Destino` : `tende a tirar ~${mag} da Nota do Destino`}</div>
         </div>
