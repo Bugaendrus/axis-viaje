@@ -4566,8 +4566,8 @@ async function applyJacareMargemMediaV1(db: Db): Promise<{ done: boolean; filled
 // Ficha do Flat Bugaendrus Ponta Negra (Natal/RN), aprovada por Adelci
 // em 28/12/2026: apartamento de 60 m², 2 quartos, centro de Ponta
 // Negra, perfil @bugaendruspn, WhatsApp (84) 99457-1001 (o mesmo da
-// Bugaendrus Paradise), preço sob consulta e nota em coleta — nenhum
-// número inventado. A ficha e as fotos reais dele estão em
+// Bugaendrus Paradise) e preço sob consulta — nenhum número
+// inventado. A ficha e as fotos reais dele estão em
 // seed-flat-bugaendrus-pn.ts (+ assets do cliente). INSERT-only com
 // dedupe por (destino, nome normalizado); guardado pelo marcador
 // "flat_bugaendrus_pn_v1". Roda nos dois ramos de init, depois do
@@ -4598,6 +4598,42 @@ async function backfillFlatBugaendrusPnV1(db: Db): Promise<{ done: boolean; hote
   }
   await setSetting(db, FLAT_BUGAENDRUS_PN_KEY, `${new Date().toISOString()}|h:${inserted}`);
   return { done: true, hotels: inserted };
+}
+
+// Nota AXIS do Flat Bugaendrus Ponta Negra (28/12/2026): Adelci
+// confirmou que o flat é a unidade 402 e aprovou publicar a Nota
+// AXIS 8,1 — Booking 9,5/10 em 21 avaliações (via espelho do anúncio
+// Bugaendrus Suites Ponta Negra), suave-50 e fator de parceria 1,05
+// = 8,13, exibida 8,1. A ficha já existe no banco vivo com nota em
+// coleta e o backfill acima é INSERT-only, então esta passagem
+// UPDATE-only grava nota/aval/fonteNota na linha existente, sem
+// tocar em fotos, contato ou qualquer outro campo. Guardada pelo
+// marcador "flat_bugaendrus_pn_nota_v1"; roda nos dois ramos de init,
+// logo depois do backfill da ficha.
+const FLAT_BUGAENDRUS_PN_NOTA_KEY = "flat_bugaendrus_pn_nota_v1";
+
+async function applyFlatBugaendrusPnNotaV1(db: Db): Promise<{ done: boolean; updated: number }> {
+  const marker = await getSetting(db, FLAT_BUGAENDRUS_PN_NOTA_KEY);
+  if (marker) return { done: false, updated: 0 };
+  const destId = FLAT_BUGAENDRUS_PN_DEST_ID;
+  const rows = await db
+    .select()
+    .from(schema.hotels)
+    .where(and(eq(schema.hotels.destId, destId), eq(schema.hotels.name, FLAT_BUGAENDRUS_PN_HOTEL.nome)));
+  let updated = 0;
+  for (const row of rows) {
+    await db
+      .update(schema.hotels)
+      .set({
+        nota: FLAT_BUGAENDRUS_PN_HOTEL.nota,
+        aval: FLAT_BUGAENDRUS_PN_HOTEL.aval,
+        fonteNota: FLAT_BUGAENDRUS_PN_HOTEL.fonteNota,
+      })
+      .where(eq(schema.hotels.id, row.id));
+    updated += 1;
+  }
+  await setSetting(db, FLAT_BUGAENDRUS_PN_NOTA_KEY, `${new Date().toISOString()}|u:${updated}`);
+  return { done: true, updated };
 }
 
 // Backfill de horários de funcionamento (coleta de 14/12/2026, aprovada
@@ -11766,6 +11802,10 @@ export const Actions = {
         // Ficha do Flat Bugaendrus Ponta Negra (28/12/2026, aprovada
         // por Adelci): INSERT-only, marcador flat_bugaendrus_pn_v1.
         await backfillFlatBugaendrusPnV1(db);
+        // Nota AXIS 8,1 do flat (28/12/2026, unidade 402 confirmada
+        // por Adelci): UPDATE-only de nota/aval/fonteNota, marcador
+        // flat_bugaendrus_pn_nota_v1.
+        await applyFlatBugaendrusPnNotaV1(db);
         // Horários de funcionamento coletados (14/12/2026): preenche
         // horarioTxt/abreAlmoco/abreJantar das fichas de Touros e
         // Buenos Aires onde ainda estão NULL. Fill-only, guardado
@@ -12064,6 +12104,9 @@ export const Actions = {
       // Same Flat Bugaendrus Ponta Negra backfill as the existing-db
       // branch (28/12/2026): INSERT-only, dedupe by name.
       await backfillFlatBugaendrusPnV1(db);
+      // Same Nota AXIS 8,1 update as the existing-db branch
+      // (28/12/2026): UPDATE-only, own marker.
+      await applyFlatBugaendrusPnNotaV1(db);
       // Same opening-hours backfill as the existing-db branch
       // (14/12/2026): on a fresh seed the rows just inserted already
       // carry the collected hours, so this only records its marker.
@@ -13746,6 +13789,20 @@ export const Actions = {
             if (tc.length === 0) return;
             const nameTokens = queryTokens(`${name} ${apelidos ?? ""}`).filter((t) => !generics.has(t));
             if (nameTokens.length === 0) return;
+            // Palavras do nome PRÓPRIO, sem apelidos: apelido é caminho
+            // de chegada, não palavra restante. Contá-lo penalizava a
+            // ficha com apelidos ricos — o Flat Bugaendrus Ponta Negra
+            // (apelidos "bugaendrus ponta negra flat bugaendruspn")
+            // ficava com 4 palavras "restantes" na busca genérica
+            // "Ponta Negra", contra 1 da Pousada Recanto de Ponta
+            // Negra, e o desempate por parceria nem era alcançado: a
+            // casa em foco continuava sendo a concorrente mesmo com a
+            // ênfase aprovada por Adelci em 28/12/2026. Com a conta só
+            // no nome próprio, flat e Recanto empatam em 1 restante e
+            // a parceira abre como primeira alternativa.
+            const ownNameTokens = [
+              ...new Set(queryTokens(name).filter((t) => !generics.has(t))),
+            ];
             // Every typed content word is a word of the name itself.
             // Ponto/espaço não separam nome (24/12/2026): "drwind" casa
             // com "Dr. Wind" (palavra digitada = junção de palavras
@@ -13799,7 +13856,7 @@ export const Actions = {
             // nome inteiro (todas as palavras de conteúdo, 2+): a
             // régua estrita de sempre continua valendo para o resto.
             if (extraTyped > 0 && !(matchedName.size >= 2 && matchedName.size >= nameTokens.length)) return;
-            const unmatched = nameTokens.length - matchedName.size;
+            const unmatched = ownNameTokens.filter((t) => !matchedName.has(t)).length;
             // Distinctiveness: a lone short typed word only names the
             // ficha when it is the ficha's whole content name.
             if (!tc.some((t) => t.length >= 4) && unmatched > 0) return;
