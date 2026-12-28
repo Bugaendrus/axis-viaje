@@ -22,6 +22,10 @@ import lencoisImg from "./assets/lencois.jpg";
 import rioImg from "./assets/rio.jpg";
 import chapadaImg from "./assets/chapada.jpg";
 import manausImg from "./assets/manaus.jpg";
+import flatBugaendrusPnSalaImg from "./assets/flat-bugaendrus-pn-sala.jpg";
+import flatBugaendrusPnVistaImg from "./assets/flat-bugaendrus-pn-vista.jpg";
+import flatBugaendrusPnQuarto1Img from "./assets/flat-bugaendrus-pn-quarto1.jpg";
+import flatBugaendrusPnQuarto2Img from "./assets/flat-bugaendrus-pn-quarto2.jpg";
 
 // Official Axis Viaje logomark (chosen by the owner): golden compass with a
 // route arc, rising sun and waves on dark navy, AXIS VIAJE in golden serif.
@@ -343,6 +347,10 @@ import parrachosMaracajauImg from "./assets/tours/parrachos-maracajau.jpg";
 
 export const IMAGES: Record<string, string> = {
   "hero.jpg": heroImg,
+  "flat-bugaendrus-pn-sala.jpg": flatBugaendrusPnSalaImg,
+  "flat-bugaendrus-pn-vista.jpg": flatBugaendrusPnVistaImg,
+  "flat-bugaendrus-pn-quarto1.jpg": flatBugaendrusPnQuarto1Img,
+  "flat-bugaendrus-pn-quarto2.jpg": flatBugaendrusPnQuarto2Img,
   "jpa-tambau.jpg": jpaTambauImg,
   "jpa-orla.jpg": jpaOrlaImg,
   "recife.jpg": recifeImg,
