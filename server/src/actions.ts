@@ -4636,6 +4636,91 @@ async function applyFlatBugaendrusPnNotaV1(db: Db): Promise<{ done: boolean; upd
   return { done: true, updated };
 }
 
+// Reparo v2 da ficha do Flat Bugaendrus Ponta Negra (28/12/2026): a
+// ficha subiu e a busca "Ponta Negra" já põe o flat primeiro/em foco,
+// mas a ficha pública seguiu "Em coleta", sem Nota do Mercado, sem
+// @bugaendruspn visível, e a busca "Bugaendrus" só mostrava Touros.
+// Causa compatível com a ordem dos uploads (Railway faz deploy a cada
+// commit): a passagem v1 acima lê nota/aval/fonteNota do seed
+// importado — num deploy intermediário em que o actions.ts já tinha a
+// v1 mas o seed-flat-bugaendrus-pn.ts ainda era a versão "nota em
+// coleta", ela gravou null e consumiu o marcador; o seed corrigido
+// que subiu depois não roda de novo (boot ignora seed com catálogo
+// presente e os loaders são INSERT-only). Os nomes de campo estão
+// certos no schema (hotels.nota/aval/fonte_nota — não existe
+// notaMercado/avaliacoesMercado na tabela; esses são nomes da
+// resposta pública). Esta v2, guardada pelo marcador
+// "flat_bugaendrus_pn_nota_v2", grava os valores LITERAIS aprovados
+// por Adelci na linha existente, sem depender do seed: Booking
+// 9,5/10 em 21 avaliações (Nota do Mercado 9,5; Nota AXIS 8,1 pela
+// suave-50 × fator de parceria 1,05), parceiro=1 (sem a flag a casa
+// some das sugestões de parceiras e perde o fator), apelidos, site
+// do Instagram @bugaendruspn, WhatsApp/telefone da Bugaendrus
+// Paradise, texto público com o @ visível e diária sob consulta
+// (diaria/diariaExt null — convenção da base; o cartão mostra "a
+// confirmar com a casa" e o pq diz "Diária sob consulta"). Também
+// reafirma parceiro=1 na Pousada Bugaendrus (Touros), para a busca
+// "Bugaendrus" sugerir as DUAS casas. Se a linha do flat não existir
+// (banco refeito sem a ficha), insere a ficha completa com a mídia.
+// Roda nos dois ramos de init, logo depois da v1.
+const FLAT_BUGAENDRUS_PN_NOTA_V2_KEY = "flat_bugaendrus_pn_nota_v2";
+
+async function applyFlatBugaendrusPnNotaV2(db: Db): Promise<{ done: boolean; updated: number }> {
+  const marker = await getSetting(db, FLAT_BUGAENDRUS_PN_NOTA_V2_KEY);
+  if (marker) return { done: false, updated: 0 };
+  const destId = FLAT_BUGAENDRUS_PN_DEST_ID;
+  const patch = {
+    tipo: "Flat de temporada · 60 m² · 2 quartos · centro de Ponta Negra, Natal",
+    diaria: null,
+    diariaExt: null,
+    nota: 9.5,
+    aval: 21,
+    fonteNota:
+      "Booking 9,5/10 em 21 avaliações (via espelho do anúncio Bugaendrus Suites Ponta Negra, consulta em 28/12/2026).",
+    voucher: "AXIS-BUGAENDRUS-PN",
+    parceiro: 1,
+    apelidos: "bugaendrus ponta negra flat bugaendruspn",
+    site: "https://instagram.com/bugaendruspn",
+    tel: "(84) 99457-1001",
+    whats: "5584994571001",
+    whatsMsg: "Olá! Vim pela Axis Viaje e quero reservar o Flat Bugaendrus Ponta Negra",
+    endereco: "Centro de Ponta Negra, Natal/RN",
+    pq: "Apartamento de temporada de 60 m² com 2 quartos no centro de Ponta Negra, vista para o Morro do Careca e para o mar, a poucos passos da praia. Reserva direta pelo WhatsApp (84) 99457-1001 ou pelo Instagram @bugaendruspn. Diária sob consulta.",
+  };
+  const rows = await db
+    .select()
+    .from(schema.hotels)
+    .where(and(eq(schema.hotels.destId, destId), eq(schema.hotels.name, "Flat Bugaendrus Ponta Negra")));
+  let updated = 0;
+  if (rows.length === 0) {
+    await db.insert(schema.hotels).values({
+      destId,
+      name: "Flat Bugaendrus Ponta Negra",
+      ...patch,
+      mediaJson: JSON.stringify(FLAT_BUGAENDRUS_PN_MEDIA),
+    });
+    updated = 1;
+  } else {
+    for (const row of rows) {
+      await db.update(schema.hotels).set(patch).where(eq(schema.hotels.id, row.id));
+      updated += 1;
+    }
+  }
+  // As duas casas na busca "Bugaendrus": a sugestão de parceiras exige
+  // parceiro=1 nas duas linhas.
+  const pousadaRows = await db
+    .select()
+    .from(schema.hotels)
+    .where(eq(schema.hotels.name, "Pousada Bugaendrus"));
+  for (const row of pousadaRows) {
+    if (row.parceiro !== 1) {
+      await db.update(schema.hotels).set({ parceiro: 1 }).where(eq(schema.hotels.id, row.id));
+    }
+  }
+  await setSetting(db, FLAT_BUGAENDRUS_PN_NOTA_V2_KEY, `${new Date().toISOString()}|u:${updated}`);
+  return { done: true, updated };
+}
+
 // Backfill de horários de funcionamento (coleta de 14/12/2026, aprovada
 // por Adelci): as fichas de Touros (seed.ts + seed-rn-rest.ts) e de
 // Buenos Aires (seed-bue.ts) ganharam horarioTxt/abreAlmoco/abreJantar,
@@ -11806,6 +11891,12 @@ export const Actions = {
         // por Adelci): UPDATE-only de nota/aval/fonteNota, marcador
         // flat_bugaendrus_pn_nota_v1.
         await applyFlatBugaendrusPnNotaV1(db);
+        // Reparo v2 da ficha do flat (28/12/2026): a v1 pode ter
+        // rodado em deploy intermediário com o seed ainda "em coleta"
+        // e consumido o marcador gravando null — valores literais,
+        // parceiro=1 nas duas casas Bugaendrus, marcador
+        // flat_bugaendrus_pn_nota_v2.
+        await applyFlatBugaendrusPnNotaV2(db);
         // Horários de funcionamento coletados (14/12/2026): preenche
         // horarioTxt/abreAlmoco/abreJantar das fichas de Touros e
         // Buenos Aires onde ainda estão NULL. Fill-only, guardado
@@ -12107,6 +12198,10 @@ export const Actions = {
       // Same Nota AXIS 8,1 update as the existing-db branch
       // (28/12/2026): UPDATE-only, own marker.
       await applyFlatBugaendrusPnNotaV1(db);
+      // Same v2 repair as the existing-db branch (28/12/2026):
+      // literal values, parceiro=1 on both Bugaendrus houses, own
+      // marker flat_bugaendrus_pn_nota_v2.
+      await applyFlatBugaendrusPnNotaV2(db);
       // Same opening-hours backfill as the existing-db branch
       // (14/12/2026): on a fresh seed the rows just inserted already
       // carry the collected hours, so this only records its marker.
