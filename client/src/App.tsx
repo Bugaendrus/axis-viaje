@@ -4718,7 +4718,7 @@ function HotelCard({
         </div>
         <div className="shrink-0 text-right">
           {hotel.notaAxis !== null ? (
-            <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{hotel.notaAxis.toFixed(1)}</p>
+            <p className="font-display text-3xl font-bold text-[var(--accent-2)]">{fmtNota10(hotel.notaAxis)}</p>
           ) : (
             <p className="font-display text-xl font-bold text-[var(--accent-2)]">Em coleta</p>
           )}
@@ -4739,7 +4739,7 @@ function HotelCard({
         </span>
         {hotel.nota !== null && (
           <span className="text-[var(--dim)]">
-            Nota de quem já foi: {hotel.nota.toLocaleString("pt-BR")}/10{hotel.aval !== null ? ` em ${hotel.aval} avaliações` : ""}
+            Nota do Mercado: {fmtNota10(hotel.nota)}/10{hotel.aval !== null ? ` em ${hotel.aval} avaliações` : ""}
             {hotel.fonteNota ? ` (${hotel.fonteNota})` : ""}
           </span>
         )}
