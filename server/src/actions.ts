@@ -51,6 +51,11 @@ import { UY_PENDENCIAS } from "./seed-uy";
 import { BUE_ESTABLISHMENTS, BUE_HOTELS, BUE_MENUS, BUE_PENDENCIAS, BUE_TOURS } from "./seed-bue";
 import { NAT_PASSEIOS_TOURS } from "./seed-nat-passeios";
 import { JPA_JACARE_MARGEM_TOURS } from "./seed-jpa-jacare-margem";
+import {
+  FLAT_BUGAENDRUS_PN_DEST_ID,
+  FLAT_BUGAENDRUS_PN_HOTEL,
+  FLAT_BUGAENDRUS_PN_MEDIA,
+} from "./seed-flat-bugaendrus-pn";
 import { NAT_CEARAMIRIM_TOURS } from "./seed-nat-cearamirim";
 import { FOTOS_ONDA1_ESTAB_MEDIA, FOTOS_ONDA1_HOTEL_MEDIA, FOTOS_ONDA1_TOUR_MEDIA } from "./seed-fotos-onda1";
 import { FOTOS_ONDA2_ESTAB_MEDIA, FOTOS_ONDA2_HOTEL_MEDIA, FOTOS_ONDA2_TOUR_MEDIA } from "./seed-fotos-onda2";
@@ -4556,6 +4561,43 @@ async function applyJacareMargemMediaV1(db: Db): Promise<{ done: boolean; filled
     console.error("Falha no reparo da foto da ficha da margem do Jacaré:", err);
     return { done: false, filled: 0 };
   }
+}
+
+// Ficha do Flat Bugaendrus Ponta Negra (Natal/RN), aprovada por Adelci
+// em 28/12/2026: apartamento de 60 m², 2 quartos, centro de Ponta
+// Negra, perfil @bugaendruspn, WhatsApp (84) 99457-1001 (o mesmo da
+// Bugaendrus Paradise), preço sob consulta e nota em coleta — nenhum
+// número inventado. A ficha e as fotos reais dele estão em
+// seed-flat-bugaendrus-pn.ts (+ assets do cliente). INSERT-only com
+// dedupe por (destino, nome normalizado); guardado pelo marcador
+// "flat_bugaendrus_pn_v1". Roda nos dois ramos de init, depois do
+// seedCatalog, para a ficha entrar também no banco vivo.
+const FLAT_BUGAENDRUS_PN_KEY = "flat_bugaendrus_pn_v1";
+
+async function backfillFlatBugaendrusPnV1(db: Db): Promise<{ done: boolean; hotels: number }> {
+  const marker = await getSetting(db, FLAT_BUGAENDRUS_PN_KEY);
+  if (marker) return { done: false, hotels: 0 };
+  const destId = FLAT_BUGAENDRUS_PN_DEST_ID;
+  const normalizeName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const existing = await db.select().from(schema.hotels).where(eq(schema.hotels.destId, destId));
+  const seen = new Set(existing.map((h) => normalizeName(h.name)));
+  let inserted = 0;
+  if (!seen.has(normalizeName(FLAT_BUGAENDRUS_PN_HOTEL.nome))) {
+    await db.insert(schema.hotels).values({
+      ...seedHotelRow(destId, FLAT_BUGAENDRUS_PN_HOTEL),
+      parceiro: 1,
+      mediaJson: JSON.stringify(FLAT_BUGAENDRUS_PN_MEDIA),
+    });
+    inserted = 1;
+  }
+  await setSetting(db, FLAT_BUGAENDRUS_PN_KEY, `${new Date().toISOString()}|h:${inserted}`);
+  return { done: true, hotels: inserted };
 }
 
 // Backfill de horários de funcionamento (coleta de 14/12/2026, aprovada
@@ -11721,6 +11763,9 @@ export const Actions = {
         // subir). Fill-only — só grava se a ficha estiver sem foto —
         // guardado pelo marcador jacare_margem_media_v1.
         await applyJacareMargemMediaV1(db);
+        // Ficha do Flat Bugaendrus Ponta Negra (28/12/2026, aprovada
+        // por Adelci): INSERT-only, marcador flat_bugaendrus_pn_v1.
+        await backfillFlatBugaendrusPnV1(db);
         // Horários de funcionamento coletados (14/12/2026): preenche
         // horarioTxt/abreAlmoco/abreJantar das fichas de Touros e
         // Buenos Aires onde ainda estão NULL. Fill-only, guardado
@@ -12016,6 +12061,9 @@ export const Actions = {
       // inserts the ficha with its seed photo, so the repair finds
       // media in place and only records its marker.
       await applyJacareMargemMediaV1(db);
+      // Same Flat Bugaendrus Ponta Negra backfill as the existing-db
+      // branch (28/12/2026): INSERT-only, dedupe by name.
+      await backfillFlatBugaendrusPnV1(db);
       // Same opening-hours backfill as the existing-db branch
       // (14/12/2026): on a fresh seed the rows just inserted already
       // carry the collected hours, so this only records its marker.
@@ -14322,8 +14370,32 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      // Ênfase às casas da casa (pedido de Adelci, 28/12/2026):
+      // pesquisando "Ponta Negra" ou "Bugaendrus Ponta Negra", o Flat
+      // Bugaendrus Ponta Negra aparece primeiro; pesquisando
+      // "Bugaendrus", aparecem Bugaendrus Paradise (Touros) e
+      // Bugaendrus Ponta Negra. Só casas parceiras (parceiro=1) cujo
+      // nome/apelidos contêm todas as palavras digitadas entram, na
+      // frente das sugestões de lugar — nenhum concorrente é escondido
+      // das demais buscas.
+      const qTokens = queryTokens(args.query);
+      const partnerRows = (await db.select().from(schema.hotels)).filter(
+        (h) =>
+          h.parceiro === 1 &&
+          qTokens.length > 0 &&
+          qTokens.every((t) => norm(`${h.name} ${h.apelidos ?? ""}`).split(" ").includes(t)),
+      );
+      const destRowsAll = await db.select().from(schema.destinations);
+      const destNameById = new Map(destRowsAll.map((d) => [d.id, d.name]));
+      const houseSuggestions = partnerRows
+        .sort((a, b) => {
+          const exact = (h: typeof a) =>
+            norm(h.name).includes(norm(args.query)) ? 0 : 1;
+          return exact(a) - exact(b) || a.name.localeCompare(b.name, "pt-BR");
+        })
+        .map((h) => ({ label: h.name, detail: destNameById.get(h.destId) ?? null }));
       const key = await getSetting(db, "apikey_google_places");
-      if (!key) return { source: "embutida" as const, suggestions: [] };
+      if (!key) return { source: "embutida" as const, suggestions: houseSuggestions };
       try {
         const url =
           "https://places.googleapis.com/v1/places:autocomplete";
@@ -14343,7 +14415,7 @@ export const Actions = {
           }),
           signal: AbortSignal.timeout(8000),
         });
-        if (!res.ok) return { source: "embutida" as const, suggestions: [] };
+        if (!res.ok) return { source: "embutida" as const, suggestions: houseSuggestions };
         const data = (await res.json()) as {
           suggestions?: { placePrediction?: PlacesPrediction }[];
         };
@@ -14351,9 +14423,9 @@ export const Actions = {
           .map((sg) => placesSuggestion(sg.placePrediction))
           .filter((sg): sg is { label: string; detail: string | null } => sg !== null)
           .slice(0, 8);
-        return { source: "google-places" as const, suggestions };
+        return { source: "google-places" as const, suggestions: [...houseSuggestions, ...suggestions] };
       } catch {
-        return { source: "embutida" as const, suggestions: [] };
+        return { source: "embutida" as const, suggestions: houseSuggestions };
       }
     },
   }),
@@ -14835,8 +14907,16 @@ export const Actions = {
             ressalvas: s.ressalvas,
           };
         })
-        // Houses "em coleta" (notaAxis null) go last (R2).
-        .sort((a, b) => (b.notaAxis ?? -1) - (a.notaAxis ?? -1));
+        // Ênfase à casa parceira (pedido de Adelci, 28/12/2026): a
+        // casa da casa abre a lista do destino (Flat Bugaendrus Ponta
+        // Negra em Natal, Pousada Bugaendrus em Touros); as demais
+        // seguem por Nota AXIS, casas "em coleta" por último (R2).
+        // Nenhum concorrente é escondido.
+        .sort((a, b) => {
+          const pa = rows.find((r) => r.id === a.id)?.parceiro === 1 ? 0 : 1;
+          const pb = rows.find((r) => r.id === b.id)?.parceiro === 1 ? 0 : 1;
+          return pa - pb || (b.notaAxis ?? -1) - (a.notaAxis ?? -1);
+        });
       if (args.pinHotelId !== null) {
         const idx = hotels.findIndex((h) => h.id === args.pinHotelId);
         if (idx > 0) {
