@@ -13713,7 +13713,7 @@ export const Actions = {
       // and a house it singles out is the house the fuzzy flow would
       // still have had to tie-break for.
       type FichaKind = "hotel" | "estab" | "tour";
-      type FichaHit = { kind: FichaKind; id: number; destId: string; name: string; unmatched: number };
+      type FichaHit = { kind: FichaKind; id: number; destId: string; name: string; unmatched: number; parceiro: boolean };
       let fichaMatch: FichaHit | null = null;
       if (!destExactBox && typed.length > 0) {
         const genericsFor = (kind: FichaKind): Set<string> =>
@@ -13737,6 +13737,7 @@ export const Actions = {
             destId: string,
             name: string,
             apelidos?: string | null,
+            parceiro = false,
           ) => {
             const generics = genericsFor(kind);
             const tc = source.filter(
@@ -13802,12 +13803,12 @@ export const Actions = {
             // Distinctiveness: a lone short typed word only names the
             // ficha when it is the ficha's whole content name.
             if (!tc.some((t) => t.length >= 4) && unmatched > 0) return;
-            fichaCandidates.push({ kind, id, destId, name, unmatched });
+            fichaCandidates.push({ kind, id, destId, name, unmatched, parceiro });
           };
-          for (const h of hotelRows) considerFicha("hotel", h.id, h.destId, h.name, h.apelidos);
-          for (const e of estabRows) considerFicha("estab", e.id, e.destId, e.name);
+          for (const h of hotelRows) considerFicha("hotel", h.id, h.destId, h.name, h.apelidos, h.parceiro === 1);
+          for (const e of estabRows) considerFicha("estab", e.id, e.destId, e.name, null, e.parceiro === 1);
           for (const t of tourRows) {
-            if (t.ativo === 1) considerFicha("tour", t.id, t.destId, t.name);
+            if (t.ativo === 1) considerFicha("tour", t.id, t.destId, t.name, null, t.parceiro === 1);
           }
           if (fichaCandidates.length === 0) return null;
           // Kind signal: a kind word typed in the box ("pousada",
@@ -13825,8 +13826,16 @@ export const Actions = {
               ? fichaCandidates.filter((c) => signaled.includes(c.kind))
               : fichaCandidates;
           const kindOrder: Record<FichaKind, number> = { hotel: 0, estab: 1, tour: 2 };
+          // Ênfase da casa parceira (28/12/2026, pedido de Adelci):
+          // empate de nome genérico ("Ponta Negra" casa com várias
+          // fichas de Natal com o mesmo nº de palavras restantes) é
+          // desempatado pela casa parceira como PRIMEIRA alternativa
+          // — ninguém some da lista, a escolha continua do visitante.
           pool.sort(
-            (a, b) => a.unmatched - b.unmatched || kindOrder[a.kind] - kindOrder[b.kind],
+            (a, b) =>
+              a.unmatched - b.unmatched ||
+              Number(b.parceiro) - Number(a.parceiro) ||
+              kindOrder[a.kind] - kindOrder[b.kind],
           );
           const top = pool[0] as FichaHit;
           // A tie at the top across DIFFERENT destinations is ambiguous
@@ -13834,7 +13843,11 @@ export const Actions = {
           // no ficha takes over. Within one destination the fewest
           // unmatched name words win, then house > restaurant > tour.
           const tiedForeign = pool.some(
-            (c) => c !== top && c.unmatched === top.unmatched && c.destId !== top.destId,
+            (c) =>
+              c !== top &&
+              c.unmatched === top.unmatched &&
+              c.parceiro === top.parceiro &&
+              c.destId !== top.destId,
           );
           return tiedForeign ? null : top;
         };
@@ -13878,18 +13891,23 @@ export const Actions = {
         const ranked = hotelRows
           .map((h) => ({ h, score: hotelNameScore(h, q, hotelTokens) }))
           .filter((s) => s.score >= 4)
-          .sort((a, b) => b.score - a.score);
+          .sort((a, b) => b.score - a.score || Number(b.h.parceiro === 1) - Number(a.h.parceiro === 1));
         const top = ranked[0];
         if (top) {
           // A tie at a weak score is ambiguous — don't pin a random house.
-          const weakTie = Boolean(ranked[1] && ranked[1].score === top.score && top.score < 10);
+          const weakTie = Boolean(
+            ranked[1] && ranked[1].score === top.score && top.score < 10 && !(top.h.parceiro === 1 && ranked[1].h.parceiro !== 1),
+          );
           // A tie with a house of ANOTHER destination is ambiguous at ANY
           // score (15/12/2026, "Ceará-Mirim" case): the leftover token
           // "mirim" tied a Praia Grande/SP house (via "Vila Mirim" in its
           // type text) with "Pousada Iá-Mirim" (AM) at 14, and the winner
           // was whoever the database happened to return first.
           const foreignTie = Boolean(
-            ranked[1] && ranked[1].score === top.score && ranked[1].h.destId !== top.h.destId,
+            ranked[1] &&
+              ranked[1].score === top.score &&
+              ranked[1].h.destId !== top.h.destId &&
+              !(top.h.parceiro === 1 && ranked[1].h.parceiro !== 1),
           );
           // The house may only take over the search when the box names the
           // house itself: every typed remainder token must be a word of
