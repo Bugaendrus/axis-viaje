@@ -766,9 +766,35 @@ function WhatsappInboxSection({ token }: { token: string }) {
     queryFn: () => api.ownerWhatsappInbox({ token, limit: 50 }),
   });
   const items = inbox.data?.ok ? inbox.data.items : [];
+  const [openReplyId, setOpenReplyId] = useState<number | null>(null);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [feedback, setFeedback] = useState<Record<number, { ok: boolean; text: string }>>({});
+  const reply = useMutation({
+    mutationFn: (args: { itemId: number; to: string; body: string }) =>
+      api.ownerWhatsappReply({ token, to: args.to, body: args.body }),
+    onSuccess: (data, args) => {
+      if (data.ok) {
+        setFeedback((f) => ({ ...f, [args.itemId]: { ok: true, text: "Resposta enviada." } }));
+        setDrafts((d) => ({ ...d, [args.itemId]: "" }));
+        setOpenReplyId(null);
+        void inbox.refetch();
+      } else {
+        setFeedback((f) => ({
+          ...f,
+          [args.itemId]: { ok: false, text: data.error ?? "Não foi possível enviar a resposta." },
+        }));
+      }
+    },
+    onError: (_err, args) =>
+      setFeedback((f) => ({
+        ...f,
+        [args.itemId]: { ok: false, text: "Não foi possível enviar agora. Confira a conexão e tente de novo." },
+      })),
+  });
 
   const kindLabel: Record<string, string> = {
     message: "Mensagem recebida",
+    outbound: "Resposta enviada",
     status: "Status de entrega",
   };
   const statusLabel: Record<string, string> = {
@@ -787,8 +813,9 @@ function WhatsappInboxSection({ token }: { token: string }) {
         </GhostButton>
       </div>
       <p className="mb-3 text-sm text-[var(--dim)]">
-        Mensagens recebidas no número institucional da Axis Viaje, (84) 99483-3737, pela API oficial — da mais
-        recente para a mais antiga, no horário de Fortaleza. Só leitura: nenhuma resposta sai daqui.
+        Conversas do número institucional da Axis Viaje, (84) 99483-3737, pela API oficial — da mais recente
+        para a mais antiga, no horário de Fortaleza. Toque em Responder para responder direto pelo celular
+        (texto livre dentro da janela de 24 horas da última mensagem do cliente).
       </p>
       {inbox.isLoading && <p className="text-sm text-[var(--dim)]">Carregando as mensagens…</p>}
       {inbox.isError && (
@@ -828,6 +855,42 @@ function WhatsappInboxSection({ token }: { token: string }) {
                 {item.messageType && item.status ? " · " : ""}
                 {item.status ? `Status: ${statusLabel[item.status] ?? item.status}` : ""}
               </p>
+              {(item.kind === "message" || item.kind === "outbound") && item.fromNumber && (
+                <div className="mt-3">
+                  {openReplyId === item.id ? (
+                    <div className="space-y-2">
+                      <textarea
+                        aria-label={`Responder para ${item.contactName ?? item.fromNumber}`}
+                        className={`${inputCls} min-h-24 w-full text-base`}
+                        placeholder="Escreva sua resposta…"
+                        value={drafts[item.id] ?? ""}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [item.id]: e.target.value }))}
+                        autoFocus
+                      />
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <GoldButton
+                          disabled={reply.isPending || !(drafts[item.id] ?? "").trim()}
+                          onClick={() =>
+                            reply.mutate({ itemId: item.id, to: item.fromNumber!, body: (drafts[item.id] ?? "").trim() })
+                          }
+                        >
+                          {reply.isPending ? "Enviando…" : "Enviar resposta"}
+                        </GoldButton>
+                        <GhostButton onClick={() => setOpenReplyId(null)} disabled={reply.isPending}>
+                          Cancelar
+                        </GhostButton>
+                      </div>
+                    </div>
+                  ) : (
+                    <GhostButton onClick={() => setOpenReplyId(item.id)}>Responder</GhostButton>
+                  )}
+                  {feedback[item.id] ? (
+                    <p role="alert" className={`mt-2 text-sm ${feedback[item.id]!.ok ? "text-[var(--accent-2)]" : "text-[var(--bad)]"}`}>
+                      {feedback[item.id]!.text}
+                    </p>
+                  ) : null}
+                </div>
+              )}
             </li>
           ))}
         </ul>
