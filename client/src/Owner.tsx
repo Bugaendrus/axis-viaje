@@ -33,7 +33,21 @@ const REFRESH_TEXT = {
 // public button, link or mention of this area anywhere in the app (owner
 // decision, 12/12/2026). The section mounts already open on the password
 // screen; the password and every server-side protection are unchanged.
-export function OwnerSection({ ownerConfigured, onClose }: { ownerConfigured: boolean; onClose?: () => void }) {
+export function OwnerSection({
+  ownerConfigured,
+  ownerStatusError = false,
+  onRetryOwnerStatus,
+  onClose,
+}: {
+  // null = o servidor ainda não respondeu se a senha existe. Nunca tratar
+  // "não sei ainda" como "não existe": isso mostrava a tela de criar senha
+  // (primeiro acesso) enquanto o catálogo carregava ou se ele falhasse,
+  // mesmo com a senha já criada (defeito visto em 29/12/2026).
+  ownerConfigured: boolean | null;
+  ownerStatusError?: boolean;
+  onRetryOwnerStatus?: () => void;
+  onClose?: () => void;
+}) {
   const [open, setOpen] = useState(true);
   const [token, setToken] = useState<string | null>(() => getOwnerToken());
   const [password, setPassword] = useState("");
@@ -77,7 +91,28 @@ export function OwnerSection({ ownerConfigured, onClose }: { ownerConfigured: bo
         Área do Proprietário
       </SectionTitle>
 
-      {!loggedIn ? (
+      {!loggedIn && ownerConfigured === null ? (
+        <div className="max-w-sm">
+          <p className="text-sm text-[var(--dim)]">
+            {ownerStatusError
+              ? "Não foi possível confirmar o acesso do proprietário agora. A senha existente não foi alterada — tente de novo."
+              : "Confirmando o acesso do proprietário…"}
+          </p>
+          <div className="mt-4 flex gap-2">
+            {ownerStatusError && onRetryOwnerStatus && (
+              <GoldButton onClick={onRetryOwnerStatus}>Tentar de novo</GoldButton>
+            )}
+            <GhostButton
+              onClick={() => {
+                setOpen(false);
+                onClose?.();
+              }}
+            >
+              Fechar
+            </GhostButton>
+          </div>
+        </div>
+      ) : !loggedIn ? (
         <form
           className="max-w-sm"
           onSubmit={(e) => {
