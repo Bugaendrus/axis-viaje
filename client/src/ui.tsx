@@ -83,13 +83,12 @@ export const AXIS_WHATSAPP_DISPLAY = "(84) 99483-3737";
 export const AXIS_WHATSAPP_URL = `https://wa.me/5584994833737?text=${encodeURIComponent("Olá! Vim pela Axis Viaje.")}`;
 export const AXIS_CONTACT_EMAIL = "contato@axis-viaje.com.br";
 export const AXIS_INSTAGRAM_URL = "https://www.instagram.com/axisviaje/";
-// DESVIO TEMPORÁRIO (decisão de Adelci, 24/12/2026): o número institucional
-// saiu do WhatsApp Business para a API oficial e a recepção (webhook) ainda
-// não está ligada — mensagem pelo wa.me cairia sem ninguém ver. Enquanto
-// isso, o contato público da Axis vai por e-mail (e Instagram no rodapé).
-// Para religar o WhatsApp quando a API estiver recebendo, basta trocar
-// AXIS_WHATSAPP_RECEIVING para true: todos os botões voltam ao wa.me.
-export const AXIS_WHATSAPP_RECEIVING = false;
+// RELIGADO (decisão de Adelci, 29/12/2026): a API oficial está enviando e
+// recebendo (webhook provado ida e volta em 29/12/2026, caixa de entrada na
+// Área do Proprietário). O desvio temporário para e-mail/Instagram de
+// 24/12/2026 acabou: o contato público volta ao wa.me do número
+// institucional (84) 99483-3737.
+export const AXIS_WHATSAPP_RECEIVING = true;
 export const AXIS_CONTACT_URL = AXIS_WHATSAPP_RECEIVING
   ? AXIS_WHATSAPP_URL
   : `mailto:${AXIS_CONTACT_EMAIL}?subject=${encodeURIComponent("Olá! Vim pela Axis Viaje")}`;
