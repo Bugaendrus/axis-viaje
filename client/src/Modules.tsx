@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FIELDS } from "./fields";
 import { api } from "./api";
+import { pixelEvent } from "./pixel";
 import {
 CollapsibleListSection,
 Field,
@@ -224,6 +225,8 @@ export function TourCard({
         }
         setError(null);
         if (res.code && res.voucherCode) setRecord({ code: res.code, voucherCode: res.voucherCode });
+        pixelEvent("Contact", { content_name: tour.name, content_category: "passeio" });
+        pixelEvent("Lead", { content_name: tour.name, content_category: "passeio" });
         const message = res.message ?? "";
         let url: string | null = null;
         if (channel === "whatsapp" && tour.whats) url = `https://wa.me/${tour.whats}?text=${encodeURIComponent(message)}`;
@@ -581,6 +584,8 @@ export function RestaurantCard({
         }
         setError(null);
         if (res.code && res.voucherCode) setRecord({ code: res.code, voucherCode: res.voucherCode });
+        pixelEvent("Contact", { content_name: estab.name, content_category: "restaurante" });
+        pixelEvent("Lead", { content_name: estab.name, content_category: "restaurante" });
         const message = res.message ?? "";
         let url: string | null = null;
         if (channel === "whatsapp" && estab.whats) url = `https://wa.me/${estab.whats}?text=${encodeURIComponent(message)}`;
@@ -1653,6 +1658,8 @@ export function ItinerarySection({
           guestWhats: guest?.whats ?? null,
         });
         if (!res.ok) throw new Error(res.error ?? "falha");
+        pixelEvent("Contact", { content_category: "passeio" });
+        pixelEvent("Lead", { content_category: "passeio" });
         setRecordMsg({ ...recordMsg, [item.id]: `Contato registrado: ${res.code} · código ${res.voucherCode}` });
         const url =
           channel === "whatsapp" && item.whats
@@ -1679,6 +1686,8 @@ export function ItinerarySection({
           guestWhats: guest?.whats ?? null,
         });
         if (!res.ok) throw new Error(res.error ?? "falha");
+        pixelEvent("Contact", { content_category: "restaurante" });
+        pixelEvent("Lead", { content_category: "restaurante" });
         setRecordMsg({ ...recordMsg, [item.id]: `Reserva registrada: ${res.code} · código ${res.voucherCode}` });
         const url =
           channel === "whatsapp" && item.whats
@@ -1724,6 +1733,8 @@ export function ItinerarySection({
         guestWhats: guest?.whats ?? null,
       });
       if (!res.ok) throw new Error(res.error ?? "falha");
+      pixelEvent("Contact", { content_name: data.hotel.name, content_category: "hospedagem" });
+      pixelEvent("Lead", { content_name: data.hotel.name, content_category: "hospedagem" });
       setRecordMsg({ ...recordMsg, hotel: `Contato registrado: ${res.code} · código ${res.voucherCode}` });
       const url =
         channel === "whatsapp" && data.hotel.whats
