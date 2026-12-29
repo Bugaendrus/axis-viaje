@@ -4,9 +4,11 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { installBrandIcons } from "./ui";
 import { registerServiceWorker } from "./pwa";
+import { initPixel } from "./pixel";
 
 installBrandIcons();
 registerServiceWorker();
+initPixel();
 import { FailureNotice, showFailureNotice } from "./compat";
 import "./theme.css";
 
