@@ -352,3 +352,76 @@ export const whatsappInbox = pgTable("whatsapp_inbox", {
   rawJson: text("raw_json").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
+
+// Voucher na pesquisa + crédito Axis (decisões de Adelci, 29/12/2026):
+// voucher nasce na pesquisa/ficha (destino ou casa), código único, validade
+// 12 meses, 1 por pessoa/casa/dia. Cashback de 4% em crédito Axis sobre
+// reserva confirmada, SÓ para cliente cadastrado no momento do contato,
+// teto de R$ 900/mês de crédito emitido, saldo visível desde a 1ª reserva
+// e uso liberado na 2ª reserva (após 1 confirmada). O crédito é dívida da
+// Axis: parceria muda quem paga, nunca se o cliente recebe. Ledger em
+// centavos, append-only; confirmação de reserva é manual do proprietário.
+export const vouchers = pgTable("vouchers", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  clientId: integer("client_id"),
+  visitorKey: text("visitor_key"),
+  kind: text("kind", { enum: ["destino", "casa"] }).notNull(),
+  destId: text("dest_id"),
+  destName: text("dest_name"),
+  itemKind: text("item_kind", { enum: ["hospedagem", "restaurante", "passeio"] }),
+  itemId: integer("item_id"),
+  itemName: text("item_name"),
+  origin: text("origin", { enum: ["pesquisa", "ficha", "contato"] }).notNull().default("pesquisa"),
+  status: text("status", {
+    enum: ["gerado", "contato", "reserva_pendente", "confirmado", "recusado", "cancelado"],
+  })
+    .notNull()
+    .default("gerado"),
+  // Garantia de cashback por conta da Axis no nascimento do voucher
+  // (teto do mês ainda aberto). 0 = nasceu após o teto, texto já avisou.
+  cashbackGuaranteed: integer("cashback_guaranteed").notNull().default(1),
+  // Elegibilidade: 1 somente se havia cadastro vinculado no contato.
+  // Reserva sem cadastro não tem direito (decisão 29/12/2026 17:29).
+  cashbackEligible: integer("cashback_eligible").notNull().default(0),
+  dayKey: text("day_key").notNull(),
+  reservationRecordId: integer("reservation_record_id"),
+  claimValueCents: integer("claim_value_cents"),
+  claimCheckout: text("claim_checkout"),
+  claimNote: text("claim_note"),
+  // Comprovação de presença (Adelci, 29/12/2026 17:30): crédito só com
+  // documento que prova que esteve no estabelecimento — comprovante de
+  // Pix/cartão NÃO basta. Tipo conforme a casa: hospedagem fatura/nota da
+  // estadia (nome+datas+valor); restaurante cupom/nota (CNPJ+data+valor);
+  // passeio comprovante da operadora (nome+data). proofRef é a referência
+  // digitada pelo cliente (número/data/valor); a foto vai pelo WhatsApp
+  // da Axis com o código do voucher. Proprietário confere e marca.
+  proofType: text("proof_type", {
+    enum: ["fatura_estadia", "nota_estadia", "cupom_fiscal", "nota_restaurante", "comprovante_operadora"],
+  }),
+  proofRef: text("proof_ref"),
+  proofChecked: integer("proof_checked").notNull().default(0),
+  proofCheckedAt: timestamp("proof_checked_at", { withTimezone: true, mode: "date" }),
+  // Não-acumulação: desconto da casa aplicado (ex.: desconto de cadastro
+  // da Bugaendrus) => maior vantagem vale, crédito NÃO é emitido; o
+  // voucher continua contando como demanda da casa.
+  houseDiscountApplied: integer("house_discount_applied").notNull().default(0),
+  houseDiscountNote: text("house_discount_note"),
+  claimedAt: timestamp("claimed_at", { withTimezone: true, mode: "date" }),
+  contactedAt: timestamp("contacted_at", { withTimezone: true, mode: "date" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+export const creditLedger = pgTable("credit_ledger", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull(),
+  voucherId: integer("voucher_id"),
+  type: text("type", { enum: ["emissao", "uso", "expiracao", "ajuste"] }).notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  reservationValueCents: integer("reservation_value_cents"),
+  availableAt: timestamp("available_at", { withTimezone: true, mode: "date" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
