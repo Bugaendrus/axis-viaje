@@ -387,7 +387,12 @@ export function App() {
         </div>
 
         {internoAxis && (
-          <OwnerSection ownerConfigured={catalog.data?.ownerConfigured ?? false} onClose={closeInternoAxis} />
+          <OwnerSection
+            ownerConfigured={catalog.data?.ownerConfigured ?? null}
+            ownerStatusError={catalog.isError}
+            onRetryOwnerStatus={() => void catalog.refetch()}
+            onClose={closeInternoAxis}
+          />
         )}
           </>
         )}
