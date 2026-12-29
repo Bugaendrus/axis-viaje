@@ -12,8 +12,10 @@ SectionTitle,
 fmtBRL,
 fmtDate,
 fmtDateTime,
+clearOwnerDevice,
 getOwnerToken,
 inputCls,
+isOwnerDevice,
 setOwnerToken,
 type OwnerData,
 } from "./ui";
@@ -52,6 +54,7 @@ export function OwnerSection({
   const [token, setToken] = useState<string | null>(() => getOwnerToken());
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [ownerDevice, setOwnerDevice] = useState<boolean>(() => isOwnerDevice());
   const queryClient = useQueryClient();
 
   const data = useQuery({
@@ -80,6 +83,7 @@ export function OwnerSection({
     setError(null);
     setPassword("");
     setOwnerToken(res.token);
+    setOwnerDevice(true);
     setToken(res.token);
   }
 
@@ -191,7 +195,23 @@ export function OwnerSection({
             >
               Sair da área do proprietário
             </GhostButton>
+            {ownerDevice && (
+              <GhostButton
+                onClick={() => {
+                  clearOwnerDevice();
+                  setOwnerDevice(false);
+                }}
+              >
+                Não abrir direto neste aparelho
+              </GhostButton>
+            )}
           </div>
+          {ownerDevice && (
+            <p className="mb-6 text-xs leading-relaxed text-[var(--dim)]">
+              Neste aparelho, o aplicativo abre direto nesta área. Para voltar a abrir na tela inicial, toque em
+              “Não abrir direto neste aparelho”.
+            </p>
+          )}
           {data.data && <OwnerDashboard token={token} data={data.data} />}
         </div>
       )}
