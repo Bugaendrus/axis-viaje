@@ -32,6 +32,7 @@ HighSeasonReferenceLine,
 WhatsSendButton,
 TICKET_BANDS,
 fmtBRL,
+getVisitorKey,
 inputCls,
 useGuestGate,
 usePlaceHere,
@@ -202,6 +203,7 @@ export function TourCard({
         people: Math.max(1, Number(people) || 1),
         guestName: vars.guest?.name ?? null,
         guestWhats: vars.guest?.whats ?? null,
+        visitorKey: getVisitorKey(),
       }),
     onError: () => setError("Não consegui registrar o contato agora. Ele continua disponível — tente de novo em instantes."),
   });
@@ -557,6 +559,7 @@ export function RestaurantCard({
         people: Math.max(1, Number(people) || 1),
         guestName: vars.guest?.name ?? null,
         guestWhats: vars.guest?.whats ?? null,
+        visitorKey: getVisitorKey(),
       }),
     onError: () => setError("Não consegui registrar a reserva agora. O contato continua disponível — tente de novo em instantes."),
   });
@@ -1656,6 +1659,7 @@ export function ItinerarySection({
           people: peopleNum,
           guestName: guest?.name ?? null,
           guestWhats: guest?.whats ?? null,
+        visitorKey: getVisitorKey(),
         });
         if (!res.ok) throw new Error(res.error ?? "falha");
         pixelEvent("Contact", { content_category: "passeio" });
@@ -1684,6 +1688,7 @@ export function ItinerarySection({
           people: peopleNum,
           guestName: guest?.name ?? null,
           guestWhats: guest?.whats ?? null,
+        visitorKey: getVisitorKey(),
         });
         if (!res.ok) throw new Error(res.error ?? "falha");
         pixelEvent("Contact", { content_category: "restaurante" });
@@ -1731,6 +1736,7 @@ export function ItinerarySection({
         people: data.people,
         guestName: guest?.name ?? null,
         guestWhats: guest?.whats ?? null,
+        visitorKey: getVisitorKey(),
       });
       if (!res.ok) throw new Error(res.error ?? "falha");
       pixelEvent("Contact", { content_name: data.hotel.name, content_category: "hospedagem" });
