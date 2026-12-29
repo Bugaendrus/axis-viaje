@@ -59,6 +59,7 @@ import { AIRPORT_CATEGORIES, AIRPORT_HUBS, airportShortName, airportSiteUrl, mat
 import { InstallAppSection } from "./pwa";
 import { AssistantFab } from "./Assistant";
 import { OwnerSection } from "./Owner";
+import { PartnerSection } from "./Partner";
 import { RadarSection } from "./Radar";
 import {
   TempoConviteLinha,
@@ -177,6 +178,26 @@ export function App() {
     setRadar(false);
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
   };
+  // Área do Parceiro (#/parceiro, 29/12/2026): rota discreta, sem entrada
+  // pública — o link vai direto para a casa parceira, que entra com o
+  // login criado pelo proprietário. Substitui as seções da home entre o
+  // herói e o rodapé, como o Radar; fechar limpa o hash.
+  const [parceiro, setParceiro] = useState<boolean>(
+    () => typeof window !== "undefined" && window.location.hash === "#/parceiro",
+  );
+  useEffect(() => {
+    const onHash = () => {
+      const open = window.location.hash === "#/parceiro";
+      setParceiro(open);
+      if (open) window.scrollTo({ top: 0 });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const closeParceiro = () => {
+    setParceiro(false);
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  };
   // Destino tocado na lista de clima sazonal do Radar (26/12/2026):
   // fecha o Radar e entrega o nome à SearchSection, que carrega o
   // destino na caixa e pesquisa na hora — o mesmo comportamento do
@@ -263,7 +284,9 @@ export function App() {
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main className="mx-auto w-full max-w-3xl px-4 pb-28">
         <BrandHero />
-        {radar ? (
+        {parceiro ? (
+          <PartnerSection onClose={closeParceiro} />
+        ) : radar ? (
           <RadarSection
             onClose={closeRadar}
             destinations={catalog.data?.destinations}
@@ -427,7 +450,7 @@ export function App() {
           fixed gold button in the bottom corner of the whole public app.
           Hidden while the Owner Area is open — the owner has the same chat
           as a test bench inside the panel, next to the audit log. */}
-      {!internoAxis && <AssistantFab />}
+      {!internoAxis && !parceiro && <AssistantFab />}
     </div>
     <PrintDocumentHost />
     </TempoGateProvider>
