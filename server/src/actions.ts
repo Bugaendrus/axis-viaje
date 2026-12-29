@@ -80,6 +80,7 @@ import { ONDA8G_DEST_MEDIA } from "./seed-fotos-onda8g";
 import { FLN_DEST_MEDIA } from "./seed-fotos-fln";
 import { SC_DEST_GALLERIES } from "./seed-fotos-sc";
 import { SC_ESTAB_COORDS, SC_HOTEL_COORDS } from "./seed-coords-sc";
+import { maybePruneWhatsappInbox } from "./whatsapp-retention";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -18584,6 +18585,9 @@ export const Actions = {
         return { ok: false, error: "Acesso restrito ao proprietário.", configured, items: [] };
       }
       const db = ctx.db<typeof schema>();
+      // Retenção (decisão de Adelci, 29/12/2026): caixa com mais de
+      // 12 meses é apagada, exceto cliente cadastrado; throttle diário.
+      await maybePruneWhatsappInbox(db);
       const rows = await db
         .select()
         .from(schema.whatsappInbox)
