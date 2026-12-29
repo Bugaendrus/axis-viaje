@@ -1914,6 +1914,15 @@ export function fmtCents(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+/** Valor digitado em real ("1.234,56", "350,00", "350.00") -> número. Inválido = 0. */
+export function parseMoneyInput(raw: string): number {
+  const t = raw.trim().replace(/\s/g, "");
+  if (!t) return 0;
+  const normalized = t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t;
+  const n = Number(normalized);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export type ResearchVoucher = ApiResponse<typeof api, "generateResearchVoucher">;
 
 export function VoucherCard({ voucher, onGoSignup }: { voucher: ResearchVoucher; onGoSignup?: () => void }) {
@@ -1982,6 +1991,12 @@ export function AxisCreditSection() {
   const [proofRef, setProofRef] = useState("");
   const [houseDiscount, setHouseDiscount] = useState(false);
   const [claimMsg, setClaimMsg] = useState<string | null>(null);
+  // Contestação do valor registrado pela casa parceira (Área do
+  // Parceiro, 29/12/2026): formulário por registro, prazo de 48h.
+  const [contestValueById, setContestValueById] = useState<Record<number, string>>({});
+  const [contestNoteById, setContestNoteById] = useState<Record<number, string>>({});
+  const [contestMsg, setContestMsg] = useState<string | null>(null);
+  const [contestingId, setContestingId] = useState<number | null>(null);
   const d = credit.data?.ok ? credit.data : null;
   const claimable = (d?.vouchers ?? []).filter((v) => v.kind === "casa" && v.cashbackEligible && v.cashbackGuaranteed && v.status !== "confirmado");
   const selectedVoucher = claimable.find((v) => v.code === claimCode) ?? claimable[0];
@@ -2028,6 +2043,31 @@ export function AxisCreditSection() {
       setClaimMsg("Não foi possível registrar agora. Tente de novo.");
     }
   }
+  async function submitContest(recordId: number, code: string) {
+    if (!token) return;
+    setContestMsg(null);
+    setContestingId(recordId);
+    try {
+      const claimed = parseMoneyInput(contestValueById[recordId] ?? "");
+      const res = await api.contestPartnerRecord({
+        token,
+        recordId,
+        code,
+        note: (contestNoteById[recordId] ?? "").trim() || null,
+        claimedValue: claimed > 0 ? claimed : null,
+      });
+      setContestMsg(
+        res.ok
+          ? `Contestação registrada para o voucher ${code}. A Axis Viaje confere com a casa e resolve — o valor e o crédito não mudam sozinhos.`
+          : (res.error ?? "Não foi possível contestar agora."),
+      );
+      if (res.ok) void credit.refetch();
+    } catch {
+      setContestMsg("Não foi possível contestar agora. Tente de novo.");
+    } finally {
+      setContestingId(null);
+    }
+  }
   const caps = d?.claimCapsCents;
   return (
     <div className="mt-4 rounded-[10px] border border-[var(--border)] p-4">
@@ -2058,6 +2098,82 @@ export function AxisCreditSection() {
               Crédito de {d.cashbackPct}% por reserva confirmada, com teto por pedido: até {fmtCents(caps.restaurante)} em
               restaurante, {fmtCents(caps.passeio)} em passeio e {fmtCents(caps.hospedagem)} em hospedagem.
             </p>
+          )}
+          {d.partnerRecords.length > 0 && (
+            <div className="mt-4">
+              <p className="font-display text-base font-semibold text-[var(--text)]">Registros da casa parceira</p>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                Quando você apresenta o voucher, a casa registra o valor pago. Confira: se o valor estiver errado,
+                conteste em até 48h — sem contestação, o registro fica confirmado.
+              </p>
+              <ul className="mt-2 space-y-2">
+                {d.partnerRecords.map((r) => (
+                  <li key={r.id} className="rounded-[10px] border border-[var(--border)] p-3 text-sm">
+                    <p>
+                      <strong className="text-[var(--text)]">{r.code}</strong> — {r.itemName ?? "casa parceira"}
+                      {r.destName ? ` (${r.destName})` : ""} · valor registrado{" "}
+                      <strong className="text-[var(--text)]">{fmtCents(r.valueCents)}</strong> · crédito{" "}
+                      {fmtCents(r.creditCents)} ·{" "}
+                      {r.status === "contestado"
+                        ? "contestado por você"
+                        : r.status === "confirmado"
+                          ? "confirmado"
+                          : "aguardando o prazo de contestação"}
+                      {r.houseDiscountApplied ? " · desconto da casa aplicado (crédito não acumula)" : ""}
+                    </p>
+                    {r.status === "registrado" && (
+                      <>
+                        <p className="mt-1 text-xs text-[var(--dim)]">
+                          Você pode contestar até {new Date(r.contestDeadlineAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}.
+                        </p>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          <Field label="Valor que você pagou (R$)">
+                            <input
+                              className={inputCls}
+                              type="text"
+                              inputMode="decimal"
+                              value={contestValueById[r.id] ?? ""}
+                              onChange={(e) => setContestValueById((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                              placeholder="Ex.: 300,00"
+                            />
+                          </Field>
+                          <Field label="O que houve (opcional)">
+                            <input
+                              className={inputCls}
+                              value={contestNoteById[r.id] ?? ""}
+                              onChange={(e) => setContestNoteById((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                              placeholder="Ex.: paguei no Pix o valor menor"
+                            />
+                          </Field>
+                        </div>
+                        <div className="mt-2">
+                          <GhostButton
+                            onClick={() => void submitContest(r.id, r.code)}
+                            disabled={
+                              contestingId === r.id ||
+                              (parseMoneyInput(contestValueById[r.id] ?? "") <= 0 &&
+                                !(contestNoteById[r.id] ?? "").trim())
+                            }
+                          >
+                            Contestar valor registrado
+                          </GhostButton>
+                        </div>
+                      </>
+                    )}
+                    {r.status === "contestado" && (
+                      <p className="mt-1 text-xs text-[var(--dim)]">
+                        Você contestou
+                        {r.clientClaimedValueCents !== null
+                          ? `: valor informado ${fmtCents(r.clientClaimedValueCents)}`
+                          : ""}
+                        {r.clientContestNote ? ` — “${r.clientContestNote}”` : ""}. A Axis Viaje resolve com a casa.
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {contestMsg && <p className="mt-2 text-sm text-[var(--dim)]">{contestMsg}</p>}
+            </div>
           )}
           {d.vouchers.length > 0 && (
             <ul className="mt-3 space-y-1 text-sm text-[var(--dim)]">
