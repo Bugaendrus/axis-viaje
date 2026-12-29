@@ -6,6 +6,7 @@ import { api, type ApiResponse } from "./api";
 import { pixelEvent } from "./pixel";
 import {
 AXIS_CONTACT_EMAIL, AXIS_WHATSAPP_RECEIVING,
+AxisCreditSection,
 AxisWhatsAppLink,
 BrandFooter,
 BrandHero,
@@ -34,6 +35,9 @@ ToggleChevron,
 TRANSPORTS,
 fmtBRL,
 getClientToken,
+getVisitorKey,
+VoucherCard,
+type ResearchVoucher,
 isHereExpression,
 isOwnerDevice,
 inputCls,
@@ -366,6 +370,11 @@ export function App() {
             sessionExpiresAt={session.data?.sessionExpiresAt ?? null}
             catalog={catalog.data}
             onAuth={(t) => {
+              // Voucher gerado antes do cadastro gruda na conta (29/12/2026).
+              try {
+                const pending = localStorage.getItem("axis_pending_voucher");
+                if (pending) void api.claimVoucher({ token: t, code: pending }).catch(() => undefined);
+              } catch { /* sem armazenamento */ }
               setClientToken(t);
               setToken(t);
             }}
@@ -549,6 +558,7 @@ function AccountSection({
           <p className="mb-4 text-sm text-[var(--dim)]">
             A sua conta fica guardada no servidor: entre de qualquer aparelho com e-mail e senha. A cidade do cadastro é só a origem padrão — em cada pesquisa você pode trocar a origem, inclusive para o exterior.
           </p>
+          <AxisCreditSection />
           {!editing ? (
           <div className="space-y-1.5 text-sm">
             <p><strong>{client.name}</strong></p>
@@ -1126,6 +1136,7 @@ function SearchSection({
   const [evConsumption, setEvConsumption] = useState("15");
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<TripResult[] | null>(null);
+  const [researchVoucher, setResearchVoucher] = useState<ResearchVoucher | null>(null);
   const [bestId, setBestId] = useState<string | null>(null);
   const [microNote, setMicroNote] = useState<string | null>(null);
   const [selectedDest, setSelectedDest] = useState<string | null>(null);
@@ -1542,6 +1553,17 @@ function SearchSection({
       // Idem para a ficha (restaurante/passeio) nomeada na caixa.
       setPinEstabId(res.focusEstabId);
       setPinTourId(res.focusTourId);
+      // Voucher na pesquisa (29/12/2026): nasce do destino/casa em foco,
+      // sem exigir cadastro; falha aqui nunca quebra a pesquisa.
+      setResearchVoucher(null);
+      void api.generateResearchVoucher({
+        token,
+        visitorKey: getVisitorKey(),
+        destId: res.focusDestId,
+        hotelId: res.focusHotelId,
+        establishmentId: res.focusEstabId,
+        tourId: res.focusTourId,
+      }).then((v) => { if (v.ok) setResearchVoucher(v); }).catch(() => undefined);
       const focus =
         res.results.find((r) => r.destId === res.focusDestId) ??
         res.results.find((r) => r.destId === res.bestId) ??
@@ -2520,6 +2542,7 @@ function SearchSection({
       ) : null}
       {results && !cityPage && (
         <div ref={resultsRef} className="mt-8 scroll-mt-4">
+          {researchVoucher && <VoucherCard voucher={researchVoucher} onGoSignup={onGoSignup} />}
           {microNote && <p className="mb-4 rounded-[10px] border border-[var(--warn)] px-4 py-3 text-sm text-[var(--warn)]">{microNote}</p>}
           <p className="mb-4 text-sm text-[var(--dim)]">
             Cada destino tem <strong className="text-[var(--text)]">três notas</strong>, de 0 a 10: a <strong className="text-[var(--text)]">Nota do Mercado</strong>, a <strong className="text-[var(--text)]">Nota do Destino</strong> e a <strong className="text-[var(--text)]">Nota da Viagem</strong>. {NOTES_EXPLAINER}
@@ -4659,6 +4682,7 @@ function HotelCard({
         checkout: checkout || null,
         guestName: vars.guest?.name ?? null,
         guestWhats: vars.guest?.whats ?? null,
+        visitorKey: getVisitorKey(),
       }),
     onError: () => setError("Não consegui registrar o contato agora. Ele continua disponível — tente de novo em instantes."),
   });
