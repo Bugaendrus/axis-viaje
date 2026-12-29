@@ -1029,15 +1029,43 @@ export function setClientToken(token: string | null) {
 }
 export function getOwnerToken(): string | null {
   try {
-    return sessionStorage.getItem("axis_owner_token");
+    return sessionStorage.getItem("axis_owner_token") ?? localStorage.getItem("axis_owner_token");
   } catch {
     return null;
   }
 }
 export function setOwnerToken(token: string | null) {
   try {
-    if (token) sessionStorage.setItem("axis_owner_token", token);
-    else sessionStorage.removeItem("axis_owner_token");
+    if (token) {
+      sessionStorage.setItem("axis_owner_token", token);
+      // Aparelho do proprietário (29/12/2026): o atalho da tela inicial
+      // abre o PWA pelo start_url, que ignora o #/interno-axis — então o
+      // aparelho onde ele já entrou com a senha passa a abrir direto na
+      // Área do Proprietário (ver App.tsx) e a sessão fica guardada no
+      // aparelho (localStorage), sem pedir a senha a cada abertura.
+      // Pedido dele em 29/12/2026 16:51. Sair da área ou desligar a
+      // abertura direta apaga a sessão guardada.
+      localStorage.setItem("axis_owner_device", "1");
+      localStorage.setItem("axis_owner_token", token);
+    } else {
+      sessionStorage.removeItem("axis_owner_token");
+      localStorage.removeItem("axis_owner_token");
+    }
+  } catch {
+    /* armazenamento indisponível */
+  }
+}
+export function isOwnerDevice(): boolean {
+  try {
+    return localStorage.getItem("axis_owner_device") === "1";
+  } catch {
+    return false;
+  }
+}
+export function clearOwnerDevice() {
+  try {
+    localStorage.removeItem("axis_owner_device");
+    localStorage.removeItem("axis_owner_token");
   } catch {
     /* armazenamento indisponível */
   }
