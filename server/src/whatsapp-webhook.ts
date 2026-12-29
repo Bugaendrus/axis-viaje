@@ -22,6 +22,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Db } from "./db";
 import * as schema from "./schema";
+import { maybePruneWhatsappInbox } from "./whatsapp-retention";
 
 export const WHATSAPP_WEBHOOK_PATH = "/webhooks/whatsapp";
 
@@ -179,6 +180,11 @@ export async function handleWhatsappWebhook(db: Db, req: Request): Promise<Respo
     console.error("Falha ao registrar webhook do WhatsApp:", err);
     return text("erro ao registrar", 500);
   }
+
+  // Retenção (decisão de Adelci, 29/12/2026): apaga caixa com mais de
+  // 12 meses, exceto cliente cadastrado. Throttle diário interno; falha
+  // aqui nunca muda a resposta para a Meta.
+  await maybePruneWhatsappInbox(db);
 
   const messages = rows.filter((r) => r.kind === "message").length;
   if (messages > 0) {
