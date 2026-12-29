@@ -91,6 +91,9 @@ import {
   MONTHLY_CAP_CENTS,
   PROOF_TYPES_BY_KIND,
   PROOF_LABEL,
+  CLAIM_CAP_CENTS_BY_KIND,
+  creditForClaimCents,
+  PRESENCE_PHOTO_KINDS,
 } from "./voucher-credit";
 
 const PRICE_REFRESH = "prices";
@@ -18850,6 +18853,7 @@ export const Actions = {
       canUse: z.boolean(),
       nextExpiry: z.string().nullable(),
       cashbackPct: z.number(),
+      claimCapsCents: z.object({ restaurante: z.number(), passeio: z.number(), hospedagem: z.number() }),
       vouchers: z.array(z.object({
         code: z.string(), kind: z.string(), itemKind: z.string().nullable(), itemName: z.string().nullable(), destName: z.string().nullable(),
         status: z.string(), cashbackGuaranteed: z.boolean(), cashbackEligible: z.boolean(), expiresAt: z.string(),
@@ -18861,14 +18865,14 @@ export const Actions = {
       })),
     }),
     async handler(ctx, args) {
-      const empty = { balanceCents: 0, pendingCents: 0, confirmedReservations: 0, canUse: false, nextExpiry: null, cashbackPct: CASHBACK_PCT, vouchers: [], entries: [] };
+      const empty = { balanceCents: 0, pendingCents: 0, confirmedReservations: 0, canUse: false, nextExpiry: null, cashbackPct: CASHBACK_PCT, claimCapsCents: { restaurante: CLAIM_CAP_CENTS_BY_KIND.restaurante!, passeio: CLAIM_CAP_CENTS_BY_KIND.passeio!, hospedagem: CLAIM_CAP_CENTS_BY_KIND.hospedagem! }, vouchers: [], entries: [] };
       const client = await clientFromToken(ctx, args.token);
       if (!client) return { ok: false, error: "Entre no seu cadastro para ver seu crédito.", ...empty };
       const db = ctx.db<typeof schema>();
       const summary = await creditSummary(db as never, client.id);
       const myVouchers = await db.select().from(schema.vouchers).where(eq(schema.vouchers.clientId, client.id)).orderBy(desc(schema.vouchers.id)).limit(30);
       return {
-        ok: true, error: null, ...summary, cashbackPct: CASHBACK_PCT,
+        ok: true, error: null, ...summary, cashbackPct: CASHBACK_PCT, claimCapsCents: empty.claimCapsCents,
         vouchers: myVouchers.map((v) => ({
           code: v.code, kind: v.kind, itemKind: v.itemKind, itemName: v.itemName, destName: v.destName, status: v.status,
           cashbackGuaranteed: v.cashbackGuaranteed === 1, cashbackEligible: v.cashbackEligible === 1,
@@ -18924,7 +18928,7 @@ export const Actions = {
         claimedAt: new Date(),
       }).where(eq(schema.vouchers.id, v.id));
       // Não-acumulação: com desconto da casa, maior vantagem vale.
-      return { ok: true, error: null, expectedCreditCents: args.houseDiscountApplied ? 0 : Math.round((valueCents * CASHBACK_PCT) / 100) };
+      return { ok: true, error: null, expectedCreditCents: args.houseDiscountApplied ? 0 : creditForClaimCents(valueCents, v.itemKind) };
     },
   }),
 
@@ -18945,7 +18949,7 @@ export const Actions = {
         itemName: z.string().nullable(), destName: z.string().nullable(),
         claimValueCents: z.number().nullable(), claimCheckout: z.string().nullable(), claimNote: z.string().nullable(),
         itemKind: z.string().nullable(), proofType: z.string().nullable(), proofLabel: z.string().nullable(),
-        proofRef: z.string().nullable(), proofChecked: z.boolean(),
+        proofRef: z.string().nullable(), proofChecked: z.boolean(), requiresPresencePhoto: z.boolean(),
         houseDiscountApplied: z.boolean(), houseDiscountNote: z.string().nullable(),
         expectedCreditCents: z.number().nullable(), claimedAt: z.string().nullable(),
       })),
@@ -18987,9 +18991,9 @@ export const Actions = {
           claimValueCents: v.claimValueCents, claimCheckout: v.claimCheckout, claimNote: v.claimNote,
           itemKind: v.itemKind, proofType: v.proofType,
           proofLabel: v.proofType ? (PROOF_LABEL[v.proofType] ?? v.proofType) : null,
-          proofRef: v.proofRef, proofChecked: v.proofChecked === 1,
+          proofRef: v.proofRef, proofChecked: v.proofChecked === 1, requiresPresencePhoto: PRESENCE_PHOTO_KINDS.includes(v.itemKind ?? ""),
           houseDiscountApplied: v.houseDiscountApplied === 1, houseDiscountNote: v.houseDiscountNote,
-          expectedCreditCents: v.houseDiscountApplied === 1 ? 0 : v.claimValueCents !== null ? Math.round((v.claimValueCents * CASHBACK_PCT) / 100) : null,
+          expectedCreditCents: v.houseDiscountApplied === 1 ? 0 : v.claimValueCents !== null ? creditForClaimCents(v.claimValueCents, v.itemKind) : null,
           claimedAt: v.claimedAt?.toISOString() ?? null,
         })),
       };
@@ -19007,6 +19011,8 @@ export const Actions = {
       // Proprietário declara que conferiu a comprovação de presença;
       // sem isso, confirmar é recusado pelo servidor.
       proofChecked: z.boolean().default(false),
+      // Restaurante/passeio: foto de presença conferida (17:42).
+      presencePhotoChecked: z.boolean().default(false),
       houseDiscountApplied: z.boolean().optional(),
       houseDiscountNote: z.string().max(300).nullable().optional(),
     }),
@@ -19023,6 +19029,7 @@ export const Actions = {
       if (v.clientId === null || v.cashbackEligible !== 1) return { ok: false, error: "Sem cadastro vinculado no contato: não há direito a cashback.", creditCents: null, capped: false };
       if (!v.proofType || !v.proofRef) return { ok: false, error: "Sem comprovação de presença registrada: peça o documento ao cliente (fatura/nota da estadia, cupom/nota do restaurante ou comprovante da operadora) antes de confirmar.", creditCents: null, capped: false };
       if (!args.proofChecked && v.proofChecked !== 1) return { ok: false, error: "Confira a comprovação de presença e marque a conferência antes de confirmar.", creditCents: null, capped: false };
+      if (PRESENCE_PHOTO_KINDS.includes(v.itemKind ?? "") && !args.presencePhotoChecked) return { ok: false, error: "Restaurante e passeio exigem foto de presença conferida (cliente no local, pelo WhatsApp da Axis) antes de confirmar.", creditCents: null, capped: false };
       const valueCents = args.reservationValue ? Math.round(args.reservationValue * 100) : v.claimValueCents;
       if (!valueCents) return { ok: false, error: "Informe o valor da reserva confirmada.", creditCents: null, capped: false };
       const houseDiscount = args.houseDiscountApplied ?? v.houseDiscountApplied === 1;
