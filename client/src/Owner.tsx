@@ -1128,9 +1128,10 @@ function VoucherCreditSection({ token }: { token: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [proofCheckedById, setProofCheckedById] = useState<Record<number, boolean>>({});
   const [houseDiscountById, setHouseDiscountById] = useState<Record<number, boolean>>({});
+  const [presencePhotoById, setPresencePhotoById] = useState<Record<number, boolean>>({});
   const decide = useMutation({
-    mutationFn: (vars: { voucherId: number; approve: boolean; proofChecked?: boolean; houseDiscountApplied?: boolean }) =>
-      api.ownerDecideCredit({ token, voucherId: vars.voucherId, approve: vars.approve, proofChecked: vars.proofChecked ?? false, houseDiscountApplied: vars.houseDiscountApplied }),
+    mutationFn: (vars: { voucherId: number; approve: boolean; proofChecked?: boolean; presencePhotoChecked?: boolean; houseDiscountApplied?: boolean }) =>
+      api.ownerDecideCredit({ token, voucherId: vars.voucherId, approve: vars.approve, proofChecked: vars.proofChecked ?? false, presencePhotoChecked: vars.presencePhotoChecked ?? false, houseDiscountApplied: vars.houseDiscountApplied }),
     onSuccess: (res) => {
       setMsg(res.ok
         ? res.creditCents !== null
@@ -1206,6 +1207,17 @@ function VoucherCreditSection({ token }: { token: string }) {
                     />
                     <span>Conferi a comprovação de presença (documento prova que esteve no estabelecimento; Pix/cartão sozinho não basta).</span>
                   </label>
+                  {q.requiresPresencePhoto && (
+                    <label className="mt-1 flex items-start gap-2 text-[var(--dim)]">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={presencePhotoById[q.voucherId] ?? false}
+                        onChange={(e) => setPresencePhotoById((s) => ({ ...s, [q.voucherId]: e.target.checked }))}
+                      />
+                      <span>Conferi a foto de presença do cliente no local (obrigatória em restaurante e passeio; recibo de papel sozinho não basta).</span>
+                    </label>
+                  )}
                   <label className="mt-1 flex items-start gap-2 text-[var(--dim)]">
                     <input
                       type="checkbox"
@@ -1217,8 +1229,8 @@ function VoucherCreditSection({ token }: { token: string }) {
                   </label>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <GoldButton
-                      onClick={() => decide.mutate({ voucherId: q.voucherId, approve: true, proofChecked: proofCheckedById[q.voucherId] ?? q.proofChecked, houseDiscountApplied: houseDiscountById[q.voucherId] ?? q.houseDiscountApplied })}
-                      disabled={decide.isPending || !q.proofType || !(proofCheckedById[q.voucherId] ?? q.proofChecked)}
+                      onClick={() => decide.mutate({ voucherId: q.voucherId, approve: true, proofChecked: proofCheckedById[q.voucherId] ?? q.proofChecked, presencePhotoChecked: presencePhotoById[q.voucherId] ?? false, houseDiscountApplied: houseDiscountById[q.voucherId] ?? q.houseDiscountApplied })}
+                      disabled={decide.isPending || !q.proofType || !(proofCheckedById[q.voucherId] ?? q.proofChecked) || (q.requiresPresencePhoto && !(presencePhotoById[q.voucherId] ?? false))}
                     >
                       {(houseDiscountById[q.voucherId] ?? q.houseDiscountApplied) ? "Confirmar reserva sem crédito (desconto da casa)" : "Confirmar reserva e emitir crédito"}
                     </GoldButton>
