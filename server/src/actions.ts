@@ -81,6 +81,17 @@ import { FLN_DEST_MEDIA } from "./seed-fotos-fln";
 import { SC_DEST_GALLERIES } from "./seed-fotos-sc";
 import { SC_ESTAB_COORDS, SC_HOTEL_COORDS } from "./seed-coords-sc";
 import { maybePruneWhatsappInbox } from "./whatsapp-retention";
+import {
+  approveVoucherCredit,
+  capStatus,
+  creditSummary,
+  generateVoucher,
+  markVoucherContact,
+  CASHBACK_PCT,
+  MONTHLY_CAP_CENTS,
+  PROOF_TYPES_BY_KIND,
+  PROOF_LABEL,
+} from "./voucher-credit";
 
 const PRICE_REFRESH = "prices";
 const COMMISSION_PCT = 9;
@@ -2309,6 +2320,40 @@ function tourVoucher(t: { name: string; voucher: string | null }): string {
 // strip. If the text already carries the code, it is left untouched; if it
 // mentions the brand, the code goes right after the mention; otherwise the
 // reference is appended at the end. No code, no injection — never invented.
+
+// Voucher pessoal (29/12/2026): no contato, o voucher de pesquisa daquela
+// casa vira voucher de contato (mesmo código); sem voucher prévio, nasce
+// um de contato. Nunca quebra o contato — falha aqui só registra no log.
+// O código que viaja na mensagem à casa continua o da casa (como sempre);
+// o pessoal é a trilha pesquisa → contato → reserva → crédito.
+async function linkContactVoucher(
+  db: ReturnType<Ctx["db"]>,
+  args: { personalVoucherCode?: string | null; visitorKey?: string | null },
+  client: ClientRow | null,
+  target: { destId: string; destName: string | null; itemKind: "hospedagem" | "restaurante" | "passeio"; itemId: number; itemName: string },
+  reservationRecordId: number | null,
+): Promise<void> {
+  try {
+    let voucher = null;
+    if (args.personalVoucherCode) {
+      const rows = await db.select().from(schema.vouchers).where(eq(schema.vouchers.code, args.personalVoucherCode));
+      const found = rows[0];
+      if (found && found.itemKind === target.itemKind && found.itemId === target.itemId) voucher = found;
+    }
+    if (!voucher) {
+      const gen = await generateVoucher(
+        db as never,
+        { clientId: client?.id ?? null, visitorKey: args.visitorKey ?? null },
+        { kind: "casa", destId: target.destId, destName: target.destName, itemKind: target.itemKind, itemId: target.itemId, itemName: target.itemName, origin: "contato" },
+      );
+      voucher = gen.voucher;
+    }
+    await markVoucherContact(db as never, voucher, client?.id ?? null, reservationRecordId);
+  } catch (err) {
+    console.error("Voucher pessoal não vinculado ao contato:", err);
+  }
+}
+
 function withVoucherRef(text: string, voucherCode: string): string {
   if (!voucherCode || text.includes(voucherCode)) return text;
   const mention = text.match(/axis\s+(?:viaje|travel)/i);
@@ -15319,6 +15364,8 @@ export const Actions = {
       checkout: z.string().max(10).nullable(),
       guestName: z.string().max(120).nullable(),
       guestWhats: z.string().max(30).nullable(),
+      personalVoucherCode: z.string().max(40).nullable().optional(),
+      visitorKey: z.string().max(80).nullable().optional(),
       // Opcional (16/12/2026): quando o fluxo conhece o nº de pessoas (o
       // roteiro conhece; o cartão do hotel, não), ele entra na frase de
       // datas da mensagem. Ausente = a frase sai sem o trecho de pessoas.
@@ -15353,7 +15400,7 @@ export const Actions = {
         hotel.voucher ?? `AXIS-${norm(hotel.name).split(" ").filter((w) => w.length > 2).slice(0, 2).join("-").toUpperCase()}`;
       const count = await db.select().from(schema.reservationRecords);
       const code = `REG-AXIS-${String(count.length + 1).padStart(4, "0")}`;
-      await db.insert(schema.reservationRecords).values({
+      const insertedRecord = await db.insert(schema.reservationRecords).values({
         code,
         clientId: client?.id ?? null,
         clientName: guest.name,
@@ -15372,7 +15419,8 @@ export const Actions = {
         commissionValue: commission,
         voucherCode,
         status: "indicado",
-      });
+      }).returning({ id: schema.reservationRecords.id });
+      await linkContactVoucher(db, args, client, { destId: hotel.destId, destName: null, itemKind: "hospedagem", itemId: hotel.id, itemName: hotel.name }, insertedRecord[0]?.id ?? null);
       ctx.invalidateQueries();
       const baseMessage = hotel.whatsMsg
         ? withVoucherRef(hotel.whatsMsg, voucherCode)
@@ -15404,6 +15452,8 @@ export const Actions = {
       people: z.number().int().min(1).max(30),
       guestName: z.string().max(120).nullable(),
       guestWhats: z.string().max(30).nullable(),
+      personalVoucherCode: z.string().max(40).nullable().optional(),
+      visitorKey: z.string().max(80).nullable().optional(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -15428,7 +15478,7 @@ export const Actions = {
       const voucherCode = tourVoucher(tour);
       const count = await db.select().from(schema.reservationRecords);
       const code = `REG-AXIS-${String(count.length + 1).padStart(4, "0")}`;
-      await db.insert(schema.reservationRecords).values({
+      const insertedRecord = await db.insert(schema.reservationRecords).values({
         code,
         clientId: client?.id ?? null,
         clientName: guest.name,
@@ -15446,7 +15496,8 @@ export const Actions = {
         commissionValue: commission,
         voucherCode,
         status: "indicado",
-      });
+      }).returning({ id: schema.reservationRecords.id });
+      await linkContactVoucher(db, args, client, { destId: tour.destId, destName: null, itemKind: "passeio", itemId: tour.id, itemName: tour.name }, insertedRecord[0]?.id ?? null);
       ctx.invalidateQueries();
       const dateTxt = args.date ? ` para o dia ${args.date.split("-").reverse().join("/")}` : "";
       // Linha de cadastro ao final (Adelci, 20/12/2026): a operadora lê na
@@ -15471,6 +15522,8 @@ export const Actions = {
       people: z.number().int().min(1).max(30),
       guestName: z.string().max(120).nullable(),
       guestWhats: z.string().max(30).nullable(),
+      personalVoucherCode: z.string().max(40).nullable().optional(),
+      visitorKey: z.string().max(80).nullable().optional(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -15495,7 +15548,7 @@ export const Actions = {
       const voucherCode = estab.voucher ?? tourVoucher(estab);
       const count = await db.select().from(schema.reservationRecords);
       const code = `REG-AXIS-${String(count.length + 1).padStart(4, "0")}`;
-      await db.insert(schema.reservationRecords).values({
+      const insertedRecord = await db.insert(schema.reservationRecords).values({
         code,
         clientId: client?.id ?? null,
         clientName: guest.name,
@@ -15514,7 +15567,8 @@ export const Actions = {
         commissionValue: commission,
         voucherCode,
         status: "indicado",
-      });
+      }).returning({ id: schema.reservationRecords.id });
+      await linkContactVoucher(db, args, client, { destId: estab.destId, destName: null, itemKind: "restaurante", itemId: estab.id, itemName: estab.name }, insertedRecord[0]?.id ?? null);
       ctx.invalidateQueries();
       // Linha de cadastro ao final (Adelci, 20/12/2026): a casa lê na
       // mensagem se quem escreve é cadastrado ou visitante.
@@ -18695,6 +18749,328 @@ export const Actions = {
         console.error("Resposta do WhatsApp enviada, mas falhou o registro local:", err);
       }
       return { ok: true, error: null, configured: true, messageId };
+    },
+  }),
+  generateResearchVoucher: defineAction({
+    description:
+      "Voucher na pesquisa (decisão de Adelci, 29/12/2026): gera o voucher pessoal do destino ou da casa pesquisada/ficha aberta, código único, validade de 12 meses, 1 por pessoa/casa/dia. Sem cadastro obrigatório; cadastrado, gruda na pessoa. cashbackGuaranteed=false quando o teto mensal de crédito (R$ 900) já fechou — a tela muda o texto. Cashback de 4% só para quem estiver cadastrado no contato com a casa.",
+    request: z.object({
+      token: z.string().max(200).nullable(),
+      visitorKey: z.string().min(8).max(80),
+      destId: z.string().max(20).nullable(),
+      hotelId: z.number().int().positive().nullable(),
+      establishmentId: z.number().int().positive().nullable(),
+      tourId: z.number().int().positive().nullable(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      code: z.string().nullable(),
+      kind: z.enum(["destino", "casa"]).nullable(),
+      itemName: z.string().nullable(),
+      destName: z.string().nullable(),
+      expiresAt: z.string().nullable(),
+      cashbackGuaranteed: z.boolean(),
+      capReached: z.boolean(),
+      registered: z.boolean(),
+      cashbackPct: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const client = await clientFromToken(ctx, args.token);
+      let target: Parameters<typeof generateVoucher>[2] | null = null;
+      if (args.hotelId) {
+        const h = (await db.select().from(schema.hotels).where(eq(schema.hotels.id, args.hotelId)))[0];
+        if (h) target = { kind: "casa", destId: h.destId, destName: null, itemKind: "hospedagem", itemId: h.id, itemName: h.name, origin: "ficha" };
+      } else if (args.establishmentId) {
+        const e = (await db.select().from(schema.establishments).where(eq(schema.establishments.id, args.establishmentId)))[0];
+        if (e) target = { kind: "casa", destId: e.destId, destName: null, itemKind: "restaurante", itemId: e.id, itemName: e.name, origin: "ficha" };
+      } else if (args.tourId) {
+        const t = (await db.select().from(schema.tours).where(eq(schema.tours.id, args.tourId)))[0];
+        if (t) target = { kind: "casa", destId: t.destId, destName: null, itemKind: "passeio", itemId: t.id, itemName: t.name, origin: "ficha" };
+      } else if (args.destId) {
+        const d = (await db.select().from(schema.destinations).where(eq(schema.destinations.id, args.destId)))[0];
+        if (d) target = { kind: "destino", destId: d.id, destName: d.name, itemKind: null, itemId: null, itemName: null, origin: "pesquisa" };
+      }
+      if (!target) {
+        return { ok: false, error: "Destino ou casa não encontrado para gerar o voucher.", code: null, kind: null, itemName: null, destName: null, expiresAt: null, cashbackGuaranteed: false, capReached: false, registered: client !== null, cashbackPct: CASHBACK_PCT };
+      }
+      if (target.destId && !target.destName) {
+        const d = (await db.select().from(schema.destinations).where(eq(schema.destinations.id, target.destId)))[0];
+        target.destName = d?.name ?? null;
+      }
+      const { voucher, capReached } = await generateVoucher(
+        db as never,
+        { clientId: client?.id ?? null, visitorKey: args.visitorKey },
+        target,
+      );
+      return {
+        ok: true,
+        error: null,
+        code: voucher.code,
+        kind: voucher.kind,
+        itemName: voucher.itemName,
+        destName: voucher.destName,
+        expiresAt: voucher.expiresAt.toISOString(),
+        cashbackGuaranteed: voucher.cashbackGuaranteed === 1,
+        capReached,
+        registered: client !== null,
+        cashbackPct: CASHBACK_PCT,
+      };
+    },
+  }),
+
+  claimVoucher: defineAction({
+    description:
+      "Vincula um voucher gerado sem cadastro à conta recém-criada/logada (código anotado ou do aparelho). Não cria direito a cashback retroativo: a elegibilidade congela no contato com a casa, com cadastro já vinculado.",
+    request: z.object({ token: z.string().max(200), code: z.string().min(6).max(40) }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable() }),
+    async handler(ctx, args) {
+      const client = await clientFromToken(ctx, args.token);
+      if (!client) return { ok: false, error: "Entre no seu cadastro para guardar o voucher." };
+      const db = ctx.db<typeof schema>();
+      const v = (await db.select().from(schema.vouchers).where(eq(schema.vouchers.code, args.code.trim().toUpperCase())))[0];
+      if (!v) return { ok: false, error: "Voucher não encontrado." };
+      if (v.clientId !== null && v.clientId !== client.id) return { ok: false, error: "Este voucher já está vinculado a outro cadastro." };
+      await db.update(schema.vouchers).set({ clientId: client.id }).where(eq(schema.vouchers.id, v.id));
+      return { ok: true, error: null };
+    },
+  }),
+
+  myAxisCredit: defineAction({
+    description:
+      "Conta de crédito Axis do cliente cadastrado: saldo liberado, pendente (7 dias pós check-out), validade mais próxima, reservas confirmadas e se o uso já está liberado (2ª reserva, após 1 confirmada). Saldo visível desde a 1ª reserva.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      balanceCents: z.number(),
+      pendingCents: z.number(),
+      confirmedReservations: z.number(),
+      canUse: z.boolean(),
+      nextExpiry: z.string().nullable(),
+      cashbackPct: z.number(),
+      vouchers: z.array(z.object({
+        code: z.string(), kind: z.string(), itemKind: z.string().nullable(), itemName: z.string().nullable(), destName: z.string().nullable(),
+        status: z.string(), cashbackGuaranteed: z.boolean(), cashbackEligible: z.boolean(), expiresAt: z.string(),
+      })),
+      entries: z.array(z.object({
+        id: z.number(), type: z.string(), amountCents: z.number(),
+        availableAt: z.string().nullable(), expiresAt: z.string().nullable(),
+        note: z.string().nullable(), createdAt: z.string(),
+      })),
+    }),
+    async handler(ctx, args) {
+      const empty = { balanceCents: 0, pendingCents: 0, confirmedReservations: 0, canUse: false, nextExpiry: null, cashbackPct: CASHBACK_PCT, vouchers: [], entries: [] };
+      const client = await clientFromToken(ctx, args.token);
+      if (!client) return { ok: false, error: "Entre no seu cadastro para ver seu crédito.", ...empty };
+      const db = ctx.db<typeof schema>();
+      const summary = await creditSummary(db as never, client.id);
+      const myVouchers = await db.select().from(schema.vouchers).where(eq(schema.vouchers.clientId, client.id)).orderBy(desc(schema.vouchers.id)).limit(30);
+      return {
+        ok: true, error: null, ...summary, cashbackPct: CASHBACK_PCT,
+        vouchers: myVouchers.map((v) => ({
+          code: v.code, kind: v.kind, itemKind: v.itemKind, itemName: v.itemName, destName: v.destName, status: v.status,
+          cashbackGuaranteed: v.cashbackGuaranteed === 1, cashbackEligible: v.cashbackEligible === 1,
+          expiresAt: v.expiresAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  requestCreditConfirmation: defineAction({
+    description:
+      "Cliente cadastrado pede a confirmação da reserva feita pelo voucher para receber o cashback de 4% em crédito Axis. Exige comprovação de presença (hospedagem: fatura/nota da estadia com nome, datas e valor; restaurante: cupom/nota com CNPJ, data e valor; passeio: comprovante da operadora com nome e data) — comprovante de Pix/cartão não basta; a foto do documento vai pelo WhatsApp da Axis com o código do voucher. Desconto da casa aplicado não acumula: maior vantagem vale e o crédito não é emitido. Confirmação manual do proprietário, que só confirma com a prova conferida; crédito em até 7 dias após o check-out.",
+    request: z.object({
+      token: z.string().max(200),
+      code: z.string().min(6).max(40),
+      reservationValue: z.number().positive().max(200000),
+      checkout: z.string().min(10).max(10),
+      note: z.string().max(500).nullable(),
+      // Comprovação de presença obrigatória (29/12/2026 17:30).
+      proofType: z.enum(["fatura_estadia", "nota_estadia", "cupom_fiscal", "nota_restaurante", "comprovante_operadora"]),
+      proofRef: z.string().trim().min(4).max(500),
+      houseDiscountApplied: z.boolean().default(false),
+      houseDiscountNote: z.string().max(300).nullable().optional(),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), expectedCreditCents: z.number().nullable() }),
+    async handler(ctx, args) {
+      const client = await clientFromToken(ctx, args.token);
+      if (!client) return { ok: false, error: "O cashback é só para cliente cadastrado na Axis Viaje. Entre no seu cadastro.", expectedCreditCents: null };
+      const db = ctx.db<typeof schema>();
+      const v = (await db.select().from(schema.vouchers).where(eq(schema.vouchers.code, args.code.trim().toUpperCase())))[0];
+      if (!v || v.clientId !== client.id) return { ok: false, error: "Voucher não encontrado na sua conta.", expectedCreditCents: null };
+      if (v.kind !== "casa") return { ok: false, error: "Este é um voucher de destino. O crédito nasce da reserva numa casa — gere o voucher da casa e fale com ela pelo canal direto.", expectedCreditCents: null };
+      if (v.cashbackEligible !== 1) return { ok: false, error: "Este voucher não tem direito a cashback: o contato com a casa foi feito sem cadastro vinculado. Nas próximas, entre no cadastro antes de falar com a casa.", expectedCreditCents: null };
+      if (v.cashbackGuaranteed !== 1) return { ok: false, error: "Este voucher nasceu após o teto mensal de crédito e não carrega a garantia de cashback, como avisado na geração.", expectedCreditCents: null };
+      if (v.status === "confirmado") return { ok: false, error: "Esta reserva já foi confirmada e o crédito já foi emitido.", expectedCreditCents: null };
+      if (v.expiresAt <= new Date()) return { ok: false, error: "Este voucher venceu (validade de 12 meses).", expectedCreditCents: null };
+      const allowedProof = PROOF_TYPES_BY_KIND[v.itemKind ?? ""] ?? [];
+      if (!allowedProof.includes(args.proofType)) {
+        return { ok: false, error: `Para esta casa, a comprovação de presença é: ${allowedProof.map((t) => PROOF_LABEL[t]).join(" ou ")}. Comprovante de Pix ou cartão não prova que você esteve no estabelecimento.`, expectedCreditCents: null };
+      }
+      const valueCents = Math.round(args.reservationValue * 100);
+      await db.update(schema.vouchers).set({
+        status: "reserva_pendente",
+        claimValueCents: valueCents,
+        claimCheckout: args.checkout,
+        claimNote: args.note,
+        proofType: args.proofType,
+        proofRef: args.proofRef,
+        proofChecked: 0,
+        proofCheckedAt: null,
+        houseDiscountApplied: args.houseDiscountApplied ? 1 : 0,
+        houseDiscountNote: args.houseDiscountNote ?? null,
+        claimedAt: new Date(),
+      }).where(eq(schema.vouchers.id, v.id));
+      // Não-acumulação: com desconto da casa, maior vantagem vale.
+      return { ok: true, error: null, expectedCreditCents: args.houseDiscountApplied ? 0 : Math.round((valueCents * CASHBACK_PCT) / 100) };
+    },
+  }),
+
+  ownerVoucherPanel: defineAction({
+    description:
+      "Owner-only: painel do voucher/crédito — consumo do teto mensal de R$ 900, estatísticas por casa (vouchers, contatos, cadastros vinculados, reservas confirmadas), fila de confirmação de reserva/crédito e vouchers recentes. Número interno: para a casa, só o número dela.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({
+      ok: z.boolean(), error: z.string().nullable(),
+      capCents: z.number(), issuedCents: z.number(), remainingCents: z.number(), capReached: z.boolean(),
+      totals: z.object({ vouchers: z.number(), destino: z.number(), casa: z.number(), contatos: z.number(), cadastrados: z.number(), confirmados: z.number() }),
+      byHouse: z.array(z.object({
+        itemKind: z.string(), itemId: z.number(), itemName: z.string(), destName: z.string().nullable(),
+        vouchers: z.number(), contatos: z.number(), cadastrados: z.number(), confirmados: z.number(),
+      })),
+      queue: z.array(z.object({
+        voucherId: z.number(), code: z.string(), clientId: z.number().nullable(), clientName: z.string().nullable(),
+        itemName: z.string().nullable(), destName: z.string().nullable(),
+        claimValueCents: z.number().nullable(), claimCheckout: z.string().nullable(), claimNote: z.string().nullable(),
+        itemKind: z.string().nullable(), proofType: z.string().nullable(), proofLabel: z.string().nullable(),
+        proofRef: z.string().nullable(), proofChecked: z.boolean(),
+        houseDiscountApplied: z.boolean(), houseDiscountNote: z.string().nullable(),
+        expectedCreditCents: z.number().nullable(), claimedAt: z.string().nullable(),
+      })),
+    }),
+    async handler(ctx, args) {
+      const empty = { capCents: MONTHLY_CAP_CENTS, issuedCents: 0, remainingCents: MONTHLY_CAP_CENTS, capReached: false, totals: { vouchers: 0, destino: 0, casa: 0, contatos: 0, cadastrados: 0, confirmados: 0 }, byHouse: [], queue: [] };
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Acesso restrito ao proprietário.", ...empty };
+      const db = ctx.db<typeof schema>();
+      const cap = await capStatus(db as never);
+      const all = await db.select().from(schema.vouchers).orderBy(desc(schema.vouchers.id)).limit(5000);
+      const clients = await db.select().from(schema.clients);
+      const clientName = new Map(clients.map((c) => [c.id, c.name]));
+      const houseMap = new Map<string, { itemKind: string; itemId: number; itemName: string; destName: string | null; vouchers: number; contatos: number; cadastrados: number; confirmados: number }>();
+      for (const v of all) {
+        if (v.kind !== "casa" || v.itemId === null || !v.itemKind) continue;
+        const key = `${v.itemKind}:${v.itemId}`;
+        const row = houseMap.get(key) ?? { itemKind: v.itemKind, itemId: v.itemId, itemName: v.itemName ?? "—", destName: v.destName, vouchers: 0, contatos: 0, cadastrados: 0, confirmados: 0 };
+        row.vouchers += 1;
+        if (v.contactedAt) row.contatos += 1;
+        if (v.clientId !== null) row.cadastrados += 1;
+        if (v.status === "confirmado") row.confirmados += 1;
+        houseMap.set(key, row);
+      }
+      return {
+        ok: true, error: null, ...cap,
+        totals: {
+          vouchers: all.length,
+          destino: all.filter((v) => v.kind === "destino").length,
+          casa: all.filter((v) => v.kind === "casa").length,
+          contatos: all.filter((v) => v.contactedAt !== null).length,
+          cadastrados: all.filter((v) => v.clientId !== null).length,
+          confirmados: all.filter((v) => v.status === "confirmado").length,
+        },
+        byHouse: [...houseMap.values()].sort((a, b) => b.vouchers - a.vouchers).slice(0, 100),
+        queue: all.filter((v) => v.status === "reserva_pendente").map((v) => ({
+          voucherId: v.id, code: v.code, clientId: v.clientId,
+          clientName: v.clientId !== null ? (clientName.get(v.clientId) ?? null) : null,
+          itemName: v.itemName, destName: v.destName,
+          claimValueCents: v.claimValueCents, claimCheckout: v.claimCheckout, claimNote: v.claimNote,
+          itemKind: v.itemKind, proofType: v.proofType,
+          proofLabel: v.proofType ? (PROOF_LABEL[v.proofType] ?? v.proofType) : null,
+          proofRef: v.proofRef, proofChecked: v.proofChecked === 1,
+          houseDiscountApplied: v.houseDiscountApplied === 1, houseDiscountNote: v.houseDiscountNote,
+          expectedCreditCents: v.houseDiscountApplied === 1 ? 0 : v.claimValueCents !== null ? Math.round((v.claimValueCents * CASHBACK_PCT) / 100) : null,
+          claimedAt: v.claimedAt?.toISOString() ?? null,
+        })),
+      };
+    },
+  }),
+
+  ownerDecideCredit: defineAction({
+    description:
+      "Owner-only: confirma ou recusa uma reserva da fila. Confirmar exige comprovação de presença conferida (proofChecked) — Pix/cartão não basta. Desconto da casa aplicado não acumula: reserva confirma, crédito não é emitido, voucher conta como demanda. Sem desconto, emite 4% (teto do mês), disponível em check-out + 7 dias, validade de 12 meses.",
+    request: z.object({
+      token: z.string().max(200),
+      voucherId: z.number().int().positive(),
+      approve: z.boolean(),
+      reservationValue: z.number().positive().max(200000).nullable().optional(),
+      // Proprietário declara que conferiu a comprovação de presença;
+      // sem isso, confirmar é recusado pelo servidor.
+      proofChecked: z.boolean().default(false),
+      houseDiscountApplied: z.boolean().optional(),
+      houseDiscountNote: z.string().max(300).nullable().optional(),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), creditCents: z.number().nullable(), capped: z.boolean() }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Acesso restrito ao proprietário.", creditCents: null, capped: false };
+      const db = ctx.db<typeof schema>();
+      const v = (await db.select().from(schema.vouchers).where(eq(schema.vouchers.id, args.voucherId)))[0];
+      if (!v) return { ok: false, error: "Voucher não encontrado.", creditCents: null, capped: false };
+      if (!args.approve) {
+        await db.update(schema.vouchers).set({ status: "recusado" }).where(eq(schema.vouchers.id, v.id));
+        return { ok: true, error: null, creditCents: null, capped: false };
+      }
+      if (v.clientId === null || v.cashbackEligible !== 1) return { ok: false, error: "Sem cadastro vinculado no contato: não há direito a cashback.", creditCents: null, capped: false };
+      if (!v.proofType || !v.proofRef) return { ok: false, error: "Sem comprovação de presença registrada: peça o documento ao cliente (fatura/nota da estadia, cupom/nota do restaurante ou comprovante da operadora) antes de confirmar.", creditCents: null, capped: false };
+      if (!args.proofChecked && v.proofChecked !== 1) return { ok: false, error: "Confira a comprovação de presença e marque a conferência antes de confirmar.", creditCents: null, capped: false };
+      const valueCents = args.reservationValue ? Math.round(args.reservationValue * 100) : v.claimValueCents;
+      if (!valueCents) return { ok: false, error: "Informe o valor da reserva confirmada.", creditCents: null, capped: false };
+      const houseDiscount = args.houseDiscountApplied ?? v.houseDiscountApplied === 1;
+      await db.update(schema.vouchers).set({
+        proofChecked: 1, proofCheckedAt: new Date(),
+        houseDiscountApplied: houseDiscount ? 1 : 0,
+        houseDiscountNote: args.houseDiscountNote ?? v.houseDiscountNote,
+      }).where(eq(schema.vouchers.id, v.id));
+      if (houseDiscount) {
+        // Maior vantagem vale: reserva confirma (conta demanda e libera
+        // uso futuro), crédito não é emitido.
+        await db.update(schema.vouchers).set({ status: "confirmado" }).where(eq(schema.vouchers.id, v.id));
+        if (v.reservationRecordId) {
+          await db.update(schema.reservationRecords).set({ status: "confirmado" }).where(eq(schema.reservationRecords.id, v.reservationRecordId));
+        }
+        return { ok: true, error: null, creditCents: 0, capped: false };
+      }
+      const { creditCents, capped } = await approveVoucherCredit(db as never, v, valueCents);
+      if (v.reservationRecordId) {
+        await db.update(schema.reservationRecords).set({ status: "confirmado" }).where(eq(schema.reservationRecords.id, v.reservationRecordId));
+      }
+      return { ok: true, error: null, creditCents, capped };
+    },
+  }),
+
+  ownerUseCredit: defineAction({
+    description:
+      "Owner-only: registra o uso do crédito Axis (abatimento na casa parceira ou devolução por Pix quando a casa ainda não é parceira). Só com uso liberado (após 1 reserva confirmada) e dentro do saldo liberado.",
+    request: z.object({
+      token: z.string().max(200),
+      clientId: z.number().int().positive(),
+      amount: z.number().positive().max(100000),
+      note: z.string().max(500).nullable(),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable(), balanceCents: z.number().nullable() }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) return { ok: false, error: "Acesso restrito ao proprietário.", balanceCents: null };
+      const db = ctx.db<typeof schema>();
+      const summary = await creditSummary(db as never, args.clientId);
+      const amountCents = Math.round(args.amount * 100);
+      if (!summary.canUse) return { ok: false, error: "Uso ainda não liberado: o crédito abate a partir da 2ª reserva (após 1 confirmada).", balanceCents: summary.balanceCents };
+      if (amountCents > summary.balanceCents) return { ok: false, error: "Valor acima do saldo liberado do cliente.", balanceCents: summary.balanceCents };
+      await db.insert(schema.creditLedger).values({
+        clientId: args.clientId, voucherId: null, type: "uso", amountCents,
+        note: args.note ?? "Uso de crédito Axis registrado pelo proprietário",
+      });
+      const after = await creditSummary(db as never, args.clientId);
+      return { ok: true, error: null, balanceCents: after.balanceCents };
     },
   }),
 } satisfies ActionsModule;
