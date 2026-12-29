@@ -425,3 +425,74 @@ export const creditLedger = pgTable("credit_ledger", {
   note: text("note"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
+
+// Área do Parceiro, fase 1 (decisão de Adelci, 29/12/2026 18:08): login
+// por casa (hospedagem/restaurante/passeio), criado só pelo proprietário.
+// O parceiro vê SOMENTE a própria casa: demanda agregada (vouchers,
+// contatos, cadastros, pesquisas do destino) sem dado pessoal — nome
+// (primeiro nome) + código só nos registros que ele mesmo lançou. Nada de
+// foto do cliente (LGPD). O registro nasce na apresentação do voucher: a
+// casa digita código + valor pago; comissão padrão de 8% (configurável
+// pelo proprietário por parceiro) e crédito Axis de 4% ao cliente quando
+// elegível/garantido e sem desconto da casa (não acumula — maior
+// vantagem vale). Cliente pode contestar o valor registrado em até 48h;
+// silêncio no prazo confirma o registro (promoção preguiçosa na leitura).
+// Fechamento semanal agregado por parceiro/semana (week_key ISO em
+// America/Fortaleza) alimenta a notificação de demanda em lote semanal —
+// fase 1 só monta a visão do proprietário; o envio vem depois.
+export const partnerAccounts = pgTable("partner_accounts", {
+  id: serial("id").primaryKey(),
+  itemKind: text("item_kind", { enum: ["hospedagem", "restaurante", "passeio"] }).notNull(),
+  itemId: integer("item_id").notNull(),
+  itemName: text("item_name").notNull(),
+  destId: text("dest_id"),
+  destName: text("dest_name"),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  // Comissão Axis sobre o valor registrado pela casa. Padrão 8%; o
+  // proprietário ajusta por parceiro (ownerSetPartner). Nunca vai ao
+  // cliente: parceria/comissão só na Área do Parceiro e do Proprietário.
+  commissionPct: doublePrecision("commission_pct").notNull().default(8),
+  active: integer("active").notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+// Sessão do parceiro: mesmo desenho da sessão do cliente (token opaco,
+// 30 dias com renovação deslizante, last_seen_at). Desativar o parceiro
+// apaga as sessões e partnerFromToken confere `active` a cada uso.
+export const partnerSessions = pgTable("partner_sessions", {
+  token: text("token").primaryKey(),
+  partnerId: integer("partner_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true, mode: "date" }),
+});
+
+// Registro lançado pela casa na apresentação do voucher. voucher_id é
+// ÚNICO: um voucher vira no máximo um registro (trava anti-duplicado e
+// anti-subregistro se lê no ratio registros/(contatos||vouchers)).
+// Dinheiro em centavos inteiros. status: registrado (janela de 48h para
+// o cliente contestar o valor) -> contestado (cliente apontou outro
+// valor/nota; resolução é do proprietário) ou confirmado (48h de
+// silêncio, promovido na leitura).
+export const partnerRecords = pgTable("partner_records", {
+  id: serial("id").primaryKey(),
+  partnerId: integer("partner_id").notNull(),
+  voucherId: integer("voucher_id").notNull().unique(),
+  code: text("code").notNull(),
+  clientId: integer("client_id"),
+  valueCents: integer("value_cents").notNull(),
+  commissionCents: integer("commission_cents").notNull(),
+  creditCents: integer("credit_cents").notNull().default(0),
+  // Vantagem da casa aplicada (desconto da própria casa): não acumula
+  // com o crédito Axis — credit_cents fica 0 e o aviso diz por quê.
+  houseDiscountApplied: integer("house_discount_applied").notNull().default(0),
+  status: text("status", { enum: ["registrado", "contestado", "confirmado"] })
+    .notNull()
+    .default("registrado"),
+  clientContestNote: text("client_contest_note"),
+  clientClaimedValueCents: integer("client_claimed_value_cents"),
+  clientContestAt: timestamp("client_contest_at", { withTimezone: true, mode: "date" }),
+  weekKey: text("week_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
