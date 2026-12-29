@@ -23,6 +23,23 @@ export const CASHBACK_PCT = 4;
 export const MONTHLY_CAP_CENTS = 90000; // R$ 900,00
 export const VALIDITY_MONTHS = 12;
 export const CREDIT_DELAY_DAYS = 7;
+// Tetos por pedido (propostos 29/12/2026 17:45, aguardando palavra final
+// de Adelci): fraude individual rende trocado; teto mensal continua R$ 900.
+export const CLAIM_CAP_CENTS_BY_KIND: Record<string, number> = {
+  restaurante: 2000, // R$ 20,00 por pedido
+  passeio: 2000, // R$ 20,00 por pedido
+  hospedagem: 6000, // R$ 60,00 por pedido
+};
+export function claimCapCents(itemKind: string | null): number {
+  return CLAIM_CAP_CENTS_BY_KIND[itemKind ?? ""] ?? CLAIM_CAP_CENTS_BY_KIND.hospedagem!;
+}
+/** 4% limitado ao teto por pedido do tipo de casa. */
+export function creditForClaimCents(reservationValueCents: number, itemKind: string | null): number {
+  return Math.min(Math.round((reservationValueCents * CASHBACK_PCT) / 100), claimCapCents(itemKind));
+}
+// Foto de presença obrigatória (Adelci 29/12/2026 17:42): recibo de papel
+// de agente simples não basta em restaurante/passeio.
+export const PRESENCE_PHOTO_KINDS = ["restaurante", "passeio"];
 
 export type VoucherRow = typeof schema.vouchers.$inferSelect;
 
@@ -259,7 +276,8 @@ export async function creditSummary(db: Db, clientId: number): Promise<CreditSum
 }
 
 /**
- * Aprovação do proprietário: emite 4% (limitado ao teto restante do mês)
+ * Aprovação do proprietário: emite 4% (limitado ao teto por pedido e
+ * ao teto restante do mês)
  * com disponibilidade em check-out + 7 dias e validade de 12 meses.
  * Idempotente por voucher (índice único parcial no banco).
  */
@@ -268,7 +286,7 @@ export async function approveVoucherCredit(
   voucher: VoucherRow,
   reservationValueCents: number,
 ): Promise<{ creditCents: number; capped: boolean }> {
-  const wanted = Math.round((reservationValueCents * CASHBACK_PCT) / 100);
+  const wanted = creditForClaimCents(reservationValueCents, voucher.itemKind);
   const cap = await capStatus(db);
   const creditCents = Math.max(0, Math.min(wanted, cap.remainingCents));
   const checkout = voucher.claimCheckout ? new Date(`${voucher.claimCheckout}T12:00:00-03:00`) : new Date();
