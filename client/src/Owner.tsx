@@ -302,6 +302,8 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
         novas tentativas de entrar ficam <strong className="text-[var(--text)]">bloqueadas por 15 minutos</strong>.
       </div>
 
+      <WhatsappInboxSection token={token} />
+
       {/* Acessos e conversão */}
       <div>
         <h3 className="font-display mb-3 text-xl font-semibold">Acessos e conversão</h3>
@@ -736,6 +738,100 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
       <AssistantSection token={token} />
 
       <RailwayDeploySection token={token} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp inbox (owner only, read-only): messages and delivery statuses
+// recorded by the official API webhook for the Axis Viaje number. No reply
+// is sent from here — answering stays a human decision.
+
+function fmtFortaleza(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("pt-BR", {
+    timeZone: "America/Fortaleza",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function WhatsappInboxSection({ token }: { token: string }) {
+  const inbox = useQuery({
+    queryKey: ["ownerWhatsappInbox", token],
+    queryFn: () => api.ownerWhatsappInbox({ token, limit: 50 }),
+  });
+  const items = inbox.data?.ok ? inbox.data.items : [];
+
+  const kindLabel: Record<string, string> = {
+    message: "Mensagem recebida",
+    status: "Status de entrega",
+  };
+  const statusLabel: Record<string, string> = {
+    sent: "enviada",
+    delivered: "entregue",
+    read: "lida",
+    failed: "falhou",
+  };
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-display text-xl font-semibold">Caixa de entrada do WhatsApp</h3>
+        <GhostButton onClick={() => inbox.refetch()} disabled={inbox.isFetching}>
+          {inbox.isFetching ? "Atualizando…" : "Atualizar"}
+        </GhostButton>
+      </div>
+      <p className="mb-3 text-sm text-[var(--dim)]">
+        Mensagens recebidas no número institucional da Axis Viaje, (84) 99483-3737, pela API oficial — da mais
+        recente para a mais antiga, no horário de Fortaleza. Só leitura: nenhuma resposta sai daqui.
+      </p>
+      {inbox.isLoading && <p className="text-sm text-[var(--dim)]">Carregando as mensagens…</p>}
+      {inbox.isError && (
+        <p role="alert" className="text-sm text-[var(--bad)]">
+          Não foi possível carregar a caixa de entrada agora. Toque em Atualizar para tentar de novo.
+        </p>
+      )}
+      {inbox.data && !inbox.data.ok && (
+        <p role="alert" className="text-sm text-[var(--bad)]">
+          {inbox.data.error ?? "Não foi possível carregar a caixa de entrada."}
+        </p>
+      )}
+      {inbox.data?.ok && !inbox.data.configured && (
+        <p role="alert" className="mb-3 rounded-[10px] border border-[var(--warn)] px-3 py-2 text-sm">
+          O recebimento ainda não está configurado no servidor — as chaves do webhook não foram encontradas.
+          Mensagens novas não serão registradas até a configuração ser concluída.
+        </p>
+      )}
+      {inbox.data?.ok && items.length === 0 && (
+        <p className="text-sm text-[var(--dim)]">Nenhuma mensagem recebida ainda.</p>
+      )}
+      {items.length > 0 && (
+        <ul className="space-y-2">
+          {items.map((item) => (
+            <li key={item.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong>
+                  {kindLabel[item.kind] ?? item.kind}
+                  {item.contactName ? ` · ${item.contactName}` : ""}
+                  {item.fromNumber ? ` · ${item.fromNumber}` : ""}
+                </strong>
+                <span className="text-[var(--dim)]">{fmtFortaleza(item.createdAt)}</span>
+              </div>
+              {item.body && <p className="mt-1 whitespace-pre-wrap">{item.body}</p>}
+              <p className="mt-1 text-[var(--dim)]">
+                {item.messageType ? `Tipo: ${item.messageType}` : ""}
+                {item.messageType && item.status ? " · " : ""}
+                {item.status ? `Status: ${statusLabel[item.status] ?? item.status}` : ""}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
