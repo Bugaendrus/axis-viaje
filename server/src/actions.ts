@@ -18606,4 +18606,91 @@ export const Actions = {
       };
     },
   }),
+  ownerWhatsappReply: defineAction({
+    description:
+      "Owner-only: responde direto pelo número institucional da Axis Viaje (99483-3737) via API oficial do WhatsApp — texto livre, só dentro da janela de 24h aberta pela última mensagem do cliente. Envia pela Graph API com WHATSAPP_ACCESS_TOKEN do servidor e registra a saída em whatsapp_inbox (kind outbound). Requires the owner token, like every owner action.",
+    request: z.object({
+      token: z.string().max(200),
+      to: z.string().min(10).max(20),
+      body: z.string().min(1).max(4096),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      configured: z.boolean(),
+      messageId: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Acesso restrito ao proprietário.", configured: Boolean(accessToken), messageId: null };
+      }
+      if (!accessToken) {
+        return {
+          ok: false,
+          error: "Envio ainda não configurado no servidor: falta a variável WHATSAPP_ACCESS_TOKEN no Railway.",
+          configured: false,
+          messageId: null,
+        };
+      }
+      const to = args.to.replace(/\D/g, "");
+      const body = args.body.trim();
+      if (to.length < 10 || !body) {
+        return { ok: false, error: "Número ou texto inválido para responder.", configured: true, messageId: null };
+      }
+      const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || "1461035290436006";
+      const graphVersion = process.env.WHATSAPP_GRAPH_VERSION || "v26.0";
+      let res: Response;
+      try {
+        res = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to,
+            type: "text",
+            text: { preview_url: false, body },
+          }),
+        });
+      } catch {
+        return { ok: false, error: "Não foi possível falar com a Meta agora. Tente de novo.", configured: true, messageId: null };
+      }
+      const data = (await res.json().catch(() => null)) as {
+        messages?: Array<{ id?: string }>;
+        error?: { code?: number; message?: string; error_data?: { details?: string } };
+      } | null;
+      if (!res.ok) {
+        const code = data?.error?.code;
+        const detail = data?.error?.error_data?.details || data?.error?.message || "";
+        const friendly =
+          code === 131047
+            ? "Janela de 24 horas fechada: o cliente precisa mandar uma nova mensagem antes de você responder com texto livre (ou usamos um modelo aprovado)."
+            : code === 190
+              ? "Token do WhatsApp inválido ou expirado no servidor — precisa gerar um novo e atualizar o Railway."
+              : `A Meta recusou o envio${code ? ` (código ${code})` : ""}${detail ? `: ${detail}` : "."}`;
+        return { ok: false, error: friendly, configured: true, messageId: null };
+      }
+      const messageId = data?.messages?.[0]?.id ?? null;
+      try {
+        const db = ctx.db<typeof schema>();
+        await db
+          .insert(schema.whatsappInbox)
+          .values({
+            wamid: messageId ?? `outbound:${Date.now()}:${to}`,
+            kind: "outbound",
+            fromNumber: to,
+            contactName: null,
+            messageType: "text",
+            body,
+            status: "sent",
+            rawJson: JSON.stringify({ to, body, messageId, source: "ownerWhatsappReply" }),
+          })
+          .onConflictDoNothing({ target: schema.whatsappInbox.wamid });
+      } catch (err) {
+        console.error("Resposta do WhatsApp enviada, mas falhou o registro local:", err);
+      }
+      return { ok: true, error: null, configured: true, messageId };
+    },
+  }),
 } satisfies ActionsModule;
