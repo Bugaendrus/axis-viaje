@@ -116,6 +116,30 @@ ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS proof_checked INTEGER NOT NULL DEF
 ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS proof_checked_at TIMESTAMPTZ;
 ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS house_discount_applied INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS house_discount_note TEXT;
+-- Área do Parceiro, fase 1 (29/12/2026 18:08): tabelas novas, sem tocar
+-- em linhas existentes. Login por casa criado pelo proprietário;
+-- registro nasce na apresentação do voucher (código + valor), comissão
+-- padrão 8% configurável por parceiro, contestação do cliente em 48h
+-- (silêncio confirma). voucher_id único = um registro por voucher.
+CREATE TABLE IF NOT EXISTS partner_accounts (id SERIAL PRIMARY KEY, item_kind TEXT NOT NULL, item_id INTEGER NOT NULL, item_name TEXT NOT NULL, dest_id TEXT, dest_name TEXT, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, commission_pct DOUBLE PRECISION NOT NULL DEFAULT 8, active INTEGER NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS partner_sessions (token TEXT PRIMARY KEY, partner_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ, last_seen_at TIMESTAMPTZ);
+CREATE TABLE IF NOT EXISTS partner_records (id SERIAL PRIMARY KEY, partner_id INTEGER NOT NULL, voucher_id INTEGER NOT NULL UNIQUE, code TEXT NOT NULL, client_id INTEGER, value_cents INTEGER NOT NULL, commission_cents INTEGER NOT NULL, credit_cents INTEGER NOT NULL DEFAULT 0, house_discount_applied INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'registrado', client_contest_note TEXT, client_claimed_value_cents INTEGER, client_contest_at TIMESTAMPTZ, week_key TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS partner_records_partner_week_idx ON partner_records (partner_id, week_key);
+CREATE INDEX IF NOT EXISTS partner_records_client_idx ON partner_records (client_id);
+-- Guardas de upgrade em bancos onde uma versão parcial das tabelas do
+-- parceiro já exista (mesmo padrão dos ALTERs acima).
+ALTER TABLE partner_accounts ADD COLUMN IF NOT EXISTS commission_pct DOUBLE PRECISION NOT NULL DEFAULT 8;
+ALTER TABLE partner_accounts ADD COLUMN IF NOT EXISTS active INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE partner_accounts ADD COLUMN IF NOT EXISTS dest_id TEXT;
+ALTER TABLE partner_accounts ADD COLUMN IF NOT EXISTS dest_name TEXT;
+ALTER TABLE partner_sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+ALTER TABLE partner_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+ALTER TABLE partner_records ADD COLUMN IF NOT EXISTS credit_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE partner_records ADD COLUMN IF NOT EXISTS house_discount_applied INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE partner_records ADD COLUMN IF NOT EXISTS client_contest_note TEXT;
+ALTER TABLE partner_records ADD COLUMN IF NOT EXISTS client_claimed_value_cents INTEGER;
+ALTER TABLE partner_records ADD COLUMN IF NOT EXISTS client_contest_at TIMESTAMPTZ;
+ALTER TABLE partner_records ADD COLUMN IF NOT EXISTS week_key TEXT NOT NULL DEFAULT '';
 `;
 
 /** Creates the tables when the database is still empty (first boot) and
