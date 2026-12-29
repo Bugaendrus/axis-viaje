@@ -11,6 +11,7 @@ PROFILES,
 SectionTitle,
 fmtBRL,
 fmtDate,
+fmtCents,
 fmtDateTime,
 clearOwnerDevice,
 getOwnerToken,
@@ -323,6 +324,8 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
       </div>
 
       <WhatsappInboxSection token={token} />
+
+      <VoucherCreditSection token={token} />
 
       {/* Acessos e conversão */}
       <div>
@@ -1109,6 +1112,165 @@ function RailwayDeploySection({ token }: { token: string }) {
             (ON CONFLICT DO NOTHING) e deve ser executado uma única vez, num banco PostgreSQL ainda vazio.
           </p>
         </div>
+      )}
+    </div>
+  );
+}
+
+// Voucher na pesquisa + crédito Axis (29/12/2026): teto mensal, números
+// por casa para a abordagem comercial e fila manual de confirmação.
+function VoucherCreditSection({ token }: { token: string }) {
+  const queryClient = useQueryClient();
+  const panel = useQuery({
+    queryKey: ["ownerVoucherPanel", token],
+    queryFn: () => api.ownerVoucherPanel({ token }),
+  });
+  const [msg, setMsg] = useState<string | null>(null);
+  const [proofCheckedById, setProofCheckedById] = useState<Record<number, boolean>>({});
+  const [houseDiscountById, setHouseDiscountById] = useState<Record<number, boolean>>({});
+  const decide = useMutation({
+    mutationFn: (vars: { voucherId: number; approve: boolean; proofChecked?: boolean; houseDiscountApplied?: boolean }) =>
+      api.ownerDecideCredit({ token, voucherId: vars.voucherId, approve: vars.approve, proofChecked: vars.proofChecked ?? false, houseDiscountApplied: vars.houseDiscountApplied }),
+    onSuccess: (res) => {
+      setMsg(res.ok
+        ? res.creditCents !== null
+          ? res.creditCents === 0
+            ? "Reserva confirmada sem crédito: desconto da casa aplicado, maior vantagem vale. Voucher conta como demanda."
+            : `Reserva confirmada. Crédito emitido: ${fmtCents(res.creditCents)}${res.capped ? " (limitado ao teto restante do mês)" : ""}.`
+          : "Pedido recusado. Nenhum crédito emitido."
+        : (res.error ?? "Não foi possível decidir."));
+      void queryClient.invalidateQueries({ queryKey: ["ownerVoucherPanel", token] });
+    },
+    onError: () => setMsg("Não foi possível decidir agora. Tente de novo."),
+  });
+  const [useClientId, setUseClientId] = useState("");
+  const [useAmount, setUseAmount] = useState("");
+  const useCredit = useMutation({
+    mutationFn: () => api.ownerUseCredit({ token, clientId: Number(useClientId) || 0, amount: Number(useAmount.replace(",", ".")) || 0, note: null }),
+    onSuccess: (res) => {
+      setMsg(res.ok ? `Uso registrado. Saldo restante do cliente: ${fmtCents(res.balanceCents ?? 0)}.` : (res.error ?? "Não foi possível registrar o uso."));
+      void queryClient.invalidateQueries({ queryKey: ["ownerVoucherPanel", token] });
+    },
+    onError: () => setMsg("Não foi possível registrar o uso agora."),
+  });
+  const d = panel.data;
+  return (
+    <div>
+      <h3 className="font-display mb-3 text-xl font-semibold">Voucher e crédito Axis</h3>
+      <p className="mb-3 text-sm text-[var(--dim)]">
+        Voucher nasce na pesquisa (destino ou casa), validade de 12 meses. Cashback de 4% em crédito Axis só para
+        cliente cadastrado no contato, teto de R$ 900/mês de crédito emitido. Para cada casa, leve só o número dela.
+      </p>
+      {!d?.ok ? (
+        <p className="text-sm text-[var(--dim)]">{panel.isLoading ? "Carregando…" : (d?.error ?? "Sem leitura agora.")}</p>
+      ) : (
+        <>
+          <p className="mb-3 text-sm">
+            Teto do mês: <strong>{fmtCents(d.issuedCents)}</strong> emitidos de {fmtCents(d.capCents)} · restam{" "}
+            <strong>{fmtCents(d.remainingCents)}</strong>
+            {d.capReached ? " — teto fechado: voucher novo nasce sem garantia de cashback." : ""}
+          </p>
+          <p className="mb-3 text-sm text-[var(--dim)]">
+            {d.totals.vouchers} vouchers ({d.totals.casa} de casa, {d.totals.destino} de destino) · {d.totals.contatos}{" "}
+            contatos · {d.totals.cadastrados} com cadastro vinculado · {d.totals.confirmados} reservas confirmadas.
+          </p>
+          {msg && <p className="mb-3 text-sm">{msg}</p>}
+          {d.queue.length > 0 && (
+            <div className="mb-4 space-y-2">
+              <h4 className="font-semibold">Fila de confirmação de reserva/crédito</h4>
+              {d.queue.map((q) => (
+                <div key={q.voucherId} className="rounded-[10px] border border-[var(--border)] p-3 text-sm">
+                  <p>
+                    <strong>{q.code}</strong> — {q.clientName ?? "cliente"} · {q.itemName ?? "casa"}
+                    {q.destName ? ` (${q.destName})` : ""} · reserva de{" "}
+                    {q.claimValueCents !== null ? fmtCents(q.claimValueCents) : "—"} · check-out {q.claimCheckout ?? "—"} ·
+                    crédito esperado {q.expectedCreditCents !== null ? fmtCents(q.expectedCreditCents) : "—"}
+                  </p>
+                  {q.claimNote && <p className="text-[var(--dim)]">{q.claimNote}</p>}
+                  <p className="mt-1 text-[var(--dim)]">
+                    Comprovação de presença: <strong className="text-[var(--text)]">{q.proofLabel ?? "não registrada"}</strong>
+                    {q.proofRef ? <> · {q.proofRef}</> : null}
+                    {q.proofChecked ? " · já conferida" : " · aguardando conferência (foto no WhatsApp da Axis, pelo código)"}
+                  </p>
+                  {q.houseDiscountApplied && (
+                    <p className="mt-1 text-[var(--dim)]">
+                      Cliente declarou desconto da casa{q.houseDiscountNote ? `: ${q.houseDiscountNote}` : ""}. Maior vantagem vale: confirmar não emite crédito.
+                    </p>
+                  )}
+                  <label className="mt-2 flex items-start gap-2 text-[var(--dim)]">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={proofCheckedById[q.voucherId] ?? q.proofChecked}
+                      onChange={(e) => setProofCheckedById((s) => ({ ...s, [q.voucherId]: e.target.checked }))}
+                    />
+                    <span>Conferi a comprovação de presença (documento prova que esteve no estabelecimento; Pix/cartão sozinho não basta).</span>
+                  </label>
+                  <label className="mt-1 flex items-start gap-2 text-[var(--dim)]">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={houseDiscountById[q.voucherId] ?? q.houseDiscountApplied}
+                      onChange={(e) => setHouseDiscountById((s) => ({ ...s, [q.voucherId]: e.target.checked }))}
+                    />
+                    <span>Desconto da casa aplicado nesta reserva (ex.: desconto de cadastro da Bugaendrus) — confirmar sem emitir crédito.</span>
+                  </label>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <GoldButton
+                      onClick={() => decide.mutate({ voucherId: q.voucherId, approve: true, proofChecked: proofCheckedById[q.voucherId] ?? q.proofChecked, houseDiscountApplied: houseDiscountById[q.voucherId] ?? q.houseDiscountApplied })}
+                      disabled={decide.isPending || !q.proofType || !(proofCheckedById[q.voucherId] ?? q.proofChecked)}
+                    >
+                      {(houseDiscountById[q.voucherId] ?? q.houseDiscountApplied) ? "Confirmar reserva sem crédito (desconto da casa)" : "Confirmar reserva e emitir crédito"}
+                    </GoldButton>
+                    <GhostButton onClick={() => decide.mutate({ voucherId: q.voucherId, approve: false })} disabled={decide.isPending}>
+                      Recusar
+                    </GhostButton>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mb-4 rounded-[10px] border border-[var(--border)] p-3">
+            <h4 className="mb-2 font-semibold">Registrar uso de crédito (abatimento ou devolução por Pix)</h4>
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="ID do cliente">
+                <input className={inputCls} type="number" value={useClientId} onChange={(e) => setUseClientId(e.target.value)} />
+              </Field>
+              <Field label="Valor usado (R$)">
+                <input className={inputCls} type="number" inputMode="decimal" value={useAmount} onChange={(e) => setUseAmount(e.target.value)} />
+              </Field>
+              <GoldButton onClick={() => useCredit.mutate()} disabled={useCredit.isPending || !useClientId || !useAmount}>
+                Registrar uso
+              </GoldButton>
+            </div>
+          </div>
+          {d.byHouse.length > 0 && (
+            <div className="overflow-x-auto rounded-[10px] border border-[var(--border)]">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead>
+                  <tr className="bg-[var(--surface-2)] text-[var(--dim)]">
+                    <th className="px-3 py-2 font-medium">Casa</th>
+                    <th className="px-3 py-2 font-medium">Vouchers</th>
+                    <th className="px-3 py-2 font-medium">Contatos</th>
+                    <th className="px-3 py-2 font-medium">Cadastros</th>
+                    <th className="px-3 py-2 font-medium">Reservas confirmadas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.byHouse.map((h) => (
+                    <tr key={`${h.itemKind}:${h.itemId}`} className="border-t border-[var(--border)]">
+                      <td className="px-3 py-2">{h.itemName}{h.destName ? ` · ${h.destName}` : ""}</td>
+                      <td className="px-3 py-2">{h.vouchers}</td>
+                      <td className="px-3 py-2">{h.contatos}</td>
+                      <td className="px-3 py-2">{h.cadastrados}</td>
+                      <td className="px-3 py-2">{h.confirmados}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
