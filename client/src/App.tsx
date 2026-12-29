@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim, MapViewer } from "./compat";
 import { FIELDS } from "./fields";
 import { api, type ApiResponse } from "./api";
+import { pixelEvent } from "./pixel";
 import {
 AXIS_CONTACT_EMAIL, AXIS_WHATSAPP_RECEIVING,
 AxisWhatsAppLink,
@@ -456,6 +457,7 @@ function AccountSection({
         return;
       }
       setError(null);
+      pixelEvent("CompleteRegistration");
       onAuth(res.token);
     },
     onError: () => setError("Não foi possível criar o cadastro agora. Confira os campos e tente de novo."),
@@ -1442,6 +1444,7 @@ function SearchSection({
           gpsOverride ? gpsOverride.lon : originMode === "gps" ? (gps?.lon ?? null) : (listedForOrigin?.lon ?? null),
       };
       setError(null);
+      pixelEvent("Search", { search_string: res.focusLabel ?? res.scopeLabel ?? "destino" });
       setResults(res.results);
       setBestId(res.bestId);
       setMicroNote(res.microNote);
@@ -4660,6 +4663,8 @@ function HotelCard({
         }
         setError(null);
         if (res.code && res.voucherCode) setRecord({ code: res.code, voucherCode: res.voucherCode });
+        pixelEvent("Contact", { content_name: hotel.name, content_category: "hospedagem" });
+        pixelEvent("Lead", { content_name: hotel.name, content_category: "hospedagem" });
         const message = res.message ?? "";
         let url: string | null = null;
         if (channel === "whatsapp" && hotel.whats) url = `https://wa.me/${hotel.whats}?text=${encodeURIComponent(message)}`;
