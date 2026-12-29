@@ -35,6 +35,7 @@ TRANSPORTS,
 fmtBRL,
 getClientToken,
 isHereExpression,
+isOwnerDevice,
 inputCls,
 setClientToken,
 useGuestGate,
@@ -124,9 +125,23 @@ export function App() {
   // or mention. It renders only when the app is opened with the hash
   // #/interno-axis; the owner password and all server-side protections stay
   // exactly as they were. Closing it also clears the hash from the address.
-  const [internoAxis, setInternoAxis] = useState<boolean>(
-    () => typeof window !== "undefined" && window.location.hash === "#/interno-axis",
-  );
+  const [internoAxis, setInternoAxis] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    if (window.location.hash === "#/interno-axis") return true;
+    // Atalho da tela inicial (29/12/2026): o PWA abre pelo start_url e
+    // perde o #/interno-axis do atalho. No aparelho onde o proprietário
+    // já entrou com a senha (marca axis_owner_device, ver ui.tsx), a
+    // abertura SEM rota explícita vai direto para a Área do
+    // Proprietário. Rota explícita (#/radar etc.) nunca é desviada,
+    // visitante sem a marca não vê nada, e fechar a área na sessão
+    // volta para a home sem redirecionar de novo (só a abertura conta).
+    const hash = window.location.hash;
+    if ((hash === "" || hash === "#/") && isOwnerDevice()) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/interno-axis");
+      return true;
+    }
+    return false;
+  });
   useEffect(() => {
     const onHash = () => setInternoAxis(window.location.hash === "#/interno-axis");
     window.addEventListener("hashchange", onHash);
