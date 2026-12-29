@@ -103,6 +103,19 @@ ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS preco_ext TEXT;
 -- shows it as one informative line under the estimated totals.
 ALTER TABLE destinations ADD COLUMN IF NOT EXISTS hotel_dia_alta DOUBLE PRECISION;
 ALTER TABLE destinations ADD COLUMN IF NOT EXISTS hotel_dia_alta_note TEXT;
+-- Voucher na pesquisa + crédito Axis (29/12/2026): tabelas novas, sem tocar
+-- em linhas existentes. Ledger em centavos, append-only.
+CREATE TABLE IF NOT EXISTS vouchers (id SERIAL PRIMARY KEY, code TEXT NOT NULL UNIQUE, client_id INTEGER, visitor_key TEXT, kind TEXT NOT NULL, dest_id TEXT, dest_name TEXT, item_kind TEXT, item_id INTEGER, item_name TEXT, origin TEXT NOT NULL DEFAULT 'pesquisa', status TEXT NOT NULL DEFAULT 'gerado', cashback_guaranteed INTEGER NOT NULL DEFAULT 1, cashback_eligible INTEGER NOT NULL DEFAULT 0, day_key TEXT NOT NULL, reservation_record_id INTEGER, claim_value_cents INTEGER, claim_checkout TEXT, claim_note TEXT, claimed_at TIMESTAMPTZ, contacted_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS vouchers_identity_day_idx ON vouchers (visitor_key, client_id, item_kind, item_id, dest_id, day_key);
+CREATE TABLE IF NOT EXISTS credit_ledger (id SERIAL PRIMARY KEY, client_id INTEGER NOT NULL, voucher_id INTEGER, type TEXT NOT NULL, amount_cents INTEGER NOT NULL, reservation_value_cents INTEGER, available_at TIMESTAMPTZ, expires_at TIMESTAMPTZ, note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX IF NOT EXISTS credit_ledger_emissao_voucher_idx ON credit_ledger (voucher_id) WHERE type = 'emissao';
+-- Comprovação de presença + não-acumulação (29/12/2026 17:30).
+ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS proof_type TEXT;
+ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS proof_ref TEXT;
+ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS proof_checked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS proof_checked_at TIMESTAMPTZ;
+ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS house_discount_applied INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS house_discount_note TEXT;
 `;
 
 /** Creates the tables when the database is still empty (first boot) and
