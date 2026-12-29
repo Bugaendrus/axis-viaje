@@ -1889,3 +1889,205 @@ export function CollapsibleListSection({
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Voucher na pesquisa + crédito Axis (decisões de Adelci, 29/12/2026).
+// Texto honesto, sem letra miúda: cashback de 4% em crédito Axis, só para
+// cliente cadastrado no contato com a casa; teto mensal de R$ 900 de
+// crédito emitido muda o texto quando fecha; saldo visível desde a 1ª
+// reserva, uso na 2ª; crédito em até 7 dias após o check-out confirmado.
+
+export function getVisitorKey(): string {
+  try {
+    let key = localStorage.getItem("axis_visitor_key");
+    if (!key) {
+      key = `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem("axis_visitor_key", key);
+    }
+    return key;
+  } catch {
+    return "v-sem-armazenamento";
+  }
+}
+
+export function fmtCents(cents: number): string {
+  return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+export type ResearchVoucher = ApiResponse<typeof api, "generateResearchVoucher">;
+
+export function VoucherCard({ voucher, onGoSignup }: { voucher: ResearchVoucher; onGoSignup?: () => void }) {
+  useEffect(() => {
+    if (voucher.ok && voucher.code) {
+      try { localStorage.setItem("axis_pending_voucher", voucher.code); } catch { /* sem armazenamento */ }
+    }
+  }, [voucher.ok, voucher.code]);
+  if (!voucher.ok || !voucher.code) return null;
+  const alvo = voucher.itemName ?? voucher.destName ?? "seu destino";
+  return (
+    <div className="mb-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+      <p className="font-display text-lg font-semibold text-[var(--text)]">
+        Seu voucher Axis Viaje — {alvo}
+      </p>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Código <strong className="text-[var(--text)]">{voucher.code}</strong>
+        {voucher.expiresAt ? <> · válido até {new Date(voucher.expiresAt).toLocaleDateString("pt-BR")}</> : null}
+      </p>
+      {voucher.cashbackGuaranteed ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Reservando direto com a casa pelo canal Axis Viaje e confirmada a estadia, você ganha{" "}
+          <strong className="text-[var(--text)]">{voucher.cashbackPct}% de volta em crédito Axis</strong>, em até 7 dias
+          após o check-out. O saldo fica visível na sua conta desde a primeira reserva e abate a partir da segunda.
+          A vantagem é garantida pela Axis Viaje — não depende de desconto da casa. Para confirmar, você apresenta a
+          comprovação de que esteve no estabelecimento (fatura ou nota da estadia, cupom ou nota do restaurante,
+          comprovante da operadora do passeio); comprovante de Pix ou cartão, sozinho, não basta. Se a casa já tiver
+          dado um desconto nesta reserva, vale a maior vantagem: o crédito não acumula com desconto da casa.
+        </p>
+      ) : (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Neste mês, o teto de crédito Axis já foi atingido, então este voucher{" "}
+          <strong className="text-[var(--text)]">não carrega a garantia de cashback</strong>. Ele continua valendo como
+          seu código de contato direto com a casa por 12 meses.
+        </p>
+      )}
+      {!voucher.registered && (
+        <div className="mt-3">
+          <p className="text-sm text-[var(--dim)]">
+            O cashback é <strong className="text-[var(--text)]">só para cliente cadastrado</strong>: cadastre-se grátis
+            antes de falar com a casa para guardar o voucher e garantir o crédito. Reserva feita sem cadastro não tem
+            direito ao cashback.
+          </p>
+          {onGoSignup && (
+            <div className="mt-2">
+              <GoldButton onClick={onGoSignup}>Criar meu cadastro grátis</GoldButton>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AxisCreditSection() {
+  const token = getClientToken();
+  const credit = useQuery({
+    queryKey: ["myAxisCredit", token],
+    queryFn: () => api.myAxisCredit({ token: token ?? "" }),
+    enabled: token !== null,
+  });
+  const [claimCode, setClaimCode] = useState("");
+  const [claimValue, setClaimValue] = useState("");
+  const [claimCheckout, setClaimCheckout] = useState("");
+  const [proofType, setProofType] = useState("");
+  const [proofRef, setProofRef] = useState("");
+  const [houseDiscount, setHouseDiscount] = useState(false);
+  const [claimMsg, setClaimMsg] = useState<string | null>(null);
+  if (!token || !credit.data?.ok) return null;
+  const d = credit.data;
+  const claimable = d.vouchers.filter((v) => v.kind === "casa" && v.cashbackEligible && v.cashbackGuaranteed && v.status !== "confirmado");
+  const selectedVoucher = claimable.find((v) => v.code === claimCode);
+  const proofOptions: Array<{ value: string; label: string }> =
+    selectedVoucher?.itemKind === "restaurante"
+      ? [
+          { value: "cupom_fiscal", label: "Cupom fiscal (CNPJ, data e valor)" },
+          { value: "nota_restaurante", label: "Nota do restaurante (CNPJ, data e valor)" },
+        ]
+      : selectedVoucher?.itemKind === "passeio"
+        ? [{ value: "comprovante_operadora", label: "Comprovante da operadora (nome e data do passeio)" }]
+        : [
+            { value: "fatura_estadia", label: "Fatura da estadia (nome, datas e valor)" },
+            { value: "nota_estadia", label: "Nota da estadia (nome, datas e valor)" },
+          ];
+  async function submitClaim() {
+    setClaimMsg(null);
+    try {
+      const res = await api.requestCreditConfirmation({
+        token: token ?? "",
+        code: claimCode,
+        reservationValue: Number(claimValue.replace(",", ".")) || 0,
+        checkout: claimCheckout,
+        note: null,
+        proofType: proofType as "fatura_estadia" | "nota_estadia" | "cupom_fiscal" | "nota_restaurante" | "comprovante_operadora",
+        proofRef: proofRef.trim(),
+        houseDiscountApplied: houseDiscount,
+        houseDiscountNote: null,
+      });
+      setClaimMsg(res.ok
+        ? houseDiscount
+          ? "Pedido registrado. Como a casa já deu desconto nesta reserva, vale a maior vantagem e o crédito não acumula — sua reserva conta normalmente na Axis Viaje."
+          : `Pedido registrado. Envie a foto do documento pelo WhatsApp da Axis Viaje, (84) 99483-3737, com o código ${claimCode}. Conferida a comprovação de presença, seu crédito de ${fmtCents(res.expectedCreditCents ?? 0)} entra em até 7 dias após o check-out.`
+        : (res.error ?? "Não foi possível registrar."));
+      if (res.ok) void credit.refetch();
+    } catch {
+      setClaimMsg("Não foi possível registrar agora. Tente de novo.");
+    }
+  }
+  return (
+    <div className="mt-4 rounded-[10px] border border-[var(--border)] p-4">
+      <p className="font-display text-lg font-semibold text-[var(--text)]">Meu crédito Axis</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Saldo liberado: <strong className="text-[var(--text)]">{fmtCents(d.balanceCents)}</strong>
+        {d.pendingCents > 0 ? <> · a liberar: {fmtCents(d.pendingCents)} (até 7 dias após o check-out)</> : null}
+        {d.nextExpiry ? <> · validade mais próxima: {new Date(d.nextExpiry).toLocaleDateString("pt-BR")}</> : null}
+      </p>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        {d.canUse
+          ? "Uso liberado: o crédito abate sua próxima reserva direta pela Axis Viaje."
+          : "O saldo já é seu e fica visível aqui; o uso libera na sua segunda reserva (após a primeira confirmada)."}
+      </p>
+      {d.vouchers.length > 0 && (
+        <ul className="mt-3 space-y-1 text-sm text-[var(--dim)]">
+          {d.vouchers.slice(0, 10).map((v) => (
+            <li key={v.code}>
+              <strong className="text-[var(--text)]">{v.code}</strong> — {v.itemName ?? v.destName ?? "destino"} · {v.status} · válido até {new Date(v.expiresAt).toLocaleDateString("pt-BR")}
+              {!v.cashbackGuaranteed ? " · sem garantia de cashback (teto do mês)" : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+      {claimable.length > 0 && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Field label="Voucher da reserva">
+            <select className={inputCls} value={claimCode} onChange={(e) => setClaimCode(e.target.value)}>
+              <option value="">Escolha…</option>
+              {claimable.map((v) => (
+                <option key={v.code} value={v.code}>{v.code} — {v.itemName ?? ""}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Valor pago na reserva (R$)">
+            <input className={inputCls} type="number" inputMode="decimal" value={claimValue} onChange={(e) => setClaimValue(e.target.value)} />
+          </Field>
+          <Field label="Data do check-out">
+            <input className={inputCls} type="date" value={claimCheckout} onChange={(e) => setClaimCheckout(e.target.value)} />
+          </Field>
+          <Field label="Comprovação de presença">
+            <select className={inputCls} value={proofType} onChange={(e) => setProofType(e.target.value)}>
+              <option value="">Escolha o documento…</option>
+              {proofOptions.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Dados do documento (número, data e valor)">
+            <input className={inputCls} value={proofRef} onChange={(e) => setProofRef(e.target.value)} placeholder="Ex.: nota 1234, 28/12/2026, R$ 300,00" />
+          </Field>
+          <div className="sm:col-span-3">
+            <p className="mb-2 text-sm text-[var(--dim)]">
+              Comprovante de Pix ou cartão, sozinho, não prova que você esteve no estabelecimento. Depois de enviar o
+              pedido, mande a foto do documento pelo WhatsApp da Axis Viaje, (84) 99483-3737, com o código do voucher.
+            </p>
+            <label className="mb-3 flex items-start gap-2 text-sm text-[var(--dim)]">
+              <input type="checkbox" checked={houseDiscount} onChange={(e) => setHouseDiscount(e.target.checked)} className="mt-1" />
+              <span>A casa já me deu um desconto nesta reserva. Entendo que vale a maior vantagem: o crédito Axis não acumula com desconto da casa.</span>
+            </label>
+            <GoldButton onClick={() => void submitClaim()} disabled={!claimCode || !claimValue || !claimCheckout || !proofType || proofRef.trim().length < 4}>
+              Pedir confirmação e crédito de {d.cashbackPct}%
+            </GoldButton>
+            {claimMsg && <p className="mt-2 text-sm text-[var(--dim)]">{claimMsg}</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
