@@ -327,6 +327,8 @@ function OwnerDashboard({ token, data }: { token: string; data: OwnerData }) {
 
       <VoucherCreditSection token={token} />
 
+      <PartnersSection token={token} />
+
       {/* Acessos e conversão */}
       <div>
         <h3 className="font-display mb-3 text-xl font-semibold">Acessos e conversão</h3>
@@ -1271,7 +1273,7 @@ function VoucherCreditSection({ token }: { token: string }) {
                 <tbody>
                   {d.byHouse.map((h) => (
                     <tr key={`${h.itemKind}:${h.itemId}`} className="border-t border-[var(--border)]">
-                      <td className="px-3 py-2">{h.itemName}{h.destName ? ` · ${h.destName}` : ""}</td>
+                      <td className="px-3 py-2">{h.itemName}{h.destName ? ` · ${h.destName}` : ""} <span className="text-xs text-[var(--dim)]">({h.itemKind} #{h.itemId})</span></td>
                       <td className="px-3 py-2">{h.vouchers}</td>
                       <td className="px-3 py-2">{h.contatos}</td>
                       <td className="px-3 py-2">{h.cadastrados}</td>
@@ -1280,6 +1282,337 @@ function VoucherCreditSection({ token }: { token: string }) {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+
+// Área do Parceiro, fase 1 (29/12/2026 18:08): o proprietário cria o
+// login de cada casa (tipo + ID da ficha no catálogo — o ID aparece na
+// tabela por casa do painel de voucher acima), ajusta a comissão
+// (padrão 8%) e acompanha demanda, ratio anti-subregistro
+// registros/(contatos||vouchers) e o fechamento semanal agregado por
+// parceiro/semana, que é a base da notificação de demanda em lote
+// semanal (fase 1 só a visão; o envio vem depois). A casa entra por
+// #/parceiro e vê só a própria ficha, demanda agregada, sem dado
+// pessoal além de primeiro nome + código nos registros dela.
+function PartnersSection({ token }: { token: string }) {
+  const queryClient = useQueryClient();
+  const panel = useQuery({
+    queryKey: ["ownerListPartners", token],
+    queryFn: () => api.ownerListPartners({ token }),
+  });
+  const [msg, setMsg] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    itemKind: "hospedagem" as "hospedagem" | "restaurante" | "passeio",
+    itemId: "",
+    itemName: "",
+    destId: "",
+    destName: "",
+    email: "",
+    password: "",
+    commissionPct: "8",
+  });
+  const [commissionById, setCommissionById] = useState<Record<number, string>>({});
+  const invalidate = () => void queryClient.invalidateQueries({ queryKey: ["ownerListPartners", token] });
+
+  const create = useMutation({
+    mutationFn: () =>
+      api.ownerCreatePartner({
+        token,
+        itemKind: form.itemKind,
+        itemId: Number(form.itemId) || 0,
+        itemName: form.itemName.trim() || null,
+        destId: form.destId.trim() || null,
+        destName: form.destName.trim() || null,
+        email: form.email.trim(),
+        password: form.password,
+        commissionPct: form.commissionPct.trim() ? Number(form.commissionPct.replace(",", ".")) : null,
+      }),
+    onSuccess: (res) => {
+      if (!res.ok || !res.partner) {
+        setMsg(res.error ?? "Não foi possível criar o login do parceiro.");
+        return;
+      }
+      setMsg(
+        `Login criado para ${res.partner.itemName}${res.partner.destName ? ` (${res.partner.destName})` : ""}: ${res.partner.email}, comissão de ${res.partner.commissionPct.toLocaleString("pt-BR")}%. Passe para a casa o endereço com #/parceiro, o e-mail e a senha.`,
+      );
+      setForm({ ...form, itemId: "", itemName: "", destId: "", destName: "", email: "", password: "" });
+      invalidate();
+    },
+    onError: () => setMsg("Não foi possível criar o login agora. Tente de novo."),
+  });
+
+  const setPartner = useMutation({
+    mutationFn: (vars: { partnerId: number; active?: boolean; commissionPct?: number }) =>
+      api.ownerSetPartner({ token, partnerId: vars.partnerId, active: vars.active, commissionPct: vars.commissionPct }),
+    onSuccess: (res) => {
+      setMsg(
+        res.ok && res.partner
+          ? `${res.partner.itemName}: ${res.partner.active ? "ativo" : "desativado (sessões encerradas)"}, comissão de ${res.partner.commissionPct.toLocaleString("pt-BR")}%.`
+          : (res.error ?? "Não foi possível alterar o parceiro."),
+      );
+      invalidate();
+    },
+    onError: () => setMsg("Não foi possível alterar o parceiro agora."),
+  });
+
+  const d = panel.data;
+  const kindLabel: Record<string, string> = {
+    hospedagem: "Hospedagem",
+    restaurante: "Restaurante",
+    passeio: "Passeio",
+  };
+  return (
+    <div>
+      <h3 className="font-display mb-3 text-xl font-semibold">Parceiros — Área do Parceiro</h3>
+      <p className="mb-3 text-sm text-[var(--dim)]">
+        Cada casa parceira ganha um login próprio e entra por <strong className="text-[var(--text)]">#/parceiro</strong>.
+        Ela vê só a própria ficha: demanda agregada (vouchers, contatos, cadastros, pesquisas do destino), sem dado
+        pessoal — primeiro nome e código só nos registros que ela lançar. O registro nasce na apresentação do
+        voucher (código + valor), com comissão padrão de 8% e crédito Axis de 4% ao cliente elegível, sem acumular
+        com desconto da casa. O cliente contesta o valor em até 48h; silêncio confirma. O ratio
+        registros/(contatos||vouchers) mostra subregistro: demanda entregue sem registro lançado.
+      </p>
+      {msg && <p className="mb-3 text-sm">{msg}</p>}
+
+      <div className="mb-4 rounded-[10px] border border-[var(--border)] p-3">
+        <h4 className="mb-2 font-semibold">Criar login de parceiro</h4>
+        <p className="mb-3 text-xs text-[var(--dim)]">
+          O ID da ficha aparece na tabela por casa do painel de voucher acima (ex.: hospedagem #123). Nome e destino
+          gravados são os do catálogo para esse tipo+ID — os campos abaixo são só conferência.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Tipo de casa">
+            <select
+              className={inputCls}
+              value={form.itemKind}
+              onChange={(e) => setForm({ ...form, itemKind: e.target.value as typeof form.itemKind })}
+            >
+              <option value="hospedagem">Hospedagem</option>
+              <option value="restaurante">Restaurante</option>
+              <option value="passeio">Passeio</option>
+            </select>
+          </Field>
+          <Field label="ID da ficha no catálogo">
+            <input
+              className={inputCls}
+              type="number"
+              inputMode="numeric"
+              value={form.itemId}
+              onChange={(e) => setForm({ ...form, itemId: e.target.value })}
+              placeholder="Ex.: 123"
+            />
+          </Field>
+          <Field label="Comissão (%)">
+            <input
+              className={inputCls}
+              type="text"
+              inputMode="decimal"
+              value={form.commissionPct}
+              onChange={(e) => setForm({ ...form, commissionPct: e.target.value })}
+            />
+          </Field>
+          <Field label="Nome da casa (conferência)">
+            <input
+              className={inputCls}
+              value={form.itemName}
+              onChange={(e) => setForm({ ...form, itemName: e.target.value })}
+            />
+          </Field>
+          <Field label="ID do destino (conferência)">
+            <input
+              className={inputCls}
+              value={form.destId}
+              onChange={(e) => setForm({ ...form, destId: e.target.value })}
+            />
+          </Field>
+          <Field label="Destino (conferência)">
+            <input
+              className={inputCls}
+              value={form.destName}
+              onChange={(e) => setForm({ ...form, destName: e.target.value })}
+            />
+          </Field>
+          <Field label="E-mail de login da casa">
+            <input
+              className={inputCls}
+              type="email"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              placeholder="voce@sua-casa.com.br"
+            />
+          </Field>
+          <Field label="Senha inicial (mínimo 8)">
+            <input
+              className={inputCls}
+              type="text"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              placeholder="Senha que você vai passar à casa"
+            />
+          </Field>
+          <div className="flex items-end">
+            <GoldButton
+              onClick={() => create.mutate()}
+              disabled={
+                create.isPending ||
+                !form.itemId ||
+                !form.email.trim() ||
+                form.password.length < 8
+              }
+            >
+              Criar login do parceiro
+            </GoldButton>
+          </div>
+        </div>
+      </div>
+
+      {!d?.ok ? (
+        <p className="text-sm text-[var(--dim)]">
+          {panel.isLoading ? "Carregando parceiros…" : (d?.error ?? "Sem leitura agora.")}
+        </p>
+      ) : d.partners.length === 0 ? (
+        <p className="text-sm text-[var(--dim)]">Nenhum parceiro criado ainda.</p>
+      ) : (
+        <>
+          <div className="space-y-3">
+            {d.partners.map((view) => {
+              const p = view.partner;
+              const ratioPct =
+                view.demand.ratio === null ? null : Math.round(view.demand.ratio * 1000) / 10;
+              return (
+                <div key={p.id} className="rounded-[10px] border border-[var(--border)] p-3 text-sm">
+                  <p>
+                    <strong>{p.itemName}</strong>
+                    {p.destName ? ` · ${p.destName}` : ""} · {kindLabel[p.itemKind] ?? p.itemKind} #{p.itemId} ·{" "}
+                    {p.email} · {p.active ? "ativo" : "desativado"} · comissão{" "}
+                    {p.commissionPct.toLocaleString("pt-BR")}%
+                  </p>
+                  <p className="mt-1 text-[var(--dim)]">
+                    Demanda: {view.demand.vouchers} vouchers · {view.demand.contatos} contatos ·{" "}
+                    {view.demand.cadastrados} com cadastro · {view.demand.pesquisasDestino} pesquisas do destino ·
+                    ratio registros/demanda{" "}
+                    <strong className="text-[var(--text)]">
+                      {ratioPct === null ? "— (sem demanda ainda)" : `${ratioPct.toLocaleString("pt-BR")}%`}
+                    </strong>
+                  </p>
+                  <p className="mt-1 text-[var(--dim)]">
+                    Registros: {view.totals.registros} · valor {fmtCents(view.totals.valueCents)} · comissão{" "}
+                    {fmtCents(view.totals.commissionCents)} · crédito emitido {fmtCents(view.totals.creditCents)}
+                    {view.totals.contestados > 0 ? ` · ${view.totals.contestados} contestado(s)` : ""}
+                  </p>
+                  {view.weekly.length > 0 && (
+                    <p className="mt-1 text-xs text-[var(--dim)]">
+                      Fechamento semanal:{" "}
+                      {view.weekly
+                        .slice(0, 4)
+                        .map(
+                          (w) =>
+                            `${w.weekKey}: ${w.registros} registro(s), ${fmtCents(w.valueCents)}, comissão ${fmtCents(w.commissionCents)}, crédito ${fmtCents(w.creditCents)}`,
+                        )
+                        .join(" · ")}
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap items-end gap-2">
+                    <Field label="Comissão (%)">
+                      <input
+                        className={inputCls}
+                        type="text"
+                        inputMode="decimal"
+                        value={commissionById[p.id] ?? String(p.commissionPct).replace(".", ",")}
+                        onChange={(e) => setCommissionById((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                      />
+                    </Field>
+                    <GhostButton
+                      onClick={() =>
+                        setPartner.mutate({
+                          partnerId: p.id,
+                          commissionPct: Number((commissionById[p.id] ?? "").replace(",", ".")),
+                        })
+                      }
+                      disabled={setPartner.isPending || !(commissionById[p.id] ?? "").trim()}
+                    >
+                      Salvar comissão
+                    </GhostButton>
+                    <GhostButton
+                      onClick={() => setPartner.mutate({ partnerId: p.id, active: !p.active })}
+                      disabled={setPartner.isPending}
+                    >
+                      {p.active ? "Desativar" : "Ativar"}
+                    </GhostButton>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {d.weeklyClosings.length > 0 && (
+            <div className="mt-4">
+              <h4 className="mb-2 font-semibold">Fechamento semanal por parceiro (lote semanal)</h4>
+              <div className="overflow-x-auto rounded-[10px] border border-[var(--border)]">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead>
+                    <tr className="bg-[var(--surface-2)] text-[var(--dim)]">
+                      <th className="px-3 py-2 font-medium">Semana</th>
+                      <th className="px-3 py-2 font-medium">Casa</th>
+                      <th className="px-3 py-2 font-medium">Registros</th>
+                      <th className="px-3 py-2 font-medium">Valor</th>
+                      <th className="px-3 py-2 font-medium">Comissão</th>
+                      <th className="px-3 py-2 font-medium">Crédito</th>
+                      <th className="px-3 py-2 font-medium">Contestados</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.weeklyClosings.map((w) => (
+                      <tr key={`${w.partnerId}:${w.weekKey}`} className="border-t border-[var(--border)]">
+                        <td className="px-3 py-2 font-medium">{w.weekKey}</td>
+                        <td className="px-3 py-2">
+                          {w.itemName}
+                          {w.destName ? ` · ${w.destName}` : ""}
+                        </td>
+                        <td className="px-3 py-2">{w.registros}</td>
+                        <td className="px-3 py-2">{fmtCents(w.valueCents)}</td>
+                        <td className="px-3 py-2">{fmtCents(w.commissionCents)}</td>
+                        <td className="px-3 py-2">{fmtCents(w.creditCents)}</td>
+                        <td className="px-3 py-2">{w.contestados}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-xs text-[var(--dim)]">
+                Esta é a visão do fechamento para a notificação de demanda em lote semanal. O envio automático entra
+                numa fase seguinte — por enquanto, nada sai daqui sozinho.
+              </p>
+            </div>
+          )}
+
+          {d.contested.length > 0 && (
+            <div className="mt-4">
+              <h4 className="mb-2 font-semibold">Registros contestados pelo cliente</h4>
+              <ul className="space-y-2">
+                {d.contested.map((c) => (
+                  <li key={c.recordId} className="rounded-[10px] border border-[var(--border)] p-3 text-sm">
+                    <p>
+                      <strong>{c.code}</strong> · {c.itemName}
+                      {c.clientFirstName ? ` · ${c.clientFirstName}` : ""} · registrado{" "}
+                      {fmtCents(c.valueCents)}
+                      {c.clientClaimedValueCents !== null
+                        ? ` · cliente diz que pagou ${fmtCents(c.clientClaimedValueCents)}`
+                        : ""}
+                    </p>
+                    {c.clientContestNote && <p className="mt-1 text-[var(--dim)]">“{c.clientContestNote}”</p>}
+                    <p className="mt-1 text-xs text-[var(--dim)]">
+                      Resolução manual com a casa: contestação não muda valor, comissão nem crédito sozinha.
+                    </p>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </>
