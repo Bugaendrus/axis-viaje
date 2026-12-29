@@ -15,7 +15,7 @@ z,
 type ActionsModule,
 type Ctx,
 } from "./runtime";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { crossRadars, type RadarHit } from "./radars";
 import * as schema from "./schema";
 import { ESTAB_COORDS, SEED, type SeedDest, type SeedEstab, type SeedHotel, type SeedTour } from "./seed";
@@ -11758,6 +11758,241 @@ export async function assistantAnswer(
   return { kind: "fora-da-base", reply: ASSISTANT_FALLBACK };
 }
 
+
+// ---------------------------------------------------------------------------
+// Área do Parceiro, fase 1 (decisão de Adelci, 29/12/2026 18:08).
+//
+// Login por casa, criado só pelo proprietário. O parceiro vê SOMENTE a
+// própria casa e somente demanda AGREGADA (vouchers, contatos, cadastros,
+// pesquisas do destino) — nenhum dado pessoal; nos registros que ele
+// lançou, só primeiro nome do cliente + código do voucher. Sem foto do
+// cliente (LGPD). O registro nasce na apresentação do voucher (casa
+// digita código + valor): comissão padrão de 8% (configurável pelo
+// proprietário por parceiro) e crédito Axis de 4% ao cliente quando
+// elegível (cadastro no contato), garantido (teto do mês) e sem desconto
+// da casa — vantagem da casa não acumula com crédito. Cliente contesta o
+// valor registrado em até 48h; silêncio no prazo confirma o registro.
+// Anti-subregistro: ratio registros/(contatos||vouchers) por casa, no
+// painel do parceiro e na lista do proprietário. Fechamento semanal
+// agregado por parceiro/semana (week_key) é a base da notificação de
+// demanda em lote semanal — fase 1 monta a visão; o envio vem depois.
+
+const PARTNER_CONTEST_WINDOW_MS = 48 * 3600_000;
+const PARTNER_DEFAULT_COMMISSION_PCT = 8;
+
+type PartnerRow = typeof schema.partnerAccounts.$inferSelect;
+type PartnerRecordRow = typeof schema.partnerRecords.$inferSelect;
+
+/** Semana ISO (segunda a domingo) do dia civil em America/Fortaleza: "2027-W01". */
+function partnerWeekKey(d = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Fortaleza",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
+  const date = new Date(Date.UTC(get("year"), get("month") - 1, get("day")));
+  // ISO 8601: a semana pertence ao ano da quinta-feira dela.
+  const dayNum = (date.getUTCDay() + 6) % 7; // segunda=0 ... domingo=6
+  date.setUTCDate(date.getUTCDate() - dayNum + 3); // quinta da semana
+  const isoYear = date.getUTCFullYear();
+  const firstThursday = new Date(Date.UTC(isoYear, 0, 4));
+  const firstDayNum = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - firstDayNum + 3);
+  const week = 1 + Math.round((date.getTime() - firstThursday.getTime()) / (7 * 24 * 3600_000));
+  return `${isoYear}-W${String(week).padStart(2, "0")}`;
+}
+
+function partnerFirstName(name: string | null | undefined): string | null {
+  const first = name?.trim().split(/\s+/)[0];
+  return first ? first : null;
+}
+
+function publicPartner(p: PartnerRow) {
+  return {
+    id: p.id,
+    itemKind: p.itemKind,
+    itemId: p.itemId,
+    itemName: p.itemName,
+    destId: p.destId,
+    destName: p.destName,
+    email: p.email,
+    commissionPct: finiteOrZero(p.commissionPct),
+    active: p.active === 1,
+    createdAt: p.createdAt.toISOString(),
+  };
+}
+
+const partnerHouseSchema = z.object({
+  id: z.number(),
+  itemKind: z.string(),
+  itemId: z.number(),
+  itemName: z.string(),
+  destId: z.string().nullable(),
+  destName: z.string().nullable(),
+  email: z.string(),
+  commissionPct: z.number(),
+  active: z.boolean(),
+  createdAt: z.string(),
+});
+
+const partnerDemandSchema = z.object({
+  vouchers: z.number(),
+  contatos: z.number(),
+  cadastrados: z.number(),
+  pesquisasDestino: z.number(),
+  registros: z.number(),
+  // Anti-subregistro: registros lançados pela casa sobre a demanda que a
+  // Axis entregou (contatos; sem contato registrado, vouchers da casa).
+  // null = ainda sem demanda para comparar.
+  ratio: z.number().nullable(),
+});
+
+const partnerWeeklySchema = z.object({
+  weekKey: z.string(),
+  registros: z.number(),
+  valueCents: z.number(),
+  commissionCents: z.number(),
+  creditCents: z.number(),
+  contestados: z.number(),
+});
+
+const partnerRecordSchema = z.object({
+  id: z.number(),
+  code: z.string(),
+  clientFirstName: z.string().nullable(),
+  valueCents: z.number(),
+  commissionCents: z.number(),
+  creditCents: z.number(),
+  houseDiscountApplied: z.boolean(),
+  status: z.string(),
+  clientContestNote: z.string().nullable(),
+  clientClaimedValueCents: z.number().nullable(),
+  clientContestAt: z.string().nullable(),
+  contestDeadlineAt: z.string(),
+  weekKey: z.string(),
+  createdAt: z.string(),
+});
+
+function partnerRecordOut(r: PartnerRecordRow, clientFirstName: string | null) {
+  return {
+    id: r.id,
+    code: r.code,
+    clientFirstName,
+    valueCents: r.valueCents,
+    commissionCents: r.commissionCents,
+    creditCents: r.creditCents,
+    houseDiscountApplied: r.houseDiscountApplied === 1,
+    status: r.status,
+    clientContestNote: r.clientContestNote,
+    clientClaimedValueCents: r.clientClaimedValueCents,
+    clientContestAt: r.clientContestAt?.toISOString() ?? null,
+    contestDeadlineAt: new Date(r.createdAt.getTime() + PARTNER_CONTEST_WINDOW_MS).toISOString(),
+    weekKey: r.weekKey,
+    createdAt: r.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Silêncio vale: registro sem contestação depois de 48h vira confirmado.
+ * Promoção preguiçosa nas leituras (sem cron): persiste a virada e devolve
+ * as linhas já com o status final.
+ */
+async function settlePartnerRecords(db: Db, rows: PartnerRecordRow[]): Promise<PartnerRecordRow[]> {
+  const now = Date.now();
+  for (const r of rows) {
+    if (r.status === "registrado" && now - r.createdAt.getTime() >= PARTNER_CONTEST_WINDOW_MS) {
+      await db
+        .update(schema.partnerRecords)
+        .set({ status: "confirmado" })
+        .where(eq(schema.partnerRecords.id, r.id));
+      r.status = "confirmado";
+    }
+  }
+  return rows;
+}
+
+/** Demanda agregada da casa a partir dos vouchers dela (sem dado pessoal). */
+function partnerDemand(
+  casaVouchers: Array<{ contactedAt: Date | null; clientId: number | null }>,
+  pesquisasDestino: number,
+  registros: number,
+) {
+  const vouchers = casaVouchers.length;
+  const contatos = casaVouchers.filter((v) => v.contactedAt !== null).length;
+  const cadastrados = casaVouchers.filter((v) => v.clientId !== null).length;
+  const base = contatos > 0 ? contatos : vouchers;
+  return {
+    vouchers,
+    contatos,
+    cadastrados,
+    pesquisasDestino,
+    registros,
+    ratio: base > 0 ? Math.round((registros / base) * 1000) / 1000 : null,
+  };
+}
+
+/** Fechamento semanal agregado (registros, valor, comissão, crédito). */
+function partnerWeeklyClosings(records: PartnerRecordRow[]) {
+  const byWeek = new Map<string, z.infer<typeof partnerWeeklySchema>>();
+  for (const r of records) {
+    const row = byWeek.get(r.weekKey) ?? {
+      weekKey: r.weekKey,
+      registros: 0,
+      valueCents: 0,
+      commissionCents: 0,
+      creditCents: 0,
+      contestados: 0,
+    };
+    row.registros += 1;
+    row.valueCents += r.valueCents;
+    row.commissionCents += r.commissionCents;
+    row.creditCents += r.creditCents;
+    if (r.status === "contestado") row.contestados += 1;
+    byWeek.set(r.weekKey, row);
+  }
+  return [...byWeek.values()].sort((a, b) => b.weekKey.localeCompare(a.weekKey));
+}
+
+/**
+ * Valida a sessão do parceiro (30 dias, renovação deslizante, mesmo
+ * desenho da sessão do cliente). Parceiro desativado não entra nem com
+ * sessão viva; sessão vencida é apagada na validação.
+ */
+async function partnerFromToken(
+  ctx: Ctx,
+  token: string | null | undefined,
+): Promise<PartnerRow | null> {
+  if (!token) return null;
+  const db = ctx.db<typeof schema>();
+  const session = (
+    await db.select().from(schema.partnerSessions).where(eq(schema.partnerSessions.token, token))
+  )[0];
+  if (!session) return null;
+  const now = Date.now();
+  if (session.expiresAt && session.expiresAt.getTime() <= now) {
+    await db.delete(schema.partnerSessions).where(eq(schema.partnerSessions.token, token));
+    return null;
+  }
+  const partner = (
+    await db.select().from(schema.partnerAccounts).where(eq(schema.partnerAccounts.id, session.partnerId))
+  )[0];
+  if (!partner || partner.active !== 1) return null;
+  const patch: Partial<{ lastSeenAt: Date; expiresAt: Date }> = {};
+  if (!session.lastSeenAt || now - session.lastSeenAt.getTime() >= SESSION_TOUCH_MS) {
+    patch.lastSeenAt = new Date(now);
+  }
+  if (!session.expiresAt || session.expiresAt.getTime() - now <= SESSION_RENEW_AFTER_MS) {
+    patch.expiresAt = new Date(now + SESSION_TTL_MS);
+  }
+  if (patch.lastSeenAt || patch.expiresAt) {
+    await db.update(schema.partnerSessions).set(patch).where(eq(schema.partnerSessions.token, token));
+  }
+  return partner;
+}
+
+
 export const Actions = {
   seedCatalog: defineAction({
     description:
@@ -18863,16 +19098,56 @@ export const Actions = {
         availableAt: z.string().nullable(), expiresAt: z.string().nullable(),
         note: z.string().nullable(), createdAt: z.string(),
       })),
+      // Registros lançados pela casa parceira na apresentação do voucher
+      // (Área do Parceiro, 29/12/2026): o cliente vê valor registrado,
+      // casa, crédito e status, e pode contestar o valor em até 48h.
+      // Comissão da casa NUNCA entra aqui — parceria/comissão não vão ao
+      // cliente.
+      partnerRecords: z.array(z.object({
+        id: z.number(), code: z.string(), itemName: z.string().nullable(), destName: z.string().nullable(),
+        valueCents: z.number(), creditCents: z.number(), houseDiscountApplied: z.boolean(),
+        status: z.string(), clientContestNote: z.string().nullable(),
+        clientClaimedValueCents: z.number().nullable(), clientContestAt: z.string().nullable(),
+        contestDeadlineAt: z.string(), createdAt: z.string(),
+      })),
     }),
     async handler(ctx, args) {
-      const empty = { balanceCents: 0, pendingCents: 0, confirmedReservations: 0, canUse: false, nextExpiry: null, cashbackPct: CASHBACK_PCT, claimCapsCents: { restaurante: CLAIM_CAP_CENTS_BY_KIND.restaurante!, passeio: CLAIM_CAP_CENTS_BY_KIND.passeio!, hospedagem: CLAIM_CAP_CENTS_BY_KIND.hospedagem! }, vouchers: [], entries: [] };
+      const empty = { balanceCents: 0, pendingCents: 0, confirmedReservations: 0, canUse: false, nextExpiry: null, cashbackPct: CASHBACK_PCT, claimCapsCents: { restaurante: CLAIM_CAP_CENTS_BY_KIND.restaurante!, passeio: CLAIM_CAP_CENTS_BY_KIND.passeio!, hospedagem: CLAIM_CAP_CENTS_BY_KIND.hospedagem! }, vouchers: [], entries: [], partnerRecords: [] };
       const client = await clientFromToken(ctx, args.token);
       if (!client) return { ok: false, error: "Entre no seu cadastro para ver seu crédito.", ...empty };
       const db = ctx.db<typeof schema>();
       const summary = await creditSummary(db as never, client.id);
       const myVouchers = await db.select().from(schema.vouchers).where(eq(schema.vouchers.clientId, client.id)).orderBy(desc(schema.vouchers.id)).limit(30);
+      // Registros do parceiro desta conta: pelo cadastro gravado no
+      // registro ou pelo código de um voucher guardado na conta.
+      const byClient = await db.select().from(schema.partnerRecords).where(eq(schema.partnerRecords.clientId, client.id));
+      const myCodes = myVouchers.map((v) => v.code);
+      const byCode = myCodes.length > 0
+        ? await db.select().from(schema.partnerRecords).where(inArray(schema.partnerRecords.code, myCodes))
+        : [];
+      const recordById = new Map<number, PartnerRecordRow>();
+      for (const r of [...byClient, ...byCode]) recordById.set(r.id, r);
+      const myPartnerRecords = await settlePartnerRecords(
+        db,
+        [...recordById.values()].sort((a, b) => b.id - a.id).slice(0, 30),
+      );
+      const partnerRows = myPartnerRecords.length > 0 ? await db.select().from(schema.partnerAccounts) : [];
+      const partnerById = new Map(partnerRows.map((p) => [p.id, p]));
+      const voucherByCode = new Map(myVouchers.map((v) => [v.code, v]));
       return {
         ok: true, error: null, ...summary, cashbackPct: CASHBACK_PCT, claimCapsCents: empty.claimCapsCents,
+        partnerRecords: myPartnerRecords.map((r) => ({
+          id: r.id, code: r.code,
+          itemName: partnerById.get(r.partnerId)?.itemName ?? voucherByCode.get(r.code)?.itemName ?? null,
+          destName: partnerById.get(r.partnerId)?.destName ?? voucherByCode.get(r.code)?.destName ?? null,
+          valueCents: r.valueCents, creditCents: r.creditCents,
+          houseDiscountApplied: r.houseDiscountApplied === 1,
+          status: r.status, clientContestNote: r.clientContestNote,
+          clientClaimedValueCents: r.clientClaimedValueCents,
+          clientContestAt: r.clientContestAt?.toISOString() ?? null,
+          contestDeadlineAt: new Date(r.createdAt.getTime() + PARTNER_CONTEST_WINDOW_MS).toISOString(),
+          createdAt: r.createdAt.toISOString(),
+        })),
         vouchers: myVouchers.map((v) => ({
           code: v.code, kind: v.kind, itemKind: v.itemKind, itemName: v.itemName, destName: v.destName, status: v.status,
           cashbackGuaranteed: v.cashbackGuaranteed === 1, cashbackEligible: v.cashbackEligible === 1,
@@ -19078,6 +19353,706 @@ export const Actions = {
       });
       const after = await creditSummary(db as never, args.clientId);
       return { ok: true, error: null, balanceCents: after.balanceCents };
+    },
+  }),
+
+  ownerCreatePartner: defineAction({
+    description:
+      "Owner-only: cria o login da Área do Parceiro para uma casa (hospedagem, restaurante ou passeio). A casa é conferida no catálogo pelo tipo+ID e nome/destino gravados são os do catálogo. Comissão padrão de 8%, configurável por parceiro. E-mail é único; senha com hash PBKDF2, nunca devolvida.",
+    request: z.object({
+      token: z.string().max(200),
+      itemKind: z.enum(["hospedagem", "restaurante", "passeio"]),
+      itemId: z.number().int().positive(),
+      itemName: z.string().trim().max(200).nullable().optional(),
+      destId: z.string().trim().max(20).nullable().optional(),
+      destName: z.string().trim().max(200).nullable().optional(),
+      email: z.string().trim().email().max(160),
+      password: z.string().min(8).max(72),
+      commissionPct: z.number().min(0).max(50).nullable().optional(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      partner: partnerHouseSchema.nullable(),
+    }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Acesso restrito ao proprietário.", partner: null };
+      }
+      const db = ctx.db<typeof schema>();
+      // A casa precisa existir no catálogo: o login nasce amarrado à
+      // ficha real (tipo+ID), com nome/destino canônicos dela — o que o
+      // formulário digitou é só conferência visual do proprietário.
+      let house: { name: string; destId: string } | null = null;
+      if (args.itemKind === "hospedagem") {
+        const h = (await db.select().from(schema.hotels).where(eq(schema.hotels.id, args.itemId)))[0];
+        if (h) house = { name: h.name, destId: h.destId };
+      } else if (args.itemKind === "restaurante") {
+        const e = (
+          await db.select().from(schema.establishments).where(eq(schema.establishments.id, args.itemId))
+        )[0];
+        if (e) house = { name: e.name, destId: e.destId };
+      } else {
+        const t = (await db.select().from(schema.tours).where(eq(schema.tours.id, args.itemId)))[0];
+        if (t) house = { name: t.name, destId: t.destId };
+      }
+      if (!house) {
+        return {
+          ok: false,
+          error: `Casa não encontrada no catálogo para ${args.itemKind} #${args.itemId}. Confira o ID na tabela por casa do painel de voucher.`,
+          partner: null,
+        };
+      }
+      const email = args.email.toLowerCase();
+      const existing = await db
+        .select()
+        .from(schema.partnerAccounts)
+        .where(eq(schema.partnerAccounts.email, email));
+      if (existing.length > 0) {
+        return { ok: false, error: "Este e-mail já tem login de parceiro.", partner: null };
+      }
+      const dest = (
+        await db.select().from(schema.destinations).where(eq(schema.destinations.id, house.destId))
+      )[0];
+      const inserted = await db
+        .insert(schema.partnerAccounts)
+        .values({
+          itemKind: args.itemKind,
+          itemId: args.itemId,
+          itemName: house.name,
+          destId: house.destId,
+          destName: dest?.name ?? args.destName ?? null,
+          email,
+          passwordHash: await hashPassword(args.password),
+          commissionPct: args.commissionPct ?? PARTNER_DEFAULT_COMMISSION_PCT,
+          active: 1,
+        })
+        .returning();
+      ctx.invalidateQueries();
+      return { ok: true, error: null, partner: publicPartner(inserted[0]!) };
+    },
+  }),
+
+  ownerListPartners: defineAction({
+    description:
+      "Owner-only: parceiros com demanda agregada da casa, ratio anti-subregistro registros/(contatos||vouchers), totais registrados (valor, comissão, crédito), fechamento semanal agregado por parceiro/semana (base da notificação de demanda em lote semanal; envio depois) e registros contestados aguardando resolução.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      partners: z.array(
+        z.object({
+          partner: partnerHouseSchema,
+          demand: partnerDemandSchema,
+          totals: z.object({
+            registros: z.number(),
+            valueCents: z.number(),
+            commissionCents: z.number(),
+            creditCents: z.number(),
+            contestados: z.number(),
+          }),
+          weekly: z.array(partnerWeeklySchema),
+        }),
+      ),
+      weeklyClosings: z.array(
+        z.object({
+          partnerId: z.number(),
+          itemName: z.string(),
+          destName: z.string().nullable(),
+          weekKey: z.string(),
+          registros: z.number(),
+          valueCents: z.number(),
+          commissionCents: z.number(),
+          creditCents: z.number(),
+          contestados: z.number(),
+        }),
+      ),
+      contested: z.array(
+        z.object({
+          recordId: z.number(),
+          code: z.string(),
+          partnerId: z.number(),
+          itemName: z.string(),
+          clientFirstName: z.string().nullable(),
+          valueCents: z.number(),
+          clientClaimedValueCents: z.number().nullable(),
+          clientContestNote: z.string().nullable(),
+          clientContestAt: z.string().nullable(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const empty = { partners: [], weeklyClosings: [], contested: [] };
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Acesso restrito ao proprietário.", ...empty };
+      }
+      const db = ctx.db<typeof schema>();
+      const partners = await db
+        .select()
+        .from(schema.partnerAccounts)
+        .orderBy(desc(schema.partnerAccounts.id));
+      const records = await settlePartnerRecords(
+        db,
+        await db.select().from(schema.partnerRecords).orderBy(desc(schema.partnerRecords.id)),
+      );
+      const casaVouchers = await db
+        .select({
+          itemKind: schema.vouchers.itemKind,
+          itemId: schema.vouchers.itemId,
+          contactedAt: schema.vouchers.contactedAt,
+          clientId: schema.vouchers.clientId,
+        })
+        .from(schema.vouchers)
+        .where(eq(schema.vouchers.kind, "casa"));
+      const searchRows = await db
+        .select({ bestDestId: schema.searches.bestDestId })
+        .from(schema.searches);
+      const pesquisasPorDestino = new Map<string, number>();
+      for (const s of searchRows) {
+        if (s.bestDestId) pesquisasPorDestino.set(s.bestDestId, (pesquisasPorDestino.get(s.bestDestId) ?? 0) + 1);
+      }
+      const clients = await db.select({ id: schema.clients.id, name: schema.clients.name }).from(schema.clients);
+      const clientFirst = new Map(clients.map((c) => [c.id, partnerFirstName(c.name)]));
+      const partnerById = new Map(partners.map((p) => [p.id, p]));
+
+      const partnerViews = partners.map((p) => {
+        const own = records.filter((r) => r.partnerId === p.id);
+        const ownVouchers = casaVouchers.filter((v) => v.itemKind === p.itemKind && v.itemId === p.itemId);
+        return {
+          partner: publicPartner(p),
+          demand: partnerDemand(
+            ownVouchers,
+            p.destId ? (pesquisasPorDestino.get(p.destId) ?? 0) : 0,
+            own.length,
+          ),
+          totals: {
+            registros: own.length,
+            valueCents: own.reduce((s, r) => s + r.valueCents, 0),
+            commissionCents: own.reduce((s, r) => s + r.commissionCents, 0),
+            creditCents: own.reduce((s, r) => s + r.creditCents, 0),
+            contestados: own.filter((r) => r.status === "contestado").length,
+          },
+          weekly: partnerWeeklyClosings(own),
+        };
+      });
+      return {
+        ok: true,
+        error: null,
+        partners: partnerViews,
+        weeklyClosings: partnerViews.flatMap((view) =>
+          view.weekly.map((w) => ({
+            partnerId: view.partner.id,
+            itemName: view.partner.itemName,
+            destName: view.partner.destName,
+            ...w,
+          })),
+        ),
+        contested: records
+          .filter((r) => r.status === "contestado")
+          .map((r) => ({
+            recordId: r.id,
+            code: r.code,
+            partnerId: r.partnerId,
+            itemName: partnerById.get(r.partnerId)?.itemName ?? "casa",
+            clientFirstName: r.clientId !== null ? (clientFirst.get(r.clientId) ?? null) : null,
+            valueCents: r.valueCents,
+            clientClaimedValueCents: r.clientClaimedValueCents,
+            clientContestNote: r.clientContestNote,
+            clientContestAt: r.clientContestAt?.toISOString() ?? null,
+            createdAt: r.createdAt.toISOString(),
+          })),
+      };
+    },
+  }),
+
+  ownerSetPartner: defineAction({
+    description:
+      "Owner-only: ativa/desativa um parceiro e/ou ajusta a comissão dele. Desativar apaga as sessões vivas na hora. Comissão nova vale só para registros futuros — registro lançado guarda a comissão da época.",
+    request: z.object({
+      token: z.string().max(200),
+      partnerId: z.number().int().positive(),
+      active: z.boolean().nullable().optional(),
+      commissionPct: z.number().min(0).max(50).nullable().optional(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      partner: partnerHouseSchema.nullable(),
+    }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Acesso restrito ao proprietário.", partner: null };
+      }
+      if (args.active === undefined && args.commissionPct === undefined) {
+        return { ok: false, error: "Nada para alterar: informe ativo ou comissão.", partner: null };
+      }
+      const db = ctx.db<typeof schema>();
+      const partner = (
+        await db.select().from(schema.partnerAccounts).where(eq(schema.partnerAccounts.id, args.partnerId))
+      )[0];
+      if (!partner) return { ok: false, error: "Parceiro não encontrado.", partner: null };
+      const patch: Partial<PartnerRow> = {};
+      if (args.active !== undefined && args.active !== null) patch.active = args.active ? 1 : 0;
+      if (args.commissionPct !== undefined && args.commissionPct !== null) {
+        patch.commissionPct = args.commissionPct;
+      }
+      const updated = await db
+        .update(schema.partnerAccounts)
+        .set(patch)
+        .where(eq(schema.partnerAccounts.id, partner.id))
+        .returning();
+      if (patch.active === 0) {
+        await db.delete(schema.partnerSessions).where(eq(schema.partnerSessions.partnerId, partner.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true, error: null, partner: publicPartner(updated[0]!) };
+    },
+  }),
+
+  ownerSetPartnerActive: defineAction({
+    description: "Owner-only: ativa ou desativa um parceiro (desativar apaga as sessões vivas).",
+    request: z.object({
+      token: z.string().max(200),
+      partnerId: z.number().int().positive(),
+      active: z.boolean(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      partner: partnerHouseSchema.nullable(),
+    }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Acesso restrito ao proprietário.", partner: null };
+      }
+      const db = ctx.db<typeof schema>();
+      const updated = await db
+        .update(schema.partnerAccounts)
+        .set({ active: args.active ? 1 : 0 })
+        .where(eq(schema.partnerAccounts.id, args.partnerId))
+        .returning();
+      if (!updated[0]) return { ok: false, error: "Parceiro não encontrado.", partner: null };
+      if (!args.active) {
+        await db.delete(schema.partnerSessions).where(eq(schema.partnerSessions.partnerId, args.partnerId));
+      }
+      ctx.invalidateQueries();
+      return { ok: true, error: null, partner: publicPartner(updated[0]) };
+    },
+  }),
+
+  ownerSetPartnerCommission: defineAction({
+    description:
+      "Owner-only: ajusta a comissão (%) de um parceiro. Vale só para registros futuros.",
+    request: z.object({
+      token: z.string().max(200),
+      partnerId: z.number().int().positive(),
+      commissionPct: z.number().min(0).max(50),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      partner: partnerHouseSchema.nullable(),
+    }),
+    async handler(ctx, args) {
+      if (!(await isOwner(ctx, args.token))) {
+        return { ok: false, error: "Acesso restrito ao proprietário.", partner: null };
+      }
+      const db = ctx.db<typeof schema>();
+      const updated = await db
+        .update(schema.partnerAccounts)
+        .set({ commissionPct: args.commissionPct })
+        .where(eq(schema.partnerAccounts.id, args.partnerId))
+        .returning();
+      if (!updated[0]) return { ok: false, error: "Parceiro não encontrado.", partner: null };
+      ctx.invalidateQueries();
+      return { ok: true, error: null, partner: publicPartner(updated[0]) };
+    },
+  }),
+
+  partnerLogin: defineAction({
+    description:
+      "Login da Área do Parceiro (e-mail + senha criados pelo proprietário). Sessão de 30 dias com renovação deslizante. Depois de 5 senhas erradas seguidas para o mesmo e-mail, novas tentativas ficam bloqueadas por 15 minutos.",
+    request: z.object({
+      email: z.string().trim().email().max(160),
+      password: z.string().min(1).max(72),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      token: z.string().nullable(),
+      partner: partnerHouseSchema.nullable(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const email = args.email.toLowerCase();
+      const failKey = `partner_login_fails:${email}`;
+      const blockKey = `partner_login_blocked_until:${email}`;
+      const now = Date.now();
+      const blockedUntil = Number((await getSetting(db, blockKey)) ?? "0") || 0;
+      if (blockedUntil > now) {
+        const minutes = Math.max(1, Math.ceil((blockedUntil - now) / 60000));
+        return {
+          ok: false,
+          error: `Muitas tentativas com senha errada. O acesso fica bloqueado por mais ${minutes} ${minutes === 1 ? "minuto" : "minutos"}. Tente de novo depois.`,
+          token: null,
+          partner: null,
+        };
+      }
+      if (blockedUntil > 0) {
+        await setSetting(db, blockKey, "0");
+        await setSetting(db, failKey, "0");
+      }
+      const partner = (
+        await db.select().from(schema.partnerAccounts).where(eq(schema.partnerAccounts.email, email))
+      )[0];
+      // Erro genérico: não revela se o e-mail existe nem se está desativado.
+      if (!partner || partner.active !== 1 || !(await verifyPassword(args.password, partner.passwordHash))) {
+        const fails = (Number((await getSetting(db, failKey)) ?? "0") || 0) + 1;
+        if (fails >= OWNER_LOGIN_MAX_FAILS) {
+          await setSetting(db, blockKey, String(now + OWNER_LOGIN_BLOCK_MS));
+          await setSetting(db, failKey, "0");
+          return {
+            ok: false,
+            error: `E-mail ou senha não conferem. Foram ${OWNER_LOGIN_MAX_FAILS} tentativas erradas seguidas — o acesso fica bloqueado por 15 minutos.`,
+            token: null,
+            partner: null,
+          };
+        }
+        await setSetting(db, failKey, String(fails));
+        return {
+          ok: false,
+          error: "E-mail ou senha não conferem. Confira os dados que a Axis Viaje passou para a sua casa.",
+          token: null,
+          partner: null,
+        };
+      }
+      await setSetting(db, failKey, "0");
+      await setSetting(db, blockKey, "0");
+      const token = newToken();
+      const nowDate = new Date();
+      await db.insert(schema.partnerSessions).values({
+        token,
+        partnerId: partner.id,
+        createdAt: nowDate,
+        lastSeenAt: nowDate,
+        expiresAt: new Date(nowDate.getTime() + SESSION_TTL_MS),
+      });
+      return { ok: true, error: null, token, partner: publicPartner(partner) };
+    },
+  }),
+
+  partnerLogout: defineAction({
+    description: "Encerra a sessão do parceiro no servidor.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      if (args.token) {
+        await db.delete(schema.partnerSessions).where(eq(schema.partnerSessions.token, args.token));
+      }
+      return { ok: true };
+    },
+  }),
+
+  partnerPanel: defineAction({
+    description:
+      "Painel do parceiro: só a própria casa. Demanda agregada (vouchers da casa, contatos, vouchers com cadastro, pesquisas em que o destino foi o melhor resultado), ratio anti-subregistro registros/(contatos||vouchers), registros próprios (código, primeiro nome do cliente quando houver, valor, comissão, crédito, status, data) e fechamento da semana atual. Nenhum dado pessoal além de primeiro nome + código.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      partner: partnerHouseSchema.nullable(),
+      demand: partnerDemandSchema,
+      records: z.array(partnerRecordSchema),
+      currentWeek: partnerWeeklySchema,
+      weekly: z.array(partnerWeeklySchema),
+    }),
+    async handler(ctx, args) {
+      const weekKey = partnerWeekKey();
+      const emptyWeek = { weekKey, registros: 0, valueCents: 0, commissionCents: 0, creditCents: 0, contestados: 0 };
+      const empty = {
+        partner: null,
+        demand: { vouchers: 0, contatos: 0, cadastrados: 0, pesquisasDestino: 0, registros: 0, ratio: null },
+        records: [],
+        currentWeek: emptyWeek,
+        weekly: [],
+      };
+      const partner = await partnerFromToken(ctx, args.token);
+      if (!partner) {
+        return { ok: false, error: "Sessão do parceiro inválida ou expirada. Entre de novo.", ...empty };
+      }
+      const db = ctx.db<typeof schema>();
+      const casaVouchers = await db
+        .select({ contactedAt: schema.vouchers.contactedAt, clientId: schema.vouchers.clientId })
+        .from(schema.vouchers)
+        .where(
+          and(
+            eq(schema.vouchers.kind, "casa"),
+            eq(schema.vouchers.itemKind, partner.itemKind),
+            eq(schema.vouchers.itemId, partner.itemId),
+          ),
+        );
+      const pesquisasDestino = partner.destId
+        ? (await db.select({ id: schema.searches.id }).from(schema.searches).where(eq(schema.searches.bestDestId, partner.destId))).length
+        : 0;
+      // Todos os registros entram na demanda/ratio/fechamento; a lista
+      // exibida é que corta nos 200 mais recentes.
+      const allRecords = await settlePartnerRecords(
+        db,
+        await db
+          .select()
+          .from(schema.partnerRecords)
+          .where(eq(schema.partnerRecords.partnerId, partner.id))
+          .orderBy(desc(schema.partnerRecords.id)),
+      );
+      const records = allRecords.slice(0, 200);
+      const clientIds = [...new Set(records.map((r) => r.clientId).filter((id): id is number => id !== null))];
+      const clientFirst = new Map<number, string | null>();
+      if (clientIds.length > 0) {
+        const clients = await db.select({ id: schema.clients.id, name: schema.clients.name }).from(schema.clients);
+        for (const c of clients) if (clientIds.includes(c.id)) clientFirst.set(c.id, partnerFirstName(c.name));
+      }
+      const weekly = partnerWeeklyClosings(allRecords);
+      return {
+        ok: true,
+        error: null,
+        partner: publicPartner(partner),
+        demand: partnerDemand(casaVouchers, pesquisasDestino, allRecords.length),
+        records: records.map((r) =>
+          partnerRecordOut(r, r.clientId !== null ? (clientFirst.get(r.clientId) ?? null) : null),
+        ),
+        currentWeek: weekly.find((w) => w.weekKey === weekKey) ?? emptyWeek,
+        weekly,
+      };
+    },
+  }),
+
+  partnerRegisterVoucher: defineAction({
+    description:
+      "A casa registra a apresentação do voucher (código + valor pago). Valida que o voucher é desta casa, não está confirmado/duplicado nem vencido. Confirma o voucher, lança a comissão do parceiro (padrão 8%) e emite o crédito Axis de 4% ao cliente via approveVoucherCredit somente se elegível (cadastro no contato), garantido (teto do mês) e sem desconto da casa — tetos por pedido e mensal valem. Sem elegibilidade/garantia ou com desconto da casa: registra demanda e comissão, crédito 0 com aviso. Cliente tem 48h para contestar o valor; silêncio confirma.",
+    request: z.object({
+      token: z.string().max(200),
+      code: z.string().trim().min(6).max(40),
+      value: z.number().positive().max(200000),
+      houseDiscountApplied: z.boolean().default(false),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      warning: z.string().nullable(),
+      record: partnerRecordSchema.nullable(),
+      creditCents: z.number(),
+      commissionCents: z.number(),
+      capped: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      const fail = (error: string) => ({
+        ok: false, error, warning: null, record: null, creditCents: 0, commissionCents: 0, capped: false,
+      });
+      const partner = await partnerFromToken(ctx, args.token);
+      if (!partner) return fail("Sessão do parceiro inválida ou expirada. Entre de novo.");
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const voucher = (await db.select().from(schema.vouchers).where(eq(schema.vouchers.code, code)))[0];
+      if (!voucher) return fail("Voucher não encontrado. Confira o código apresentado pelo cliente.");
+      if (voucher.kind !== "casa" || voucher.itemKind !== partner.itemKind || voucher.itemId !== partner.itemId) {
+        return fail("Este voucher não é da sua casa. Só dá para registrar voucher gerado para a sua ficha na Axis Viaje.");
+      }
+      if (voucher.status === "confirmado") {
+        return fail("Este voucher já foi confirmado. Cada voucher vira um único registro.");
+      }
+      if (voucher.status === "cancelado" || voucher.status === "recusado") {
+        return fail("Este voucher não está válido para registro.");
+      }
+      if (voucher.expiresAt <= new Date()) {
+        return fail("Este voucher venceu (validade de 12 meses).");
+      }
+      const duplicate = (
+        await db.select().from(schema.partnerRecords).where(eq(schema.partnerRecords.voucherId, voucher.id))
+      )[0];
+      if (duplicate) return fail("Este voucher já foi registrado. Cada voucher vira um único registro.");
+      const priorCredit = (
+        await db
+          .select()
+          .from(schema.creditLedger)
+          .where(and(eq(schema.creditLedger.voucherId, voucher.id), eq(schema.creditLedger.type, "emissao")))
+      )[0];
+      if (priorCredit) return fail("Este voucher já gerou crédito Axis. Cada voucher vira um único registro.");
+
+      const valueCents = Math.round(args.value * 100);
+      const commissionCents = Math.round((valueCents * finiteOrZero(partner.commissionPct)) / 100);
+      const houseDiscount = args.houseDiscountApplied === true;
+      const creditEligible =
+        !houseDiscount &&
+        voucher.clientId !== null &&
+        voucher.cashbackEligible === 1 &&
+        voucher.cashbackGuaranteed === 1;
+      const warning = houseDiscount
+        ? "Registrado com desconto da casa: vale a maior vantagem e o crédito Axis não acumula (crédito 0). Demanda e comissão contam normalmente."
+        : voucher.clientId === null || voucher.cashbackEligible !== 1
+          ? "Registrado sem crédito: o contato com a casa foi feito sem cadastro vinculado, e o cashback é só para cliente cadastrado. Demanda e comissão contam normalmente."
+          : voucher.cashbackGuaranteed !== 1
+            ? "Registrado sem crédito: este voucher nasceu após o teto mensal de crédito e não carrega a garantia de cashback, como avisado na geração. Demanda e comissão contam normalmente."
+            : null;
+
+      let creditCents = 0;
+      let capped = false;
+      let record: PartnerRecordRow | null = null;
+      try {
+        await db.transaction(async (tx) => {
+          const inserted = await tx
+            .insert(schema.partnerRecords)
+            .values({
+              partnerId: partner.id,
+              voucherId: voucher.id,
+              code: voucher.code,
+              clientId: voucher.clientId,
+              valueCents,
+              commissionCents,
+              creditCents: 0,
+              houseDiscountApplied: houseDiscount ? 1 : 0,
+              status: "registrado",
+              weekKey: partnerWeekKey(),
+            })
+            .returning();
+          record = inserted[0]!;
+          if (creditEligible) {
+            // approveVoucherCredit emite 4% com teto por pedido e teto
+            // mensal restante, e confirma o voucher.
+            const approved = await approveVoucherCredit(tx as never, voucher, valueCents);
+            creditCents = approved.creditCents;
+            capped = approved.capped;
+            await tx
+              .update(schema.partnerRecords)
+              .set({ creditCents })
+              .where(eq(schema.partnerRecords.id, record.id));
+            record = { ...record, creditCents };
+          } else {
+            await tx
+              .update(schema.vouchers)
+              .set({ status: "confirmado" })
+              .where(eq(schema.vouchers.id, voucher.id));
+          }
+          await tx
+            .update(schema.vouchers)
+            .set({
+              claimValueCents: valueCents,
+              houseDiscountApplied: houseDiscount ? 1 : 0,
+            })
+            .where(eq(schema.vouchers.id, voucher.id));
+          if (voucher.reservationRecordId) {
+            await tx
+              .update(schema.reservationRecords)
+              .set({
+                status: "confirmado",
+                commissionPct: finiteOrZero(partner.commissionPct),
+                commissionValue: commissionCents / 100,
+              })
+              .where(eq(schema.reservationRecords.id, voucher.reservationRecordId));
+          }
+        });
+      } catch {
+        // voucher_id único: corrida de dois registros do mesmo código —
+        // o segundo cai aqui e nada fica gravado pela metade.
+        return fail("Este voucher já foi registrado. Cada voucher vira um único registro.");
+      }
+      ctx.invalidateQueries();
+      const clientRow =
+        voucher.clientId !== null
+          ? (await db.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, voucher.clientId)))[0]
+          : null;
+      return {
+        ok: true,
+        error: null,
+        warning: capped
+          ? "Crédito emitido limitado ao teto restante do mês."
+          : warning,
+        record: record ? partnerRecordOut(record, partnerFirstName(clientRow?.name)) : null,
+        creditCents,
+        commissionCents,
+        capped,
+      };
+    },
+  }),
+
+  contestPartnerRecord: defineAction({
+    description:
+      "Cliente cadastrado contesta o valor que a casa registrou na apresentação do voucher, em até 48h do registro (silêncio confirma). Informe o registro ou o código do voucher, o valor que você pagou e/ou uma nota. A contestação não muda valor, comissão nem crédito sozinha: fica marcada para o proprietário resolver com a casa.",
+    request: z.object({
+      token: z.string().max(200),
+      recordId: z.number().int().positive().nullable().optional(),
+      code: z.string().trim().min(6).max(40).nullable().optional(),
+      note: z.string().trim().max(500).nullable().optional(),
+      claimedValue: z.number().positive().max(200000).nullable().optional(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      status: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      const client = await clientFromToken(ctx, args.token);
+      if (!client) {
+        return { ok: false, error: "Entre no seu cadastro para contestar o valor registrado.", status: null };
+      }
+      if (!args.recordId && !args.code) {
+        return { ok: false, error: "Informe o registro ou o código do voucher.", status: null };
+      }
+      const note = args.note?.trim() ? args.note.trim() : null;
+      const claimedCents =
+        args.claimedValue !== undefined && args.claimedValue !== null
+          ? Math.round(args.claimedValue * 100)
+          : null;
+      if (!note && claimedCents === null) {
+        return { ok: false, error: "Informe o valor que você pagou ou escreva o que houve.", status: null };
+      }
+      const db = ctx.db<typeof schema>();
+      let record: PartnerRecordRow | undefined;
+      if (args.recordId) {
+        record = (
+          await db.select().from(schema.partnerRecords).where(eq(schema.partnerRecords.id, args.recordId))
+        )[0];
+      } else if (args.code) {
+        record = (
+          await db
+            .select()
+            .from(schema.partnerRecords)
+            .where(eq(schema.partnerRecords.code, args.code.trim().toUpperCase()))
+        )[0];
+      }
+      if (!record) return { ok: false, error: "Registro não encontrado.", status: null };
+      // Dono do registro: cadastro gravado no registro ou dono do voucher
+      // (voucher gerado sem cadastro e guardado depois na conta).
+      let owner = record.clientId === client.id;
+      if (!owner) {
+        const voucher = (
+          await db.select().from(schema.vouchers).where(eq(schema.vouchers.id, record.voucherId))
+        )[0];
+        owner = voucher?.clientId === client.id;
+      }
+      if (!owner) return { ok: false, error: "Este registro não é da sua conta.", status: null };
+      const [settled] = await settlePartnerRecords(db, [record]);
+      record = settled!;
+      if (record.status === "confirmado") {
+        return {
+          ok: false,
+          error: "O prazo de 48h para contestar já passou e o registro ficou confirmado. Fale com a Axis Viaje pelo WhatsApp se houve erro.",
+          status: record.status,
+        };
+      }
+      await db
+        .update(schema.partnerRecords)
+        .set({
+          status: "contestado",
+          clientContestNote: note ?? record.clientContestNote,
+          clientClaimedValueCents: claimedCents ?? record.clientClaimedValueCents,
+          clientContestAt: new Date(),
+          clientId: record.clientId ?? client.id,
+        })
+        .where(eq(schema.partnerRecords.id, record.id));
+      ctx.invalidateQueries();
+      return { ok: true, error: null, status: "contestado" };
     },
   }),
 } satisfies ActionsModule;
