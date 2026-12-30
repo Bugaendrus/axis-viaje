@@ -2190,73 +2190,85 @@ export function AxisCreditSection() {
       )}
 
       <p className="mt-4 font-display text-base font-semibold text-[var(--text)]">Solicitar crédito</p>
-      {token && d && claimable.length === 0 ? (
-        <div className="mt-1 text-sm text-[var(--dim)]">
-          {d.vouchers.length === 0 ? (
-            <p>
-              Você ainda não tem voucher elegível. <strong className="text-[var(--text)]">Pesquise um destino ou uma casa</strong> aqui
-              na Axis Viaje: o voucher nasce na pesquisa, você fala com a casa pelo canal direto já cadastrado e, depois da
-              reserva, volta aqui para solicitar o crédito.
-            </p>
-          ) : (
-            <p>
-              Nenhum voucher seu está pronto para solicitar crédito agora. O crédito nasce de voucher de casa (hospedagem,
-              restaurante ou passeio), com contato feito já cadastrado e garantia de cashback. Pesquise uma casa, gere o
-              voucher e fale com ela pelo canal direto; depois da reserva, o formulário aparece aqui.
-            </p>
-          )}
-        </div>
-      ) : token && d ? (
-        <div className="mt-2 grid gap-3 sm:grid-cols-3">
-          <Field label="Voucher da reserva">
-            <select className={inputCls} value={effectiveCode} onChange={(e) => setClaimCode(e.target.value)}>
-              {claimable.map((v) => (
-                <option key={v.code} value={v.code}>{v.code} — {v.itemName ?? ""}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Valor pago na reserva (R$)">
-            <input className={inputCls} type="number" inputMode="decimal" value={claimValue} onChange={(e) => setClaimValue(e.target.value)} />
-          </Field>
-          <Field label="Data do check-out">
-            <input className={inputCls} type="date" value={claimCheckout} onChange={(e) => setClaimCheckout(e.target.value)} />
-          </Field>
-          <Field label="Comprovação de presença">
-            <select className={inputCls} value={proofType} onChange={(e) => setProofType(e.target.value)}>
-              <option value="">Escolha o documento…</option>
-              {proofOptions.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Dados do documento (número, data e valor)">
-            <input className={inputCls} value={proofRef} onChange={(e) => setProofRef(e.target.value)} placeholder="Ex.: nota 1234, 28/12/2026, R$ 300,00" />
-          </Field>
-          <div className="sm:col-span-3">
-            <p className="mb-2 text-sm text-[var(--dim)]">
-              Comprovante de Pix ou cartão, sozinho, não prova que você esteve no estabelecimento.
-              {needsPresencePhoto
-                ? " Em restaurante e passeio, além do documento, é obrigatória a sua foto no local."
-                : ""}{" "}
-              Depois de enviar o pedido, toque no botão verde aqui embaixo: ele abre o WhatsApp da Axis Viaje já com o
-              código do voucher na mensagem, para você anexar a foto sem sair desta área.
-            </p>
-            <label className="mb-3 flex items-start gap-2 text-sm text-[var(--dim)]">
-              <input type="checkbox" checked={houseDiscount} onChange={(e) => setHouseDiscount(e.target.checked)} className="mt-1" />
-              <span>A casa já me deu um desconto nesta reserva. Entendo que vale a maior vantagem: o crédito Axis não acumula com desconto da casa.</span>
-            </label>
-            <GoldButton onClick={() => void submitClaim()} disabled={!effectiveCode || !claimValue || !claimCheckout || !proofType || proofRef.trim().length < 4}>
-              Solicitar crédito de {d.cashbackPct}%
-            </GoldButton>
-            {claimMsg && <p className="mt-2 text-sm text-[var(--dim)]">{claimMsg}</p>}
-          </div>
-        </div>
-      ) : (
-        <p className="mt-1 text-sm text-[var(--dim)]">
-          Depois da reserva, o formulário de solicitação fica aqui: você informa valor, check-out e o documento que prova
-          que esteve no estabelecimento.
-        </p>
-      )}
+      {(() => {
+        const formEnabled = Boolean(token && d && claimable.length > 0);
+        const aviso = !token
+          ? "Precisa de cadastro e de um voucher válido para solicitar: crie seu cadastro grátis, gere o voucher pesquisando e fale com a casa já cadastrado."
+          : !d
+            ? "Carregando seus vouchers… O formulário libera quando houver um voucher válido."
+            : claimable.length === 0
+              ? d.vouchers.length === 0
+                ? "Precisa de um voucher válido para solicitar: gere o voucher pesquisando um destino ou uma casa e fale com a casa já cadastrado. Depois da reserva, volte aqui e preencha este formulário."
+                : "Precisa de um voucher válido para solicitar: o crédito nasce de voucher de casa (hospedagem, restaurante ou passeio), com contato feito já cadastrado e garantia de cashback. Gere o voucher pesquisando e fale com a casa já cadastrado."
+              : null;
+        const allProofOptions = selectedVoucher ? proofOptions : [
+          { value: "fatura_estadia", label: "Fatura da estadia (nome, datas e valor)" },
+          { value: "nota_estadia", label: "Nota da estadia (nome, datas e valor)" },
+          { value: "cupom_fiscal", label: "Cupom fiscal (CNPJ, data e valor)" },
+          { value: "nota_restaurante", label: "Nota do restaurante (CNPJ, data e valor)" },
+          { value: "comprovante_operadora", label: "Comprovante da operadora (nome e data do passeio)" },
+        ];
+        return (
+          <>
+            {aviso && (
+              <p className="mt-1 rounded-[10px] border border-[var(--border)] p-3 text-sm text-[var(--dim)]" role="status">
+                {aviso}
+              </p>
+            )}
+            <div className="mt-2 grid gap-3 sm:grid-cols-3" aria-disabled={!formEnabled}>
+              <Field label="Código do voucher">
+                {claimable.length > 0 ? (
+                  <select className={inputCls} value={effectiveCode} disabled={!formEnabled} onChange={(e) => setClaimCode(e.target.value)}>
+                    {claimable.map((v) => (
+                      <option key={v.code} value={v.code}>{v.code} — {v.itemName ?? ""}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input className={inputCls} value={effectiveCode} disabled placeholder="Ex.: AXIS-2026-ABC123" readOnly />
+                )}
+              </Field>
+              <Field label="Valor pago na reserva (R$)">
+                <input className={inputCls} type="number" inputMode="decimal" value={claimValue} disabled={!formEnabled} onChange={(e) => setClaimValue(e.target.value)} placeholder="Ex.: 300,00" />
+              </Field>
+              <Field label="Data do check-out / visita">
+                <input className={inputCls} type="date" value={claimCheckout} disabled={!formEnabled} onChange={(e) => setClaimCheckout(e.target.value)} />
+              </Field>
+              <Field label="Tipo de documento">
+                <select className={inputCls} value={proofType} disabled={!formEnabled} onChange={(e) => setProofType(e.target.value)}>
+                  <option value="">Escolha o documento…</option>
+                  {allProofOptions.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Dados do documento (número, data e valor)">
+                <input className={inputCls} value={proofRef} disabled={!formEnabled} onChange={(e) => setProofRef(e.target.value)} placeholder="Ex.: nota 1234, 28/12/2026, R$ 300,00" />
+              </Field>
+              <div className="sm:col-span-3">
+                <p className="mb-2 text-sm text-[var(--dim)]">
+                  Comprovante de Pix ou cartão, sozinho, não prova que você esteve no estabelecimento.
+                  {needsPresencePhoto
+                    ? " Em restaurante e passeio, além do documento, é obrigatória a sua foto no local."
+                    : ""}{" "}
+                  Depois de enviar o pedido, toque no botão verde aqui embaixo: ele abre o WhatsApp da Axis Viaje já com o
+                  código do voucher na mensagem, para você anexar a foto sem sair desta área.
+                </p>
+                <label className="mb-3 flex items-start gap-2 text-sm text-[var(--dim)]">
+                  <input type="checkbox" checked={houseDiscount} disabled={!formEnabled} onChange={(e) => setHouseDiscount(e.target.checked)} className="mt-1" />
+                  <span>A casa já me deu um desconto nesta reserva. Entendo que vale a maior vantagem: o crédito Axis não acumula com desconto da casa.</span>
+                </label>
+                <GoldButton onClick={() => void submitClaim()} disabled={!formEnabled || !effectiveCode || !claimValue || !claimCheckout || !proofType || proofRef.trim().length < 4}>
+                  Solicitar crédito{d ? ` de ${d.cashbackPct}%` : ""}
+                </GoldButton>
+                {!formEnabled && (
+                  <p className="mt-2 text-sm text-[var(--dim)]">O botão libera quando você tiver um voucher válido.</p>
+                )}
+                {claimMsg && <p className="mt-2 text-sm text-[var(--dim)]">{claimMsg}</p>}
+              </div>
+            </div>
+          </>
+        );
+      })()}
 
       <div className="mt-4">
         <a
