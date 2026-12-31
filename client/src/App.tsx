@@ -217,6 +217,17 @@ export function App() {
   // companhia via fonte oficial, nada de estimativa — enquanto a fonte
   // não liga, a consulta responde "em ativação", sem preço nenhum.
   const flightsRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
+  // Acolhida em espanhol (31/12/2026): quem chega da campanha ES
+  // (Argentina/Uruguai) ou com o aparelho em espanhol encontra a
+  // promessa do anúncio na própria língua, sem traduzir o app inteiro.
+  const entradaEspanhol = (() => {
+    try {
+      const q = new URLSearchParams(window.location.search);
+      const utm = `${q.get("utm_campaign") ?? ""} ${q.get("utm_content") ?? ""} ${q.get("utm_source") ?? ""}`;
+      return utm.includes("anonovo_es") || (navigator.language ?? "").toLowerCase().startsWith("es");
+    } catch { return false; }
+  })();
   const [flightsOpen, setFlightsOpen] = useState(false);
   const openFlights = () => {
     setFlightsOpen(true);
@@ -321,7 +332,10 @@ export function App() {
             </>
           ) : (
             <>
-              <p className="text-sm text-[var(--dim)]">Curadoria de viagens com score próprio e reserva direta, sem intermediário.</p>
+              <p className="text-sm text-[var(--dim)]">
+                <strong className="text-[var(--text)]">Faça sua pesquisa gratuita, sem cadastro.</strong>{" "}
+                Curadoria de viagens com reserva direta, sem intermediário. Cadastre-se grátis e ganhe cashback Axis nas suas viagens.
+              </p>
               {/* Rótulo sem ambiguidade para quem está deslogado (ordem do
                   proprietário, 19/12/2026 — o cadastro "precisa ficar
                   visível": ele mesmo não o achou com o rótulo antigo
@@ -329,17 +343,79 @@ export function App() {
                   seção de cadastro; o "Entrar" leva à mesma seção, onde a
                   aba "Já tenho conta" faz o login. */}
               <div className="flex flex-wrap gap-2">
-                <GoldButton onClick={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}>Crie o seu cadastro</GoldButton>
+                <GoldButton onClick={() => searchRef.current?.scrollIntoView({ behavior: "smooth" })}>Pesquisar grátis</GoldButton>
                 <GhostButton onClick={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}>Entrar</GhostButton>
               </div>
             </>
           )}
         </div>
 
-        {/* Entradas visíveis da tela inicial (aprovadas por Adelci,
-            25/12/2026): Radar e Voos lado a lado, logo abaixo do topo,
-            para ninguém precisar caçar o Radar no rodapé nem pesquisar
-            um destino antes de ver os voos. */}
+        {entradaEspanhol && !client && (
+          <div lang="es" className="mb-6 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+            <p className="font-display text-xl font-semibold">¡Bienvenido a Axis Viaje!</p>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+              Buscá gratis, sin registrarte: elegí tu destino acá abajo y mirá las notas y los precios de referencia.
+              Registrate gratis y ganá cashback Axis en tus viajes.
+            </p>
+          </div>
+        )}
+
+        <div ref={searchRef} className="scroll-mt-4">
+        <SearchSection
+          client={client}
+          token={token}
+          catalog={catalog.data}
+          hotelsRef={hotelsRef}
+          onGoNow={onGoNow}
+          onGoSignup={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}
+          destRequest={radarDestRequest}
+          onDestRequestConsumed={() => setRadarDestRequest(null)}
+        />
+
+        </div>
+
+        <div ref={accountRef} className="scroll-mt-4">
+          <AccountSection
+            client={client}
+            expandSignal={accountExpandSignal}
+            sessionExpiresAt={session.data?.sessionExpiresAt ?? null}
+            catalog={catalog.data}
+            onAuth={(t) => {
+              // Voucher gerado antes do cadastro gruda na conta (29/12/2026).
+              try {
+                const pending = localStorage.getItem("axis_pending_voucher");
+                if (pending) void api.claimVoucher({ token: t, code: pending }).catch(() => undefined);
+              } catch { /* sem armazenamento */ }
+              setClientToken(t);
+              setToken(t);
+            }}
+            onLogout={() => {
+              if (token) logout.mutate(token);
+            }}
+          />
+        </div>
+
+        <NearbyRestaurantsSection
+          token={token}
+          ticketBand={nearbyTicketBand}
+          setTicketBand={setNearbyTicketBand}
+          onGoNow={onGoNow}
+        />
+
+        <div ref={routeRef} className="scroll-mt-4">
+          <RouteSection goNowRequest={goNowRequest} onAirportPick={onAirportPick} />
+        </div>
+
+        <div ref={airportRef} className="scroll-mt-4">
+          <AirportSection onGoNow={onGoNow} pick={airportPick} />
+        </div>
+
+        <InstallAppSection />
+
+
+        {/* Radar e Voos no final da home (decisão de Adelci,
+            31/12/2026): a entrada é a pesquisa gratuita sem cadastro;
+            quem tiver interesse rola até aqui. */}
         <nav aria-label="Radar e voos da Axis Viaje" className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <a
             href="#/radar"
@@ -383,55 +459,6 @@ export function App() {
             <HomeFlightsSection onClose={() => setFlightsOpen(false)} />
           </div>
         )}
-
-        <InstallAppSection />
-
-        <div ref={accountRef} className="scroll-mt-4">
-          <AccountSection
-            client={client}
-            expandSignal={accountExpandSignal}
-            sessionExpiresAt={session.data?.sessionExpiresAt ?? null}
-            catalog={catalog.data}
-            onAuth={(t) => {
-              // Voucher gerado antes do cadastro gruda na conta (29/12/2026).
-              try {
-                const pending = localStorage.getItem("axis_pending_voucher");
-                if (pending) void api.claimVoucher({ token: t, code: pending }).catch(() => undefined);
-              } catch { /* sem armazenamento */ }
-              setClientToken(t);
-              setToken(t);
-            }}
-            onLogout={() => {
-              if (token) logout.mutate(token);
-            }}
-          />
-        </div>
-
-        <SearchSection
-          client={client}
-          token={token}
-          catalog={catalog.data}
-          hotelsRef={hotelsRef}
-          onGoNow={onGoNow}
-          onGoSignup={() => accountRef.current?.scrollIntoView({ behavior: "smooth" })}
-          destRequest={radarDestRequest}
-          onDestRequestConsumed={() => setRadarDestRequest(null)}
-        />
-
-        <NearbyRestaurantsSection
-          token={token}
-          ticketBand={nearbyTicketBand}
-          setTicketBand={setNearbyTicketBand}
-          onGoNow={onGoNow}
-        />
-
-        <div ref={routeRef} className="scroll-mt-4">
-          <RouteSection goNowRequest={goNowRequest} onAirportPick={onAirportPick} />
-        </div>
-
-        <div ref={airportRef} className="scroll-mt-4">
-          <AirportSection onGoNow={onGoNow} pick={airportPick} />
-        </div>
 
         {internoAxis && (
           <OwnerSection
@@ -657,7 +684,7 @@ function AccountSection({
 
   return (
     <section className="mb-10 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-5">
-      <SectionTitle sub="Primeiro passo: com a conta criada, as suas pesquisas e reservas ficam registradas e você entra de qualquer aparelho.">
+      <SectionTitle sub="A pesquisa é gratuita e sem cadastro. Com a conta criada — também grátis — você ganha cashback Axis nas suas viagens e as suas pesquisas e reservas ficam registradas.">
         Crie o seu cadastro
       </SectionTitle>
       <div className="mb-4 flex gap-2">
@@ -1981,7 +2008,7 @@ function SearchSection({
 
   return (
     <section className="mb-12">
-      <SectionTitle sub="Uma caixa só para dizer para onde você quer ir, de dois jeitos: se você só sabe o estado ou a região, mostramos todas as opções de lá; se já sabe a localidade — ou já tem um hotel ou pousada em mente —, digite na mesma caixa e vamos direto para lá, com o que você procurou em primeiro lugar.">
+      <SectionTitle sub="Pesquisa gratuita, sem cadastro. Uma caixa só para dizer para onde você quer ir, de dois jeitos: se você só sabe o estado ou a região, mostramos todas as opções de lá; se já sabe a localidade — ou já tem um hotel ou pousada em mente —, digite na mesma caixa e vamos direto para lá, com o que você procurou em primeiro lugar.">
         Pesquisar a viagem
       </SectionTitle>
 
