@@ -141,7 +141,14 @@ export function App() {
     // visitante sem a marca não vê nada, e fechar a área na sessão
     // volta para a home sem redirecionar de novo (só a abertura conta).
     const hash = window.location.hash;
-    if ((hash === "" || hash === "#/") && isOwnerDevice()) {
+    // Correção 31/12/2026: abertura automática SÓ pelo atalho instalado
+    // (PWA standalone). Navegador comum — mesmo no aparelho do
+    // proprietário — abre a home pública; a área interna só pelo link
+    // #/interno-axis. Visitante nunca vê a Área do Proprietário.
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      (navigator as { standalone?: boolean }).standalone === true;
+    if ((hash === "" || hash === "#/") && standalone && isOwnerDevice()) {
       window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/interno-axis");
       return true;
     }
@@ -295,7 +302,14 @@ export function App() {
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main className="mx-auto w-full max-w-3xl px-4 pb-28">
         <BrandHero />
-        {parceiro ? (
+        {internoAxis ? (
+          <OwnerSection
+            ownerConfigured={catalog.data?.ownerConfigured ?? null}
+            ownerStatusError={catalog.isError}
+            onRetryOwnerStatus={() => void catalog.refetch()}
+            onClose={closeInternoAxis}
+          />
+        ) : parceiro ? (
           <PartnerSection onClose={closeParceiro} />
         ) : radar ? (
           <RadarSection
@@ -460,14 +474,6 @@ export function App() {
           </div>
         )}
 
-        {internoAxis && (
-          <OwnerSection
-            ownerConfigured={catalog.data?.ownerConfigured ?? null}
-            ownerStatusError={catalog.isError}
-            onRetryOwnerStatus={() => void catalog.refetch()}
-            onClose={closeInternoAxis}
-          />
-        )}
           </>
         )}
 
